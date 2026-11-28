@@ -1,16 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { useLiveState } from '../../state/LiveState';
 import { LiveButton, LiveField, LiveMessage, LiveScreen, LiveStayCard } from './LiveUi';
-import { ApiAccommodation, ApiRewardAccount, ApiRewardCatalog, stayApi } from '../../services/api';
+import { ApiAccommodation, ApiRewardAccount, ApiRewardCatalog, ManagementApplication, stayApi } from '../../services/api';
 
 export function LiveAuthScreen() {
   const { mode, returnTo } = useLocalSearchParams<{ mode?: string; returnTo?: string }>();
   const { login, register } = useLiveState();
   const [create, setCreate] = useState(mode === 'create');
-  const [role, setRole] = useState<'CUSTOMER' | 'PARTNER' | 'ADMIN'>('CUSTOMER');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,18 +21,16 @@ export function LiveAuthScreen() {
   const submit = async () => {
     setError(''); setBusy(true);
     try {
-      if (create) {
-        await register(name.trim(), email.trim(), password, role);
-      } else {
-        await login(email.trim(), password);
-      }
+      const account = create
+        ? await register(name.trim(), email.trim(), password)
+        : await login(email.trim(), password);
       setPassword('');
 
       if (returnTo === '/booking/checkout') {
         router.replace('/booking/checkout');
-      } else if (role === 'ADMIN') {
+      } else if (account.role === 'ADMIN') {
         router.replace('/admin');
-      } else if (role === 'PARTNER') {
+      } else if (account.role === 'PARTNER') {
         router.replace('/partner');
       } else {
         router.replace('/(tabs)/profile');
@@ -50,41 +47,6 @@ export function LiveAuthScreen() {
       {create && <LiveField label="Họ tên" value={name} onChangeText={setName} />}
       <LiveField label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
       <LiveField label="Mật khẩu" value={password} onChangeText={setPassword} secureTextEntry />
-
-      {create && (
-        <View style={{ marginVertical: 10 }}>
-          <Text style={{ fontSize: 13, color: COLORS.textSecondary, marginBottom: 8, fontWeight: '500' }}>
-            Vai trò tài khoản:
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['CUSTOMER', 'PARTNER', 'ADMIN'] as const).map((r) => (
-              <Pressable
-                key={r}
-                style={{
-                  flex: 1,
-                  paddingVertical: 10,
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: role === r ? COLORS.primary : COLORS.borderLight,
-                  backgroundColor: role === r ? COLORS.primarySoft : COLORS.bgSecondary,
-                  alignItems: 'center',
-                }}
-                onPress={() => setRole(r)}
-              >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: role === r ? COLORS.primary : COLORS.textMuted,
-                  }}
-                >
-                  {r === 'CUSTOMER' ? 'Khách hàng' : r === 'PARTNER' ? 'Đối tác' : 'Admin'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      )}
 
       {!!error && <LiveMessage text={error} />}
 
@@ -154,8 +116,61 @@ export function LiveWishlistScreen() {
   </LiveScreen>;
 }
 
+function PartnerApplicationForm({ token }: { token: string }) {
+  const [application, setApplication] = useState<ManagementApplication | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [businessName, setBusinessName] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoaded(false);
+    setError('');
+    void stayApi.myPartnerApplication(token).then((current) => {
+      if (active) { setApplication(current); setLoaded(true); }
+    }).catch((failure) => {
+      if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải hồ sơ.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token, retry]);
+
+  const submit = async () => {
+    if (busy || !businessName.trim() || !description.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      setApplication(await stayApi.submitPartnerApplication({ businessName: businessName.trim(), description: description.trim() }, token));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Không thể gửi hồ sơ.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <LiveMessage text="Đang tải hồ sơ đối tác…" loading />;
+  return <View style={styles.profile}>
+    <Text style={styles.name}>Hồ sơ đối tác</Text>
+    {!!error && <LiveMessage text={error} />}
+    {!loaded ? <LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry(retry + 1)} /> :
+      application && application.status !== 'REJECTED' ? <Text style={styles.meta}>
+        {application.status === 'APPROVED' ? 'Hồ sơ đã được duyệt. Đăng nhập lại để vào dashboard đối tác.' : 'Hồ sơ đang chờ quản trị viên xét duyệt.'}
+      </Text> : <>
+        {application?.reason && <Text style={styles.meta}>Lý do từ chối: {application.reason}</Text>}
+        <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} />
+        <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} />
+        <LiveButton title={busy ? 'Đang gửi…' : 'Gửi hồ sơ đối tác'}
+          disabled={busy || !businessName.trim() || !description.trim()} onPress={() => void submit()} />
+      </>}
+  </View>;
+}
+
 export function LiveProfileScreen() {
-  const { user, logout } = useLiveState();
+  const { token, user, logout } = useLiveState();
   const [error, setError] = useState('');
 
   return <LiveScreen title="Tài khoản">
@@ -180,10 +195,12 @@ export function LiveProfileScreen() {
       {user.role === 'ADMIN' && (
         <LiveButton title="⚡ Quản trị hệ thống (Admin Dashboard)" onPress={() => router.push('/admin')} />
       )}
-      {(user.role === 'PARTNER' || user.role === 'ADMIN') && (
+      {user.role === 'PARTNER' && (
         <LiveButton title="🏨 Quản lý chỗ nghỉ (Partner Dashboard)" secondary onPress={() => router.push('/partner')} />
       )}
 
+      {user.role === 'CUSTOMER' && token && <PartnerApplicationForm key={user.id} token={token} />}
+      <LiveButton title="Đổi thưởng" secondary onPress={() => router.push('/rewards')} />
       <LiveButton title="Booking của tôi" onPress={() => router.push('/(tabs)/bookings')} />
       <LiveButton title="Wishlist" secondary onPress={() => router.push('/(tabs)/wishlist')} />
 

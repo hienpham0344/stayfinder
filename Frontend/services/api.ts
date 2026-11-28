@@ -72,7 +72,7 @@ export type ApiBookingDetail = {
 };
 export type ApiBooking = {
   id: string; userId: string; totalPrice: number; status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
-  createdAt: string; details: ApiBookingDetail[];
+  createdAt: string; details: ApiBookingDetail[]; expiresAt: string | null; cancellationReason: string | null;
 };
 export type ApiPayment = {
   id: string; bookingId: string; amount: number; status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
@@ -102,19 +102,27 @@ export type ManagementApplication = {
 export type ManagementAccommodation = {
   id: string; partnerId: string; typeId: string | null; name: string;
   address: string; description: string | null; latitude: number | null; longitude: number | null;
-  basePrice: number; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ACTIVE' | 'INACTIVE';
+  basePrice: number; status: 'PENDING' | 'ACTIVE' | 'INACTIVE';
   createdAt: string; version: number;
 };
 export type ManagementRoom = {
   id: string; accommodationId: string; roomTypeId: string | null; name: string;
-  description: string | null; price: number; capacity: number; status: 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE';
+  description: string | null; price: number; capacity: number; status: 'AVAILABLE' | 'UNAVAILABLE' | 'MAINTENANCE';
   createdAt: string; version: number;
 };
+export type ManagementReview = ApiReview & { hidden: boolean; version: number };
 export type ManagementBooking = {
   id: string; userId: string; subtotal: number; discountAmount: number;
   totalPrice: number; status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
   createdAt: string; expiresAt: string | null; cancellationReason: string | null;
 };
+export type ManagementBookingDetail = {
+  booking: ManagementBooking;
+  details: { id: string; accommodationId: string | null; accommodationName: string | null;
+    roomId: string | null; roomName: string | null; checkIn: string; checkOut: string;
+    quantity: number; guests: number; subtotal: number }[];
+};
+export type CatalogOption = { id: string; name: string };
 export type ManagementStatistics = {
   totalBookings: number; pendingBookings: number; cancelledBookings: number;
   completedBookings: number; receivedRevenue: number;
@@ -130,8 +138,8 @@ export const stayApi = {
   rewardVouchers: (token: string, page = 0) => apiRequest<ApiPage<ApiRewardVoucher>>(`/api/rewards/vouchers?${pageQuery(page)}`, { token }),
   redeemReward: (catalogId: string, idempotencyKey: string, token: string) => apiRequest<ApiRewardVoucher>('/api/rewards/redeem', { method: 'POST', token, body: { catalogId, idempotencyKey } }),
   login: (email: string, password: string) => apiRequest<ApiAuth>('/api/auth/login', { method: 'POST', body: { email, password } }),
-  register: (fullName: string, email: string, password: string, role?: string) =>
-    apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password, ...(role ? { role } : {}) } }),
+  register: (fullName: string, email: string, password: string) =>
+    apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
   me: (token: string) => apiRequest<ApiUser>('/api/users/me', { token }),
   accommodation: (id: string) => apiRequest<ApiAccommodationDetail>(`/api/accommodations/${encodeURIComponent(id)}`),
   rooms: (id: string, checkIn: string, checkOut: string, guests: number) =>
@@ -166,20 +174,30 @@ export const stayApi = {
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }, token: string) =>
     apiRequest<ManagementAccommodation>(`/api/admin/accommodations/${id}/moderation`, { method: 'POST', token, body: request }),
   adminReviews: (token: string, page = 0) =>
-    apiRequest<ApiPage<ApiReview>>(`/api/admin/reviews?page=${page}&size=20`, { token }),
+    apiRequest<ApiPage<ManagementReview>>(`/api/admin/reviews?page=${page}&size=20`, { token }),
   adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }, token: string) =>
-    apiRequest<ApiReview>(`/api/admin/reviews/${id}/moderation`, { method: 'POST', token, body: request }),
+    apiRequest<ManagementReview>(`/api/admin/reviews/${id}/moderation`, { method: 'POST', token, body: request }),
+
+  myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
+  submitPartnerApplication: (request: { businessName: string; description: string }, token: string) =>
+    apiRequest<ManagementApplication>('/api/partner-applications', { method: 'POST', token, body: request }),
 
   // Partner APIs
   partnerStatistics: (token: string) => apiRequest<ManagementStatistics>('/api/partner/statistics', { token }),
-  partnerAccommodations: (token: string, page = 0) =>
-    apiRequest<ApiPage<ManagementAccommodation>>(`/api/partner/accommodations?page=${page}&size=20`, { token }),
+  partnerAccommodations: (token: string, page = 0, status?: string) =>
+    apiRequest<ApiPage<ManagementAccommodation>>(`/api/partner/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) })}`, { token }),
+  partnerCatalogOptions: (token: string) =>
+    apiRequest<{ accommodationTypes: CatalogOption[]; roomTypes: CatalogOption[] }>('/api/partner/accommodations/catalog-options', { token }),
   partnerCreateAccommodation: (data: unknown, token: string) =>
-    apiRequest<ManagementAccommodation>('/api/partner/accommodations', { method: 'POST', token, body: data }),
+    apiRequest<{ accommodation: ManagementAccommodation; imageUrls: string[]; featureIds: string[] }>('/api/partner/accommodations', { method: 'POST', token, body: data }),
   partnerRooms: (accommodationId: string, token: string, page = 0) =>
-    apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${accommodationId}/rooms?page=${page}&size=20`, { token }),
+    apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms?page=${page}&size=20`, { token }),
   partnerCreateRoom: (accommodationId: string, data: unknown, token: string) =>
-    apiRequest<ManagementRoom>(`/api/partner/accommodations/${accommodationId}/rooms`, { method: 'POST', token, body: data }),
+    apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms`, { method: 'POST', token, body: data }),
+  partnerUpdateRoom: (accommodationId: string, roomId: string, data: unknown, token: string) =>
+    apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms/${encodeURIComponent(roomId)}`, { method: 'PUT', token, body: data }),
+  partnerBooking: (id: string, token: string) =>
+    apiRequest<ManagementBookingDetail>(`/api/partner/bookings/${encodeURIComponent(id)}`, { token }),
   partnerBookings: (token: string, page = 0, status?: string) =>
     apiRequest<ApiPage<ManagementBooking>>(`/api/partner/bookings?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
   partnerPayments: (token: string, page = 0) =>
