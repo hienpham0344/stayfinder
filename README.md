@@ -27,7 +27,7 @@ By default, the frontend runs an in-memory USD demo without a backend; its sign-
 
 ## Frontend preview
 
-Use Node.js 22 or newer. From `Frontend/`:
+Use Node.js 22 LTS (22.13+). From `Frontend/`:
 
 ```bash
 npm ci
@@ -76,7 +76,11 @@ cp .env.example .env
 bash ./mvnw spring-boot:run
 ```
 
-Spring Boot reads `Backend/.env` locally and validates the database schema on startup; it does not create or migrate tables. Review the prerequisites and manual migration in [Backend/README.md](Backend/README.md) before starting against an existing database. Run backend unit/HTTP tests with `bash ./mvnw test` from `Backend/`; use `bash scripts/test-database.sh` for the isolated PostgreSQL integration suite. The backend also exposes scoped PARTNER/ADMIN APIs, documented in `Backend/docs/openapi.yaml`; their management screens are not included.
+Spring Boot reads `Backend/.env` locally and validates the database schema on startup. Review the prerequisites and manual migration in [Backend setup](Backend/README.md) before starting against an existing database. Run `bash ./mvnw test` from `Backend/` for unit and HTTP tests. Run `bash scripts/test-database.sh` for the isolated PostgreSQL integration suite. The frontend includes management dashboards for PARTNER and ADMIN, backed by the scoped endpoints documented in [OpenAPI](Backend/docs/openapi.yaml).
+
+## Demo with PostgreSQL and SePay sandbox
+
+Use the [demo setup and defense guide](DEMO.md) to prepare a disposable database, bootstrap three demo roles, rehearse moderation and payment flows, and collect test evidence. The guide includes the booking sequence and data model diagrams.
 
 ## Manual frontend verification
 

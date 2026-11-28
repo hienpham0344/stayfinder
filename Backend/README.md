@@ -14,4 +14,4 @@ For configuration, migration precautions, test commands, concurrency rules and b
 
 From `Backend/`, use `bash ./mvnw test` for unit/HTTP tests; `bash scripts/test-database.sh` provisions migrations only into an empty disposable local test schema and runs PostgreSQL integration verification. Normal application startup still requires locally configured database/JWT/SePay variables and does not migrate schema automatically.
 
-No OAuth, email/reset-password service, real refunds, multi-room orders, admin/partner UI, shared Redis cache or external AI recommendation service is included.
+OAuth, email/password reset, real refunds, multi-room orders, a shared Redis cache and external AI recommendations are outside the project scope. The [demo guide](../DEMO.md) walks through the ADMIN and PARTNER dashboards.
