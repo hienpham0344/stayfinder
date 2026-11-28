@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { ApiBooking, ApiPayment, ApiRoom, ApiRewardVoucher, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
-import { travelNights, validTravelDates } from '../../utils/frontendState';
+import { canPayBooking, travelNights, validTravelDates } from '../../utils/frontendState';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { LiveButton, LiveField, LiveMessage, LiveScreen, formatVnd } from './LiveUi';
 
@@ -20,7 +20,15 @@ export function LiveCheckoutScreen() {
   const { bookingId: existingBookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const { token, trip, refreshBookings } = useLiveState();
   const [room, setRoom] = useState<ApiRoom | null>(null);
-  const [bookingId, setBookingId] = useState(existingBookingId || '');
+  const [createdBooking, setCreatedBooking] = useState<ApiBooking | null>(null);
+  const bookingId = existingBookingId || createdBooking?.id || '';
+  const [booking, setBooking] = useState<ApiBooking | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const [refresh, setRefresh] = useState(0);
+  const checkoutBooking = booking?.id === bookingId ? booking : null;
+  const expiresAt = checkoutBooking?.expiresAt ? Date.parse(checkoutBooking.expiresAt) : null;
+  const expired = expiresAt !== null && now >= expiresAt;
+  const payable = !!checkoutBooking && canPayBooking(checkoutBooking.status, checkoutBooking.expiresAt, now);
   const [payment, setPayment] = useState<ApiPayment | null>(null);
   const [vouchers, setVouchers] = useState<ApiRewardVoucher[]>([]);
   const [voucherId, setVoucherId] = useState('');
@@ -40,10 +48,16 @@ export function LiveCheckoutScreen() {
   }, [token, existingBookingId]);
 
   useEffect(() => {
-    setBookingId(existingBookingId || '');
+    if (existingBookingId) setCreatedBooking(null);
     setPayment(null);
     setError('');
-  }, [existingBookingId]);
+  }, [existingBookingId, token]);
+
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const timeout = setTimeout(() => setNow(Date.now()), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [expiresAt]);
 
   useEffect(() => {
     setRoom(null);
@@ -56,42 +70,55 @@ export function LiveCheckoutScreen() {
   }, [existingBookingId, trip, validTrip]);
 
   useEffect(() => {
-    if (!existingBookingId || !token) return;
+    if (!bookingId || !token) return;
     let active = true;
-    void stayApi.payments(existingBookingId, token).then((payments) => {
-      if (active) setPayment(payments.find((item) => item.status === 'PENDING') ?? payments[0] ?? null);
-    }).catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải thanh toán.'); });
-    return () => { active = false; };
-  }, [existingBookingId, token]);
-
-  useEffect(() => {
-    if (!bookingId || !payment || !token || payment.status !== 'PENDING') return;
-    const timer = setInterval(() => {
-      void stayApi.booking(bookingId, token).then((booking) => {
-        if (booking.status === 'CONFIRMED') {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      try {
+        const current = await stayApi.booking(bookingId, token);
+        if (!active) return;
+        setBooking(current);
+        setNow(Date.now());
+        if (current.status === 'CONFIRMED' || current.status === 'COMPLETED') {
           void refreshBookings().catch(() => {});
           router.replace(`/booking/confirmation?bookingId=${bookingId}` as never);
+          return;
         }
-      }).catch(() => { /* The refresh button remains available if the network is offline. */ });
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [bookingId, payment, token, refreshBookings]);
+        if (!canPayBooking(current.status, current.expiresAt, Date.now())) return;
+        const payments = await stayApi.payments(bookingId, token);
+        if (!active) return;
+        setPayment((previous) => payments.find((item) => item.status === 'PENDING') ??
+          (previous?.bookingId === bookingId && payments.length === 0 ? previous : null));
+        timer = setTimeout(() => void check(), 5000);
+      } catch (failure) {
+        if (active) setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra trạng thái đơn.');
+      }
+    };
+    void check();
+    return () => { active = false; clearTimeout(timer); };
+  }, [bookingId, token, refresh, refreshBookings]);
 
   const submit = async () => {
     if (!token || busy) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
-      let id = bookingId;
-      if (!id) {
+      if (!bookingId) {
         if (!validTrip || !room) throw new Error('Chọn một phòng còn trống trước khi đặt.');
-        const booking = await stayApi.createBooking({ accommodationId: trip.accommodationId, roomId: trip.roomId,
+        const created = await stayApi.createBooking({ accommodationId: trip.accommodationId, roomId: trip.roomId,
           checkIn: trip.checkIn, checkOut: trip.checkOut, quantity: 1, guests: trip.guests, voucherId: voucherId || undefined }, token);
-        id = booking.id; setBookingId(id);
-        await refreshBookings();
+        setCreatedBooking(created);
+        setBooking(created);
+        setNow(Date.now());
+        void refreshBookings().catch(() => {});
+      } else if (payable && (expiresAt === null || Date.now() < expiresAt)) {
+        setPayment(await stayApi.createPayment(bookingId, token));
       }
-      setPayment(await stayApi.createPayment(id, token));
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Không thể tạo thanh toán.'); }
-    finally { setBusy(false); }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Không thể tiếp tục thanh toán.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return <LiveScreen title="Thanh toán SePay" back>
@@ -108,19 +135,28 @@ export function LiveCheckoutScreen() {
         <Text style={styles.body}>Tổng tiền cuối cùng do backend tính khi tạo booking.</Text>
       </View>}
       {!!bookingId && <Text style={styles.body}>Mã booking: {bookingId}</Text>}
-      {payment ? <View style={styles.card}>
-        <Text style={styles.heading}>Chuyển khoản {formatVnd(payment.amount)}</Text>
-        <Text style={styles.body}>Tài khoản nhận: {payment.receivingAccountNumber || 'Chưa được cấu hình'}</Text>
-        <Text selectable style={styles.code}>Nội dung: {payment.paymentCode}</Text>
-        <Text style={styles.body}>Trạng thái: {payment.status}. Chỉ sau khi SePay xác nhận, booking mới được xác nhận.</Text>
-        <LiveButton secondary title="Kiểm tra trạng thái" onPress={() => {
-          void stayApi.booking(bookingId, token).then((booking) => {
-            if (booking.status === 'CONFIRMED') router.replace(`/booking/confirmation?bookingId=${bookingId}` as never);
-            else setError(`Booking hiện ở trạng thái ${booking.status}.`);
-          }).catch((failure) => setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra booking.'));
-        }} />
-      </View> : <LiveButton title={busy ? 'Đang tạo…' : bookingId ? 'Tiếp tục thanh toán' : 'Tạo booking và mã thanh toán'}
-        disabled={busy || (!bookingId && (!validTrip || !room))} onPress={() => void submit()} />}
+      {!bookingId && <LiveButton title={busy ? 'Đang giữ phòng…' : 'Giữ phòng và xem tổng tiền'}
+        disabled={busy || !validTrip || !room} onPress={() => void submit()} />}
+      {!!bookingId && !checkoutBooking && !error && <LiveMessage text="Đang tải trạng thái đơn…" loading />}
+      {checkoutBooking && <View style={styles.card}>
+        <Text style={styles.price}>Tổng thanh toán: {formatVnd(checkoutBooking.totalPrice)}</Text>
+        {payable && expiresAt !== null && <Text style={styles.body}>Giữ phòng đến {new Date(expiresAt).toLocaleString('vi-VN')}</Text>}
+        {!payable && <Text style={styles.body}>
+          {(expired && checkoutBooking.status === 'PENDING') || checkoutBooking.cancellationReason === 'EXPIRED'
+            ? 'Đơn đã hết hạn. Vui lòng không chuyển khoản.'
+            : checkoutBooking.status === 'CANCELLED' ? 'Đơn đã bị hủy. Vui lòng không chuyển khoản.' : 'Đơn đã được xử lý.'}
+        </Text>}
+        {payable && payment?.bookingId === bookingId && payment.status === 'PENDING' ? <>
+          <Text style={styles.heading}>Chuyển khoản {formatVnd(payment.amount)}</Text>
+          <Text style={styles.body}>Tài khoản nhận: {payment.receivingAccountNumber || 'Chưa được cấu hình'}</Text>
+          <Text selectable style={styles.code}>Nội dung: {payment.paymentCode}</Text>
+          <Text style={styles.body}>Đơn được xác nhận sau khi SePay báo đã nhận tiền.</Text>
+        </> : payable && <LiveButton title={busy ? 'Đang tạo…' : 'Tạo mã thanh toán SePay'}
+          disabled={busy} onPress={() => void submit()} />}
+      </View>}
+      {!!bookingId && <LiveButton secondary title="Kiểm tra trạng thái" onPress={() => {
+        setError(''); setRefresh((previous) => previous + 1);
+      }} />}
     </>}
   </LiveScreen>;
 }
@@ -142,7 +178,7 @@ export function LiveConfirmationScreen() {
       <Text selectable style={styles.body}>Mã booking: {booking.id}</Text>
       <Text style={styles.body}>Tổng: {formatVnd(booking.totalPrice)}</Text>
       {booking.details.map((detail) => <Text key={detail.id} style={styles.body}>{detail.accommodationName || 'Chỗ ở'} · {detail.roomName || 'Phòng'} · {detail.checkInDate} → {detail.checkOutDate}</Text>)}
-      {booking.status === 'PENDING' && <LiveButton title="Xem hướng dẫn thanh toán" onPress={() => router.push(`/booking/checkout?bookingId=${booking.id}` as never)} />}
+      {canPayBooking(booking.status, booking.expiresAt, Date.now()) && <LiveButton title="Xem hướng dẫn thanh toán" onPress={() => router.push(`/booking/checkout?bookingId=${booking.id}` as never)} />}
       <LiveButton secondary title="Booking của tôi" onPress={() => router.replace('/(tabs)/bookings')} />
     </View>}
   </LiveScreen>;

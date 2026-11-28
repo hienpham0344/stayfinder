@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 
 assert.ok(existsSync(new URL('./frontendState.ts', import.meta.url)), 'shared booking model must exist');
-const { createDraft, quoteBooking, toggleSaved, confirmBooking, cancelBooking, reviewBooking, validTravelDates, roomCanHost, formatDateRange, filterCatalog } = await import('./frontendState.ts');
+const { createDraft, quoteBooking, toggleSaved, confirmBooking, cancelBooking, reviewBooking, validTravelDates, roomCanHost, formatDateRange, filterCatalog, canPayBooking } = await import('./frontendState.ts');
 const stay = {
   id: 'villa', title: 'Villa', type: 'Villas', pricePerNight: 299, cleaningFee: 60, serviceFee: 75,
   maxGuests: 4, rating: 4.9, location: { city: 'Bali', province: 'Indonesia' },
@@ -56,3 +56,11 @@ assert.equal(availableRoom(stay, { ...draft, adults: 4 })?.id, 'suite', 'choose 
 assert.equal(availableRoom(stay, { ...draft, adults: 2 }, 'suite')?.id, 'suite', 'retain a valid explicit room selection');
 assert.equal(availableRoom(stay, { ...draft, adults: 2 }, 'missing')?.id, 'deluxe', 'recover a stale tier selection');
 console.log('Frontend model regression assertions passed.');
+
+const paymentDeadline = '2026-11-12T10:00:00Z';
+const deadlineMs = Date.parse(paymentDeadline);
+assert.equal(canPayBooking('PENDING', paymentDeadline, deadlineMs - 1), true);
+assert.equal(canPayBooking('PENDING', paymentDeadline, deadlineMs), false, 'checkout closes at the deadline');
+assert.equal(canPayBooking('CANCELLED', paymentDeadline, deadlineMs - 1), false);
+assert.equal(canPayBooking('CONFIRMED', null, deadlineMs), false);
+assert.equal(canPayBooking('PENDING', null, deadlineMs), true, 'legacy booking has no explicit deadline');
