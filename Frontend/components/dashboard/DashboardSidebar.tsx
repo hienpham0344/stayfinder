@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import {
@@ -26,14 +26,16 @@ export type NavItem = {
 
 interface DashboardSidebarProps {
   role: 'admin' | 'partner';
+  compact?: boolean;
   brandTitle?: string;
   items: NavItem[];
 }
 
-export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: DashboardSidebarProps) {
+export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFinder', items }: DashboardSidebarProps) {
   const pathname = usePathname();
   const { user, logout } = useLiveState();
   const isAdmin = role === 'admin';
+  const [logoutError, setLogoutError] = useState('');
 
   const theme = {
     bg: isAdmin ? '#0F172A' : '#042F2E',
@@ -47,18 +49,19 @@ export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: Das
   };
 
   const handleLogout = async () => {
+    setLogoutError('');
     try {
       await logout();
       router.replace('/(tabs)/profile');
     } catch {
-      router.replace('/(tabs)/profile');
+      setLogoutError('Không thể đăng xuất. Vui lòng thử lại.');
     }
   };
 
   return (
-    <View style={[styles.sidebar, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+    <View style={[styles.sidebar, compact && styles.compactSidebar, { backgroundColor: theme.bg, borderColor: theme.border }]}>
       {/* Brand Header */}
-      <View style={styles.brandContainer}>
+      {!compact && <View style={styles.brandContainer}>
         <View style={styles.brandRow}>
           <Text style={styles.brandName}>{brandTitle}</Text>
           <View style={[styles.roleTag, { backgroundColor: theme.tagBg }]}>
@@ -68,11 +71,12 @@ export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: Das
         <Text style={[styles.brandSubtitle, { color: theme.text }]}>
           {isAdmin ? 'Trung tâm Quản trị Hệ thống' : 'Cổng Thông tin Đối tác'}
         </Text>
-      </View>
+      </View>}
 
       {/* Nav List */}
-      <ScrollView style={styles.navContainer} showsVerticalScrollIndicator={false}>
-        <View style={styles.navList}>
+      <ScrollView horizontal={compact} style={compact ? undefined : styles.navContainer}
+        showsVerticalScrollIndicator={false}>
+        <View style={[styles.navList, compact && styles.compactNav]}>
           {items.map((item) => {
             const isActive = pathname === item.href || (item.href !== '/admin' && item.href !== '/partner' && pathname.startsWith(item.href));
             const Icon = item.icon;
@@ -87,6 +91,7 @@ export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: Das
                 onPress={() => router.push(item.href as never)}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
+                accessibilityState={{ selected: isActive }}
               >
                 <Icon
                   size={19}
@@ -121,8 +126,8 @@ export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: Das
       </ScrollView>
 
       {/* Footer / Account & Exit */}
-      <View style={[styles.footer, { borderTopColor: theme.border }]}>
-        <View style={styles.userInfoRow}>
+      <View style={[styles.footer, compact && styles.compactFooter, { borderTopColor: theme.border }]}>
+        {!compact && <View style={styles.userInfoRow}>
           <View style={[styles.avatarMini, { backgroundColor: theme.activeBg }]}>
             <Text style={styles.avatarMiniText}>
               {(user?.fullName || (isAdmin ? 'Admin' : 'Partner')).charAt(0).toUpperCase()}
@@ -136,8 +141,9 @@ export function DashboardSidebar({ role, brandTitle = 'StayFinder', items }: Das
               {user?.email || (isAdmin ? 'admin@stayfinder.com' : 'partner@stayfinder.com')}
             </Text>
           </View>
-        </View>
+        </View>}
 
+        {!!logoutError && <Text accessibilityRole="alert" style={{ color: theme.activeText }}>{logoutError}</Text>}
         <View style={styles.footerButtons}>
           <Pressable
             style={styles.switchAppBtn}
@@ -171,6 +177,9 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     justifyContent: 'space-between',
   },
+  compactSidebar: { width: '100%', height: 'auto', borderRightWidth: 0 },
+  compactNav: { flexDirection: 'row', padding: 6, gap: 4 },
+  compactFooter: { paddingVertical: 4 },
   brandContainer: {
     paddingHorizontal: 22,
     paddingTop: 24,

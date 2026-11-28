@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
-import { Slot } from 'expo-router';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { Redirect, Slot } from 'expo-router';
+import { apiEnabled } from '../../services/api';
+import { useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { BedDouble, Building2, CalendarDays, LayoutDashboard, MessageSquare, Tag } from '../../constants/icons';
@@ -14,18 +16,26 @@ const PARTNER_NAV_ITEMS: NavItem[] = [
   { label: 'Khuyến mãi & Voucher', href: '/partner/promotions', icon: Tag },
 ];
 
-export default function PartnerLayout() {
+function LivePartnerLayout() {
+  const { user } = useLiveState();
+  const compact = useWindowDimensions().width < 768;
+  if (!user) return <Redirect href="/auth/demo?mode=login" />;
+  if (user.role !== 'PARTNER') return <Redirect href="/(tabs)/profile" />;
   return (
-    <View style={styles.container}>
-      <DashboardSidebar role="partner" brandTitle="StayFinder" items={PARTNER_NAV_ITEMS} />
+    <View style={[styles.container, compact && styles.compact]}>
+      <DashboardSidebar role="partner" compact={compact} brandTitle="StayFinder" items={PARTNER_NAV_ITEMS} />
       <View style={styles.main}>
-        <DashboardHeader role="partner" />
+        <DashboardHeader role="partner" userName={user.fullName} />
         <View style={styles.content}>
           <Slot />
         </View>
       </View>
     </View>
   );
+}
+
+export default function PartnerLayout() {
+  return apiEnabled ? <LivePartnerLayout /> : <Redirect href="/" />;
 }
 
 const styles = StyleSheet.create({
@@ -36,10 +46,10 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#F8FAFC',
   },
+  compact: { flexDirection: 'column' },
   main: {
     flex: 1,
     flexDirection: 'column',
-    height: '100%',
     overflow: 'hidden',
   },
   content: {

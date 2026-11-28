@@ -11,171 +11,115 @@ import {
   View,
 } from 'react-native';
 import {
-  CheckCircle2,
-  Filter,
   Lock,
   Search,
   ShieldCheck,
   Unlock,
-  User,
-  Users,
 } from '../../constants/icons';
 import { ManagementAccount, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 
 type TabType = 'ALL' | 'CUSTOMER' | 'PARTNER' | 'ADMIN';
 
-const DEMO_USERS: ManagementAccount[] = [
-  {
-    id: 'u-1',
-    fullName: 'Nguyễn Văn An',
-    email: 'an.nguyen@gmail.com',
-    phone: '0901234567',
-    role: 'CUSTOMER',
-    enabled: true,
-    version: 1,
-  },
-  {
-    id: 'u-2',
-    fullName: 'Lê Hoàng Nam (Sunset Villas)',
-    email: 'nam.le@sunsetvillas.vn',
-    phone: '0912345678',
-    role: 'PARTNER',
-    enabled: true,
-    version: 1,
-  },
-  {
-    id: 'u-3',
-    fullName: 'Trần Thị Thu Thảo',
-    email: 'thao.tran@stayfinder.admin',
-    phone: '0987654321',
-    role: 'ADMIN',
-    enabled: true,
-    version: 1,
-  },
-  {
-    id: 'u-4',
-    fullName: 'Phạm Minh Tuấn (Da Lat Cloud)',
-    email: 'tuan.pm@cloudretreat.com',
-    phone: '0933445566',
-    role: 'PARTNER',
-    enabled: true,
-    version: 2,
-  },
-  {
-    id: 'u-5',
-    fullName: 'Đỗ Hải Đăng',
-    email: 'dang.dohai@spammer.org',
-    phone: '0944556677',
-    role: 'CUSTOMER',
-    enabled: false,
-    version: 3,
-  },
-];
-
 export default function UsersManagementScreen() {
   const { token } = useLiveState();
-  const [users, setUsers] = useState<ManagementAccount[]>(DEMO_USERS);
+  const [users, setUsers] = useState<ManagementAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('ALL');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [reload, setReload] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<ManagementAccount | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
-  const [targetRole, setTargetRole] = useState<'CUSTOMER' | 'PARTNER' | 'ADMIN'>('CUSTOMER');
-  const [reason, setReason] = useState('Cập nhật quyền quản trị theo yêu cầu');
+  const [targetRole, setTargetRole] = useState<ManagementAccount['role']>('CUSTOMER');
+  const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-
-  const fetchUsers = () => {
-    if (!token) return;
-    setLoading(true);
-    stayApi
-      .adminUsers(token, 0, activeTab === 'ALL' ? undefined : activeTab)
-      .then((page) => {
-        if (page && page.content) {
-          setUsers(page.content);
-        }
-      })
-      .catch(() => {
-        // Fallback to demo users
-      })
-      .finally(() => setLoading(false));
-  };
+  const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
-    fetchUsers();
-  }, [token, activeTab]);
+    setUsers([]);
+    setTotalPages(0);
+    setError('');
+    setLoading(Boolean(token));
+    if (!token) return;
 
-  const filteredUsers = users.filter((u) => {
-    const matchesTab = activeTab === 'ALL' || u.role === activeTab;
-    const matchesSearch =
-      u.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
+    let active = true;
+    void stayApi.adminUsers(token, page, activeTab === 'ALL' ? undefined : activeTab)
+      .then((result) => {
+        if (!active) return;
+        const lastPage = Math.max(0, result.totalPages - 1);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setUsers(result.content);
+        setTotalPages(result.totalPages);
+      })
+      .catch((failure: unknown) => {
+        if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải tài khoản.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+
+    return () => { active = false; };
+  }, [token, activeTab, page, reload]);
+
+  const query = searchQuery.trim().toLowerCase();
+  const filteredUsers = users.filter((account) =>
+    account.fullName.toLowerCase().includes(query) || account.email.toLowerCase().includes(query));
 
   const handleToggleLock = async (user: ManagementAccount) => {
-    const newStatus = !user.enabled;
-    const actionName = newStatus ? 'mở khóa' : 'khóa';
+    if (!token || submitting) return;
+    const enabled = !user.enabled;
+    const actionName = enabled ? 'mở khóa' : 'khóa';
+    setSubmitting(true);
+    setStatusMessage('');
+    setError('');
 
-    if (token) {
-      try {
-        await stayApi.adminUpdateUser(
-          user.id,
-          {
-            role: user.role,
-            enabled: newStatus,
-            reason: `${actionName} tài khoản qua trang quản trị`,
-            version: user.version,
-          },
-          token
-        );
-        setStatusMessage(`Đã ${actionName} tài khoản ${user.fullName}`);
-        fetchUsers();
-      } catch (err) {
-        setStatusMessage(err instanceof Error ? err.message : `Không thể ${actionName} tài khoản.`);
-      }
-    } else {
-      // Offline / Demo state update
-      setUsers((prev) =>
-        prev.map((item) => (item.id === user.id ? { ...item, enabled: newStatus } : item))
-      );
-      setStatusMessage(`[Demo] Đã ${actionName} tài khoản ${user.fullName}`);
+    try {
+      await stayApi.adminUpdateUser(user.id, {
+        role: user.role,
+        enabled,
+        reason: `${actionName} tài khoản qua trang quản trị`,
+        version: user.version,
+      }, token);
+      setStatusMessage(`Đã ${actionName} tài khoản ${user.fullName}`);
+      setReload((current) => current + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : `Không thể ${actionName} tài khoản.`);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleOpenRoleModal = (user: ManagementAccount) => {
     setSelectedUser(user);
     setTargetRole(user.role);
-    setReason('Điều chỉnh vai trò tài khoản theo phân công');
+    setReason('');
+    setModalError('');
     setModalVisible(true);
   };
 
   const handleSaveRole = async () => {
-    if (!selectedUser) return;
+    const updateReason = reason.trim();
+    if (!selectedUser || !token || !updateReason || submitting || targetRole === selectedUser.role) return;
     setSubmitting(true);
+    setModalError('');
+    setStatusMessage('');
     try {
-      if (token) {
-        await stayApi.adminUpdateUser(
-          selectedUser.id,
-          {
-            role: targetRole,
-            enabled: selectedUser.enabled,
-            reason: reason.trim() || 'Thay đổi vai trò người dùng',
-            version: selectedUser.version,
-          },
-          token
-        );
-        fetchUsers();
-      } else {
-        setUsers((prev) =>
-          prev.map((item) => (item.id === selectedUser.id ? { ...item, role: targetRole } : item))
-        );
-      }
+      await stayApi.adminUpdateUser(selectedUser.id, {
+        role: targetRole,
+        enabled: selectedUser.enabled,
+        reason: updateReason,
+        version: selectedUser.version,
+      }, token);
+      setReload((current) => current + 1);
       setStatusMessage(`Đã đổi vai trò của ${selectedUser.fullName} thành ${targetRole}`);
       setModalVisible(false);
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Lỗi khi cập nhật vai trò');
+    } catch (failure) {
+      setModalError(failure instanceof Error ? failure.message : 'Không thể cập nhật vai trò.');
     } finally {
       setSubmitting(false);
     }
@@ -194,10 +138,20 @@ export default function UsersManagementScreen() {
 
         {statusMessage ? (
           <View style={styles.statusToast}>
-            <Text style={styles.statusToastText}>{statusMessage}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.statusToastText}>{statusMessage}</Text>
           </View>
         ) : null}
       </View>
+
+      {!!error && (
+        <View style={styles.pageControls}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setReload((current) => current + 1)}>
+            <Text style={styles.pageAction}>Tải lại</Text>
+          </Pressable>
+        </View>
+      )}
+      {!token && <Text style={styles.pageSubtitle}>Đăng nhập bằng tài khoản quản trị để xem danh sách.</Text>}
 
       {/* Filter Tabs & Search Bar */}
       <View style={styles.filterBar}>
@@ -211,7 +165,15 @@ export default function UsersManagementScreen() {
             <Pressable
               key={tab.key}
               style={[styles.tabButton, activeTab === tab.key && styles.tabButtonActive]}
-              onPress={() => setActiveTab(tab.key as TabType)}
+              disabled={submitting || activeTab === tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === tab.key }}
+              onPress={() => {
+                setUsers([]);
+                setStatusMessage('');
+                setPage(0);
+                setActiveTab(tab.key as TabType);
+              }}
             >
               <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
                 {tab.label}
@@ -225,7 +187,8 @@ export default function UsersManagementScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Tìm theo tên hoặc email..."
+            accessibilityLabel="Lọc trang hiện tại theo tên hoặc email"
+            placeholder="Lọc trong trang này..."
             placeholderTextColor="#9CA3AF"
             style={styles.searchInput}
           />
@@ -234,7 +197,7 @@ export default function UsersManagementScreen() {
 
       {/* Users Table Card */}
       <View style={styles.tableCard}>
-        {loading ? (
+        {!token || (error && users.length === 0) ? null : loading ? (
           <View style={styles.loadingWrapper}>
             <ActivityIndicator color="#4648D4" />
             <Text style={styles.loadingText}>Đang tải danh sách tài khoản...</Text>
@@ -325,6 +288,7 @@ export default function UsersManagementScreen() {
                       <View style={[styles.td, { width: 220, flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }]}>
                         <Pressable
                           style={styles.actionBtn}
+                          disabled={submitting || loading}
                           onPress={() => handleOpenRoleModal(u)}
                         >
                           <ShieldCheck size={14} color="#4648D4" />
@@ -336,6 +300,7 @@ export default function UsersManagementScreen() {
                             styles.actionBtn,
                             u.enabled ? styles.lockBtn : styles.unlockBtn,
                           ]}
+                          disabled={submitting || loading}
                           onPress={() => void handleToggleLock(u)}
                         >
                           {u.enabled ? (
@@ -362,8 +327,22 @@ export default function UsersManagementScreen() {
         )}
       </View>
 
+      {!!token && (totalPages > 1 || page > 0) && (
+        <View style={styles.pageControls}>
+          <Pressable accessibilityRole="button" disabled={loading || submitting || page === 0}
+            onPress={() => setPage((current) => current - 1)}>
+            <Text style={[styles.pageAction, page === 0 && styles.pageActionDisabled]}>Trang trước</Text>
+          </Pressable>
+          <Text style={styles.pageSubtitle}>{page + 1} / {Math.max(page + 1, totalPages)}</Text>
+          <Pressable accessibilityRole="button" disabled={loading || submitting || page + 1 >= totalPages}
+            onPress={() => setPage((current) => current + 1)}>
+            <Text style={[styles.pageAction, page + 1 >= totalPages && styles.pageActionDisabled]}>Trang tiếp</Text>
+          </Pressable>
+        </View>
+      )}
+
       {/* Modal: Change Role */}
-      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => setModalVisible(false)}>
+      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => { if (!submitting) setModalVisible(false); }}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Phân quyền vai trò người dùng</Text>
@@ -376,6 +355,7 @@ export default function UsersManagementScreen() {
                 <Pressable
                   key={r}
                   style={[styles.roleSelectOption, targetRole === r && styles.roleSelectOptionActive]}
+                  disabled={submitting}
                   onPress={() => setTargetRole(r)}
                 >
                   <Text style={[styles.roleSelectText, targetRole === r && styles.roleSelectTextActive]}>
@@ -391,8 +371,12 @@ export default function UsersManagementScreen() {
               onChangeText={setReason}
               placeholder="Nhập lý do thay đổi vai trò..."
               style={styles.reasonInput}
+              editable={!submitting}
+              maxLength={1000}
               multiline
             />
+
+            {!!modalError && <Text accessibilityRole="alert" style={styles.errorText}>{modalError}</Text>}
 
             <View style={styles.modalActions}>
               <Pressable
@@ -405,7 +389,7 @@ export default function UsersManagementScreen() {
               <Pressable
                 style={styles.confirmModalBtn}
                 onPress={() => void handleSaveRole()}
-                disabled={submitting}
+                disabled={submitting || !reason.trim() || targetRole === selectedUser?.role}
               >
                 <Text style={styles.confirmModalBtnText}>
                   {submitting ? 'Đang lưu…' : 'Xác nhận thay đổi'}
@@ -420,6 +404,10 @@ export default function UsersManagementScreen() {
 }
 
 const styles = StyleSheet.create({
+  pageControls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
+  pageAction: { color: '#4648D4', fontWeight: '700', paddingVertical: 8 },
+  pageActionDisabled: { opacity: 0.55 },
+  errorText: { color: '#B91C1C' },
   scroll: {
     flex: 1,
     backgroundColor: '#F9FAFB',
