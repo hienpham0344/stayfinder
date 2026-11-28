@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Slot } from 'expo-router';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { Redirect, Slot } from 'expo-router';
+import { apiEnabled } from '../../services/api';
+import { useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
@@ -8,21 +10,29 @@ import { LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
 const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Tổng quan (Overview)', href: '/admin', icon: LayoutDashboard },
   { label: 'Người dùng & Đối tác', href: '/admin/users', icon: Users },
-  { label: 'Hàng đợi kiểm duyệt', href: '/admin/moderation', icon: ShieldAlert, badge: 14, badgeColor: '#DC2626' },
+  { label: 'Hàng đợi kiểm duyệt', href: '/admin/moderation', icon: ShieldAlert },
 ];
 
-export default function AdminLayout() {
+function LiveAdminLayout() {
+  const { user } = useLiveState();
+  const compact = useWindowDimensions().width < 768;
+  if (!user) return <Redirect href="/auth/demo?mode=login" />;
+  if (user.role !== 'ADMIN') return <Redirect href="/(tabs)/profile" />;
   return (
-    <View style={styles.container}>
-      <DashboardSidebar role="admin" brandTitle="StayFinder" items={ADMIN_NAV_ITEMS} />
+    <View style={[styles.container, compact && styles.compact]}>
+      <DashboardSidebar role="admin" compact={compact} brandTitle="StayFinder" items={ADMIN_NAV_ITEMS} />
       <View style={styles.main}>
-        <DashboardHeader role="admin" />
+        <DashboardHeader role="admin" userName={user.fullName} />
         <View style={styles.content}>
           <Slot />
         </View>
       </View>
     </View>
   );
+}
+
+export default function AdminLayout() {
+  return apiEnabled ? <LiveAdminLayout /> : <Redirect href="/" />;
 }
 
 const styles = StyleSheet.create({
@@ -33,10 +43,10 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#F9FAFB',
   },
+  compact: { flexDirection: 'column' },
   main: {
     flex: 1,
     flexDirection: 'column',
-    height: '100%',
     overflow: 'hidden',
   },
   content: {
