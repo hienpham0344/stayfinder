@@ -30,13 +30,13 @@ export function LiveButton({ title, onPress, disabled = false, secondary = false
   </Pressable>;
 }
 
-export function LiveField({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry }: {
+export function LiveField({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry, maxLength }: {
   label: string; value: string; onChangeText: (value: string) => void; placeholder?: string;
-  keyboardType?: 'default' | 'email-address' | 'numeric'; secureTextEntry?: boolean;
+  keyboardType?: 'default' | 'email-address' | 'numeric'; secureTextEntry?: boolean; maxLength?: number;
 }) {
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput
     accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder}
-    keyboardType={keyboardType} secureTextEntry={secureTextEntry} autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
+    keyboardType={keyboardType} secureTextEntry={secureTextEntry} maxLength={maxLength} autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
     style={styles.input} placeholderTextColor={COLORS.textMuted} /></View>;
 }
 
@@ -54,7 +54,7 @@ export function LiveStayCard({ stay, imageUrl, onPress, saved, onSave }: {
         : <View style={[styles.cover, styles.coverFallback]}><Text style={styles.coverText}>StayFinder</Text></View>}
       <View style={styles.cardBody}><Text style={styles.cardTitle}>{stay.name}</Text>
         <Text style={styles.meta}>{stay.address || 'Địa chỉ chưa cập nhật'}</Text>
-        <Text style={styles.price}>{stay.basePrice == null ? 'Giá chưa cập nhật' : `Từ ${formatVnd(stay.basePrice)} / đêm`}</Text></View>
+        <Text style={styles.price}>{(stay.matchedPrice ?? stay.basePrice) == null ? 'Giá chưa cập nhật' : `Từ ${formatVnd(stay.matchedPrice ?? stay.basePrice ?? 0)} / đêm`}</Text></View>
     </Pressable>
     {onSave && <Pressable onPress={onSave} accessibilityRole="button" accessibilityLabel={saved ? 'Bỏ lưu' : 'Lưu chỗ ở'} style={styles.save}>
       <Text style={styles.link}>{saved ? '♥ Đã lưu' : '♡ Lưu'}</Text></Pressable>}

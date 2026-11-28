@@ -20,6 +20,9 @@ public final class ManagementViews {
     public record Accommodation(UUID id, UUID partnerId, UUID typeId, String name, String address,
                                  String description, BigDecimal latitude, BigDecimal longitude,
                                  BigDecimal basePrice, AccommodationStatus status, Instant createdAt, long version) { }
+    public record CatalogOption(UUID id, String name) { }
+    public record CatalogOptions(List<CatalogOption> accommodationTypes, List<CatalogOption> roomTypes) { }
+
     public record PropertyDetail(Accommodation accommodation, List<String> imageUrls, List<UUID> featureIds) { }
     public record Room(UUID id, UUID accommodationId, UUID roomTypeId, String name, String description,
                         BigDecimal price, Integer capacity, RoomStatus status, Instant createdAt, long version) { }

@@ -6155,6 +6155,111 @@
         "description": "Requires PARTNER; queries and writes are limited to owned properties."
       }
     },
+    "/api/partner/accommodations/catalog-options": {
+      "get": {
+        "operationId": "PartnerPropertyController_catalogOptions",
+        "tags": [
+          "PartnerProperty"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ManagementViewsCatalogOptions"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Authentication rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
     "/api/partner/accommodations/{id}": {
       "get": {
         "operationId": "PartnerPropertyController_get",
@@ -10168,6 +10273,35 @@
           }
         }
       },
+      "ManagementViewsCatalogOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ManagementViewsCatalogOptions": {
+        "type": "object",
+        "properties": {
+          "accommodationTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagementViewsCatalogOption"
+            }
+          },
+          "roomTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagementViewsCatalogOption"
+            }
+          }
+        }
+      },
       "ManagementViewsPayment": {
         "type": "object",
         "properties": {
@@ -10433,14 +10567,6 @@
           },
           "password": {
             "type": "string"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "CUSTOMER",
-              "PARTNER",
-              "ADMIN"
-            ]
           }
         },
         "required": [

@@ -8,8 +8,8 @@ type LiveStateValue = {
   catalog: ApiAccommodation[]; catalogLoading: boolean; catalogError: string;
   favoriteIds: string[]; bookings: ApiBooking[]; privateLoading: boolean; privateError: string;
   trip: TripDraft; setTrip: React.Dispatch<React.SetStateAction<TripDraft>>;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, role?: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<ApiUser>;
+  register: (name: string, email: string, password: string) => Promise<ApiUser>;
   logout: () => Promise<void>; refreshCatalog: (filters?: AccommodationQuery) => Promise<void>; refreshBookings: () => Promise<void>;
   catalogHasMore: boolean; bookingsHasMore: boolean;
   loadMoreCatalog: () => Promise<void>; loadMoreBookings: () => Promise<void>;
@@ -92,8 +92,16 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     return () => { session.current += 1; };
   }, [auth, refreshPrivate]);
 
-  const login = useCallback(async (email: string, password: string) => setAuth(await stayApi.login(email, password)), []);
-  const register = useCallback(async (name: string, email: string, password: string, role?: string) => setAuth(await stayApi.register(name, email, password, role)), []);
+  const login = useCallback(async (email: string, password: string) => {
+    const result = await stayApi.login(email, password);
+    setAuth(result);
+    return result.user;
+  }, []);
+  const register = useCallback(async (name: string, email: string, password: string) => {
+    const result = await stayApi.register(name, email, password);
+    setAuth(result);
+    return result.user;
+  }, []);
   const logout = useCallback(async () => {
     if (auth) {
       try { await stayApi.logout(auth.token); }

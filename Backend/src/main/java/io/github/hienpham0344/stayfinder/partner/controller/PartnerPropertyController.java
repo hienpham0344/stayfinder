@@ -27,6 +27,11 @@ public class PartnerPropertyController {
         return ApiResponse.success(service.list(status, page, size));
     }
 
+    @GetMapping("/catalog-options")
+    public ApiResponse<ManagementViews.CatalogOptions> catalogOptions() {
+        return ApiResponse.success(service.catalogOptions());
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<ManagementViews.PropertyDetail> get(@PathVariable UUID id) {
         return ApiResponse.success(service.get(id));

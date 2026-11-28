@@ -20,6 +20,7 @@ import io.github.hienpham0344.stayfinder.room.repository.RoomTypeRepository;
 import io.github.hienpham0344.stayfinder.security.CurrentUser;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +62,16 @@ public class PartnerPropertyService {
         this.audit = audit;
         this.clock = clock;
         this.events = events;
+    }
+
+    @Transactional(readOnly = true)
+    public ManagementViews.CatalogOptions catalogOptions() {
+        Sort sort = Sort.by("name", "id");
+        return new ManagementViews.CatalogOptions(
+                accommodationTypes.findAll(sort).stream()
+                        .map(type -> new ManagementViews.CatalogOption(type.getId(), type.getName())).toList(),
+                roomTypes.findAll(sort).stream()
+                        .map(type -> new ManagementViews.CatalogOption(type.getId(), type.getName())).toList());
     }
 
     @Transactional(readOnly = true)
