@@ -37,6 +37,10 @@ export function travelNights(start: string, end: string) {
 export function validTravelDates(start: string, end: string, today = new Date()) {
   return !!parseTravelDate(start) && start >= dateKey(today) && travelNights(start, end) > 0;
 }
+export function canPayBooking(status: string, expiresAt: string | null, now: number) {
+  return status === 'PENDING' && (expiresAt === null || now < Date.parse(expiresAt));
+}
+
 export function createDraft(today = new Date()): BookingDraft {
   const start = new Date(today); start.setDate(start.getDate() + 1);
   const end = new Date(start); end.setDate(end.getDate() + 3);
