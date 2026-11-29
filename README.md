@@ -1,86 +1,160 @@
 # StayFinder
 
-StayFinder is a travel and accommodation app for discovering stays, comparing room options, saving favorites, and trying a booking flow. The repository contains an Expo React Native frontend and a Spring Boot API.
+StayFinder is an accommodation booking app with a mobile guest experience and separate workspaces for property partners and administrators. Guests search by where they want to stay, their travel dates, and how many people are going. Partners manage the rooms guests can book. Admins approve what goes into the public catalog. At checkout, the backend holds the room while it waits for payment confirmation from SePay.
 
-<p align="center">
-  <img src="assets/readme/home.png" alt="StayFinder home screen" width="240">
-  <img src="assets/readme/search.png" alt="StayFinder search results" width="240">
-  <img src="assets/readme/room.png" alt="StayFinder property details" width="240">
-</p>
+[Quick start](#quick-start) · [How a booking works](#how-a-booking-works) · [Guest experience](#guest-experience) · [Partner workspace](#partner-workspace) · [Admin workspace](#admin-workspace) · [Full sandbox setup](#run-all-three-roles)
 
-<p align="center"><sub>Home · Search · Property details — screenshots from the web demo</sub></p>
+## Try a booking
 
-## What you can explore
+In the web demo, open **Search → Villa Azure Retreat → Book Now**, then select **StayFinder** in the [demo price comparison](assets/readme/compare-prices.webp). Keep the three-night stay, select **Premium Suite** at **$450/night**, and enter sample guest details. The room subtotal is **$1,350**. With demo fees, the total is **$1,485**. Redeem **2,500 points** at checkout and the total drops to **$1,460**. Confirm the booking and open **My Bookings** to find the same room, dates, and total. [See the reservation in My Bookings](assets/readme/upcoming-booking.webp).
 
-- Browse and search stays, filter results, compare room prices, and view property details.
-- Save stays to a wishlist and try the guest details, booking, payment, and confirmation screens.
-- View bookings, leave a review on a completed demo stay, and use demo reward points.
+| Choose a room | Review the price | Get confirmation |
+| :---: | :---: | :---: |
+| [<img src="assets/readme/premium-suite.webp" width="250" alt="Premium Suite selected at $450 per night for three nights">](assets/readme/premium-suite.webp) | [<img src="assets/readme/checkout.webp" width="250" alt="Demo checkout showing the room subtotal, fees, reward discount, and $1,460 total">](assets/readme/checkout.webp) | [<img src="assets/readme/confirmation.webp" width="250" alt="Demo confirmation with the selected suite, stay dates, and $1,460 total">](assets/readme/confirmation.webp) |
 
-By default, the frontend runs an in-memory USD demo without a backend; its sign-in and payment screens are simulations. Set `EXPO_PUBLIC_API_BASE_URL` to use the PostgreSQL-backed API, which uses VND and SePay test-mode payments. See [Backend API mode](#backend-api-mode) for the connection steps.
+*These screenshots come from one booking in the USD web demo. Checkout is simulated, and the booking is saved for the current browser session.*
 
-## Project structure
+## Quick start
 
-| Directory | Stack | Purpose |
-| --- | --- | --- |
-| [`Frontend/`](Frontend/) | Expo, React Native, TypeScript, Expo Router | Mobile app and web demo |
-| [`Backend/`](Backend/) | Java 21, Spring Boot, PostgreSQL | REST API, authentication, bookings, payments |
-
-## Frontend preview
-
-Use Node.js 22 LTS (22.13+). From `Frontend/`:
+Install Node.js 22 LTS (22.13+) and run these commands from the repository root.
 
 ```bash
+cd Frontend
 npm ci
 npm run web -- --host localhost --port 8081
 ```
 
-Open [the web preview](http://localhost:8081). Expo updates the preview while source files change.
+Open [localhost:8081](http://localhost:8081) with `EXPO_PUBLIC_API_BASE_URL` unset. You can browse the catalog, save stays, and complete a simulated booking without a database or account. Reloading clears the demo session.
 
-To check motion without Metro's development overhead, stop any server using port 8082 and run:
+Run `npm run preview` for a production web build served locally at [localhost:8082](http://localhost:8082). For a phone, run `npm start` and scan the QR code with a compatible Expo Go version. For a configured emulator or simulator, use `npm run android` or `npm run ios`.
 
-```bash
-npm run preview
+## How a booking works
+
+The full flow below runs with PostgreSQL and SePay sandbox. It starts before a guest sees the property and ends after checkout.
+
+| Step | What someone does | What StayFinder does |
+| --- | --- | --- |
+| 1. Approve a partner | A signed-in customer submits a partner application. An admin reviews the application in the moderation queue. | Approval grants the `PARTNER` role. The applicant signs in again to open their workspace. |
+| 2. Publish a property | The partner creates a listing, adds an available room, and sets the nightly rate and capacity. The admin approves the listing. | An approved listing becomes `ACTIVE` and can appear in the public catalog. Adding or editing a room sends the listing back for review. |
+| 3. Find an available room | The guest searches for a stay using a date range, guest count, and price filters. | Search returns the lowest rate among rooms that match the criteria. A cheaper room with insufficient capacity or unavailable dates is excluded from that price. |
+| 4. Hold the reservation | The guest selects one room and continues to checkout. | The API checks availability again inside a database transaction, calculates the total in VND, and records the booking as `PENDING`. The default hold is 15 minutes. |
+| 5. Confirm payment | Checkout shows the SePay payment code, receiving account, and amount. The guest completes the sandbox transfer. | A valid signed webhook with the matching code and amount changes the payment to `SUCCESS` and the booking to `CONFIRMED`. The guest sees confirmation and the partner can see the order in their workspace. |
+| 6. Complete the stay | After the stay ends, the guest can review it from My Bookings. | The scheduler completes eligible paid bookings and awards loyalty points once. Public reviews can be moderated by an admin. |
+
+### What happens between checkout and confirmation
+
+While payment is pending and the hold is active, checkout checks the booking status every five seconds.
+
+```mermaid
+sequenceDiagram
+    actor Guest
+    participant App as StayFinder app
+    participant API as Spring Boot API
+    participant DB as PostgreSQL
+    participant Pay as SePay sandbox
+
+    Guest->>App: Select a room and continue to checkout
+    App->>API: POST /api/bookings
+    API->>DB: Lock the room and recheck dates and capacity
+    DB-->>API: Store booking, quoted price, and hold expiry
+    API-->>App: PENDING booking with total in VND
+    App->>API: POST /api/bookings/{bookingId}/payments
+    API-->>App: Payment code and transfer instructions
+    Guest->>Pay: Complete sandbox transfer
+    Pay->>API: POST /api/payments/webhook/sepay
+    alt Matching payment and booking still held
+        API->>DB: Save payment once and confirm booking
+        App->>API: GET /api/bookings/{id}
+        API-->>App: CONFIRMED
+    else Signed transfer has wrong amount or the hold expired
+        API->>DB: Record transfer for reconciliation
+        App->>API: GET /api/bookings/{id}
+        API-->>App: Current booking status
+    end
 ```
 
-This exports and serves the production web app at [localhost:8082](http://localhost:8082), including room deep links. It binds only to the local machine. Rebuild/restart after source changes. The optional `?measureMotion=1` URL records five seconds of frame intervals and long tasks in the console; it does not measure native FPS or sustained interaction latency.
+| Scenario | Expected result |
+| --- | --- |
+| Two guests try to reserve the same physical room for overlapping dates | One request holds the room. The competing request gets `409 Conflict`. |
+| The hold expires before payment | The expired hold stops blocking availability. The scheduler marks the unpaid booking `CANCELLED`. |
+| SePay delivers the same provider transaction again | The transaction is processed once. The booking and payment are not duplicated. |
+| A booking uses a reward voucher | The voucher is reserved for the hold, consumed on successful payment, and released if the booking is cancelled or expires. |
 
-```bash
-npm run typecheck
-npm test
-npx expo export --platform web
-```
+[Demo walkthrough and test scenarios](DEMO.md#3-kịch-bản-trình-diễn-và-bằng-chứng) · [Booking, payment, and rewards rules](Backend/docs/OPERATIONS.md#bookingpaymentrewards-rules) · [Recorded SePay sandbox outcomes](Backend/docs/evidence/sepay-sandbox-e2e.json)
 
-Without `EXPO_PUBLIC_API_BASE_URL`, the interactive frontend uses one USD demo catalog and shared session state for the booking draft, wishlist, bookings and reward balance. Refreshing the page resets this in-memory demo. Guest details are not put in URLs or browser storage. Authentication and payment in demo mode are simulations; no real payment or confirmation email is sent. Additional interface languages are marked as coming soon.
+## Guest experience
 
-## Backend API mode
+**Home → Search → Property → Compare Prices → Room selection → Guest details → Checkout → Confirmation → My Bookings**
 
-Copy `Frontend/.env.example` to `Frontend/.env` and set `EXPO_PUBLIC_API_BASE_URL` to a backend address reachable from the device. Restart Expo after changing it. For web, add the exact frontend origin to `CORS_ALLOWED_ORIGINS` in `Backend/.env` (the example includes local ports 8081 and 8082). The receiving account is configured once as `SEPAY_BANK_ACCOUNT_NUMBER` on the backend and returned with a payment. Keep database credentials and webhook secrets only in the backend environment.
+Search and property details help guests narrow their options before committing. For example, in the USD demo, **Deluxe Ocean View** fits up to three guests. Search Villa Azure Retreat for four guests in one room and the displayed rate changes to the **$450 Premium Suite**. Guests can also save a property to their wishlist and leave a review after a completed stay.
 
-API mode uses PostgreSQL-backed accounts, accommodations, room availability, wishlist, bookings, reviews and SePay payment status. Prices are displayed in VND. Booking creation is limited to one room; checkout creates a pending booking and SePay payment code, then waits for the signed webhook before showing confirmation. Backend rewards use a persistent points ledger and single-use VND discount vouchers; demo card/wallet payments and external-provider quotes remain simulations. The JWT is kept in memory, so refreshing the app requires signing in again. Backend setup and the manual schema migration are in `Backend/README.md`. Live end-to-end testing requires a working PostgreSQL database and SePay sandbox configuration.
+| Discover stays | Filter results | Inspect the property |
+| :---: | :---: | :---: |
+| [<img src="assets/readme/home.png" width="250" alt="Home with destination search and featured stays">](assets/readme/home.png) | [<img src="assets/readme/search.png" width="250" alt="Search results with accommodation rates and filters">](assets/readme/search.png) | [<img src="assets/readme/room.png" width="250" alt="Villa Azure Retreat with amenities and booking action">](assets/readme/room.png) |
 
-## Frontend implementation notes
+| Compare demo rates | Compare room types | Enter guest details |
+| :---: | :---: | :---: |
+| [<img src="assets/readme/compare-prices.webp" width="250" alt="Demo price comparison sheet before room selection">](assets/readme/compare-prices.webp) | [<img src="assets/readme/room-selection.png" width="250" alt="Room selection showing the Deluxe Ocean View and Premium Suite">](assets/readme/room-selection.png) | [<img src="assets/readme/guest-info.webp" width="250" alt="Guest information form with selected property, room, and stay dates">](assets/readme/guest-info.webp) |
 
-The frontend uses neutral dark surfaces with warm ivory controls and bundled property photography. The web view stays within a 520 px app canvas on larger screens. Search retains the matching room tier when opening a result; bookings show the selected room and final amount. Reward redemptions and their history remain consistent while navigating within the session.
+| Track an upcoming stay | Review a completed stay |
+| :---: | :---: |
+| [<img src="assets/readme/upcoming-booking.webp" width="250" alt="The new Premium Suite reservation in My Bookings with its $1,460 total">](assets/readme/upcoming-booking.webp) | [<img src="assets/readme/bookings.png" width="250" alt="My Bookings showing a completed stay and Write a Review action">](assets/readme/bookings.png) |
 
-Home reveals sections and cards as they enter the viewport, with a slow hero photo drift that pauses offscreen. Screen entrances use a 560 ms transform/opacity transition; sheets use 480 ms in and 320 ms out. Shared motion honors reduced-motion preferences. Input outlines and keyboard focus rings separate controls from decorative borders, while completed/cancelled bookings keep their actions readable.
+## Partner workspace
 
-Frontend audit and measured bundle sizes: [2026-11-05 audit](Frontend/FRONTEND_AUDIT.md). Import Lucide icons through `Frontend/constants/icons.ts` and use per-family entries for Expo vector icons to avoid bundling unused icons/fonts. Booking summaries use the selected room's catalog photo, with a shared fallback when loading fails.
+**Apply for access → Add a property → Set room rates and capacity → Track bookings**
 
-## Backend setup
+Partners sign in at `/auth/demo?mode=login` and land in `/partner`. In **Properties**, they can see which listings are active or awaiting moderation. **Rooms and rates** controls what guests can reserve. **Bookings** shows the stay dates, selected room, and order total for the partner's properties. The overview shows their booking counts and received revenue.
 
-Use Java 21 and a PostgreSQL database. From `Backend/`:
+| Properties and approval status | Rooms and nightly rates |
+| :---: | :---: |
+| [<img src="assets/readme/partner-properties.webp" width="480" alt="Partner property list with active and pending listings">](assets/readme/partner-properties.webp) | [<img src="assets/readme/partner-rooms.webp" width="480" alt="Partner room prices, capacity, and availability controls">](assets/readme/partner-rooms.webp) |
 
-```bash
-cp .env.example .env
-# Replace the sample database connection and set JWT, CORS, and SePay test-mode values in .env
-bash ./mvnw spring-boot:run
-```
+| Order details | Booking and revenue overview |
+| :---: | :---: |
+| [<img src="assets/readme/partner-bookings.webp" width="480" alt="Partner booking with room, stay dates, total, and status">](assets/readme/partner-bookings.webp) | [<img src="assets/readme/partner-overview.webp" width="480" alt="Partner overview with booking counts and received revenue">](assets/readme/partner-overview.webp) |
 
-Spring Boot reads `Backend/.env` locally and validates the database schema on startup. Review the prerequisites and manual migration in [Backend setup](Backend/README.md) before starting against an existing database. Run `bash ./mvnw test` from `Backend/` for unit and HTTP tests. Run `bash scripts/test-database.sh` for the isolated PostgreSQL integration suite. The frontend includes management dashboards for PARTNER and ADMIN, backed by the scoped endpoints documented in [OpenAPI](Backend/docs/openapi.yaml).
+## Admin workspace
 
-## Demo with PostgreSQL and SePay sandbox
+**Review an application → Approve a property → Manage accounts and moderate reviews**
 
-Use the [demo setup and defense guide](DEMO.md) to prepare a disposable database, bootstrap three demo roles, rehearse moderation and payment flows, and collect test evidence. The guide includes the booking sequence and data model diagrams.
+Admins land in `/admin`. The moderation queue keeps partner applications, pending properties, and guest reviews in separate tabs. Admins can grant partner access, publish a property after review, and hide reviews when needed. Account management controls roles and access, while the overview displays booking counts and received revenue across the platform.
+
+| Partner applications | Properties awaiting approval |
+| :---: | :---: |
+| [<img src="assets/readme/admin-applications.webp" width="480" alt="Admin queue showing a pending partner application">](assets/readme/admin-applications.webp) | [<img src="assets/readme/admin-properties.webp" width="480" alt="Admin queue showing a property awaiting moderation">](assets/readme/admin-properties.webp) |
+
+| Users and roles | Guest review moderation |
+| :---: | :---: |
+| [<img src="assets/readme/admin-users.webp" width="480" alt="Admin user list with account roles and status">](assets/readme/admin-users.webp) | [<img src="assets/readme/admin-reviews.webp" width="480" alt="Admin review queue with a sample guest review">](assets/readme/admin-reviews.webp) |
+
+[<img src="assets/readme/admin-overview.webp" width="720" alt="Admin overview with system-wide booking totals and received revenue">](assets/readme/admin-overview.webp)
+
+*Partner and Admin screenshots show the desktop web interface populated with synthetic API responses. Select any screenshot to open it at full resolution.*
+
+## Run all three roles
+
+| | Web demo | API mode |
+| --- | --- | --- |
+| Data | Sample catalog and browser-session state | PostgreSQL-backed accounts, listings, bookings, reviews, and rewards |
+| Screens | Guest journey, with simulated sign-in and checkout | Guest journey plus Partner and Admin workspaces |
+| Payment | Simulated USD checkout | Single-room VND bookings with SePay sandbox |
+
+1. Install **Java 21** and **PostgreSQL 16+**. Follow [database setup in the demo guide](DEMO.md#1-chuẩn-bị-môi-trường-demo) to create and seed a disposable database. For an existing schema, follow the [migration guide](Backend/docs/OPERATIONS.md#schema-migration).
+2. In `Backend/`, copy `.env.example` to `.env`, configure PostgreSQL, JWT, CORS, and SePay sandbox, then run `bash ./mvnw spring-boot:run`. Check the local API with `curl --fail http://127.0.0.1:8080/actuator/health`.
+3. In `Frontend/`, copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL=http://localhost:8080`. Restart Expo. Use `10.0.2.2` on the Android emulator or the host's LAN address on a physical device. Add the web frontend's exact origin to `CORS_ALLOWED_ORIGINS`.
+4. Create separate customer, partner applicant, and admin accounts. Follow the [role setup instructions](DEMO.md#2-chuẩn-bị-ba-vai-trò-và-dữ-liệu) to bootstrap the admin and approve the applicant. Use the [SePay sandbox relay instructions](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery) for the payment step.
+
+## Codebase and verification
+
+The Expo app sends requests to the Spring Boot REST API. The API enforces role and property ownership, computes booking amounts, and uses PostgreSQL transactions to manage room holds. A booking stores a snapshot of the purchased room and price so later property edits leave the reservation history intact. SePay supplies the payment event, and checkout reads the resulting booking status from the API.
+
+| Path | Responsibility | Checks |
+| --- | --- | --- |
+| [Frontend/](Frontend/) | Expo Router screens, React Native components, TypeScript session state and API client | `npm run typecheck`, `npm test`, `npm run preview` |
+| [Backend/](Backend/) | Spring Boot REST API, authorization, booking transactions, PostgreSQL persistence and SePay integration | `bash ./mvnw test`, `bash scripts/test-database.sh` for isolated PostgreSQL tests |
+
+[OpenAPI contract](Backend/docs/openapi.yaml) · [Backend operations](Backend/docs/OPERATIONS.md) · [Frontend audit](Frontend/FRONTEND_AUDIT.md) · [MIT license](LICENSE)
 
 ## Manual frontend verification
 
