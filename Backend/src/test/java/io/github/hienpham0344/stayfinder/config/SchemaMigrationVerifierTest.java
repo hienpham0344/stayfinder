@@ -10,11 +10,23 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 class SchemaMigrationVerifierTest {
+    @Test
+    void springCanStartTheVerifierWithTheConfiguredDataSource() {
+        new ApplicationContextRunner()
+                .withPropertyValues("stayfinder.db.verify-migrations=true")
+                .withBean(DataSource.class, DriverManagerDataSource::new)
+                .withUserConfiguration(SchemaMigrationVerifier.class)
+                .run(context -> assertThat(context).hasSingleBean(SchemaMigrationVerifier.class));
+    }
+
     @Test
     void reportsMissingAndMismatchedMigrations() {
         List<String> problems = SchemaMigrationVerifier.verify(
