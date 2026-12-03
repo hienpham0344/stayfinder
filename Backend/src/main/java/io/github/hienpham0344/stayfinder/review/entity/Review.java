@@ -25,4 +25,6 @@ public class Review {
     private Integer rating;
     private String comment;
     @Column(name = "created_at") private Instant createdAt;
+    @Column(length = 2000) private String reply;
+    @Column(name = "replied_at") private Instant repliedAt;
 }

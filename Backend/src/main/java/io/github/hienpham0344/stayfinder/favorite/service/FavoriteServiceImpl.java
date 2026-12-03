@@ -65,7 +65,8 @@ public class FavoriteServiceImpl implements FavoriteService {
     @Override
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationResponse> accommodations(org.springframework.data.domain.Pageable page) {
-        return favoriteRepository.accommodations(CurrentUser.require().id(), page).map(accommodationMapper::toResponse);
+        return favoriteRepository.accommodations(CurrentUser.require().id(), page)
+                .map(saved -> accommodationMapper.toResponse(saved.getStay(), saved.getThumbnailUrl()));
     }
 
     @Override

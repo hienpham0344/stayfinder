@@ -55,6 +55,7 @@ public class AccommodationSearchRepository {
         Long total = jdbc.queryForObject("select count(*)" + from, params, Long.class);
         params.addValue("limit", page.getPageSize()).addValue("offset", page.getOffset());
         List<AccommodationResponse> rows = jdbc.query("select a.*,matched.id as matched_room_id,matched.price as matched_price"
+                + ",(select i.url from images i where i.accommodation_id=a.id and trim(i.url)<>'' order by i.id limit 1) as thumbnail_url"
                 + from + " order by " + sort + ",a.id desc limit :limit offset :offset", params, ROW_MAPPER);
         return new PageImpl<>(rows, page, total == null ? 0 : total);
     }
@@ -63,5 +64,5 @@ public class AccommodationSearchRepository {
             rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("address"),
             rs.getBigDecimal("latitude"), rs.getBigDecimal("longitude"), rs.getString("description"),
             rs.getBigDecimal("matched_price"), AccommodationStatus.ACTIVE, rs.getObject("type_id", UUID.class),
-            rs.getObject("matched_room_id", UUID.class), rs.getBigDecimal("matched_price"));
+            rs.getObject("matched_room_id", UUID.class), rs.getBigDecimal("matched_price"), rs.getString("thumbnail_url"));
 }

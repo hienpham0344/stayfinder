@@ -154,17 +154,31 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual("500", self.pg.scalar("SELECT loyalty_points FROM users WHERE id='" + EARNED + "';"))
         self.assertEqual("1", self.pg.scalar("SELECT count(*) FROM bookings WHERE subtotal IS NULL;"))
 
+    def test_promotions_upgrade_preserves_existing_discounted_bookings(self):
+        for migration in sorted((ROOT / "db" / "migrations").glob("*.sql")):
+            if "002" <= migration.name[:3] <= "008":
+                self.pg.migrate(migration.name)
+        self.add_user(LEGACY, 0)
+        self.pg.sql("INSERT INTO bookings(id,user_id,subtotal,discount_amount,total_price,status,created_at) VALUES('"
+                    + BOOKING + "','" + LEGACY + "',100000,10000,90000,'completed',CURRENT_TIMESTAMP);")
+        self.pg.migrate("009_partner_promotions.sql")
+        self.pg.migrate("010_partner_review_replies.sql")
+        self.assertEqual("100000|10000|90000|0|10000", self.pg.scalar(
+            "SELECT subtotal,discount_amount,total_price,promotion_discount_amount,reward_discount_amount FROM bookings WHERE id='" + BOOKING + "';"))
+
     # --- full chain, runner, checksum tamper detection, audit ---
-    def test_runner_applies_000_to_008_and_is_idempotent(self):
+    def test_runner_applies_000_to_010_and_is_idempotent(self):
         self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         first = run_runner(self.pg)
         self.assertEqual(0, first.returncode, first.stderr)
-        self.assertEqual("9", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+        self.assertEqual("11", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
         self.assertEqual("payment_incoming_transfers", self.pg.scalar("SELECT to_regclass('public.payment_incoming_transfers');"))
+        self.assertEqual("partner_promotions", self.pg.scalar("SELECT to_regclass('public.partner_promotions');"))
+        self.assertEqual("2", self.pg.scalar("SELECT count(*) FROM information_schema.columns WHERE table_name='reviews' AND column_name IN ('reply','replied_at');"))
         second = run_runner(self.pg)
         self.assertEqual(0, second.returncode, second.stderr)
         self.assertNotIn("Applying", second.stdout + second.stderr)
-        self.assertEqual("9", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+        self.assertEqual("11", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
 
     def test_runner_detects_tampered_migration(self):
         self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")

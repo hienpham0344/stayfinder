@@ -20,10 +20,11 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
     private final BookingDetailRepository details;
     private final RoomSnapshotRepository snapshots;
     private final RoomLookup rooms;
+    private final io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions;
     public BookingPaymentOperationsImpl(BookingRepository repository, BookingPolicy policy, BookingRewards rewards,
-                                        BookingDetailRepository details, RoomSnapshotRepository snapshots, RoomLookup rooms) {
+                                        BookingDetailRepository details, RoomSnapshotRepository snapshots, RoomLookup rooms, io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions) {
         this.repository=repository; this.policy=policy; this.rewards=rewards;
-        this.details=details; this.snapshots=snapshots; this.rooms=rooms;
+        this.details=details; this.snapshots=snapshots; this.rooms=rooms; this.promotions=promotions;
     }
     @Transactional(readOnly=true) public Optional<BookingPaymentView> find(UUID id) { return repository.findById(id).map(this::view); }
     @Transactional public Optional<BookingPaymentView> findForUpdate(UUID id) {
@@ -41,6 +42,7 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
         Booking booking = repository.findForPaymentUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         if (booking.getStatus()==BookingStatus.CONFIRMED || booking.getStatus()==BookingStatus.COMPLETED) return;
         if (booking.getStatus()!=BookingStatus.PENDING || policy.expired(booking)) throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
+        promotions.consume(id, booking.getPromotionId());
         rewards.consume(id, booking.getVoucherId());
         // A voucher lock may have waited across the expiry boundary; validate again before confirming.
         if (policy.expired(booking)) throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);

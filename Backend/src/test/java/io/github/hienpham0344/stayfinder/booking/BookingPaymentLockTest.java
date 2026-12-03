@@ -44,6 +44,7 @@ class BookingPaymentLockTest {
         when(bookings.findForPaymentUpdate(b.getId())).thenReturn(Optional.of(b));return b;
     }
     private BookingPaymentOperationsImpl service(Clock clock) {
-        return new BookingPaymentOperationsImpl(bookings,new BookingPolicy(clock,15,"Asia/Ho_Chi_Minh","12:00"),rewards,details,snapshots,rooms);
+        return new BookingPaymentOperationsImpl(bookings,new BookingPolicy(clock,15,"Asia/Ho_Chi_Minh","12:00"),rewards,details,snapshots,rooms,
+                mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
     }
 }

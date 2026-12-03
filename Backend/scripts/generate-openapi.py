@@ -70,6 +70,7 @@ for _path in sorted(JAVA.rglob('*.java')):
 
 def schema(kind):
     kind = re.sub(r'\s+', '', kind)
+    if kind in ('double', 'Double'): return {'type': 'number', 'format': 'double'}
     kind = re.sub(r'(?:org|io|java)\.(?:[a-z][a-z0-9_]*\.)+', '', kind)
     if kind.startswith('ResponseEntity<'): return schema(kind[15:-1])
     if kind.startswith('ApiResponse<'):
@@ -104,7 +105,7 @@ def schema(kind):
                 if not match: raise ValueError(field)
                 field_type, name = match.groups()
                 properties[name] = schema(field_type)
-                if any(tag in field for tag in ['@NotNull','@NotBlank']) or field_type in ['int','long','boolean']:
+                if any(tag in field for tag in ['@NotNull','@NotBlank']) or field_type in ['int','long','boolean','double']:
                     required.append(name)
                 size = re.search(r'@Size\(([^)]*)\)',field)
                 if size:

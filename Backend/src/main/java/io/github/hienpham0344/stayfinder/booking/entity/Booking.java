@@ -31,6 +31,10 @@ public class Booking {
     @Column(name = "discount_amount", nullable = false, precision = 19, scale = 0) private BigDecimal discountAmount = BigDecimal.ZERO;
     @Column(name = "voucher_id") private UUID voucherId;
     @Column(name = "voucher_policy", length = 255) private String voucherPolicy;
+    @Column(name = "promotion_code", length = 40) private String promotionCode;
+    @Column(name = "promotion_policy", length = 255) private String promotionPolicy;
+    @Column(name = "promotion_discount_amount", nullable = false, precision = 19, scale = 0) private BigDecimal promotionDiscountAmount = BigDecimal.ZERO;
+    @Column(name = "reward_discount_amount", nullable = false, precision = 19, scale = 0) private BigDecimal rewardDiscountAmount = BigDecimal.ZERO;
     // Lifecycle retry/lease state is owned by native claim queries and reset by a DB trigger on status change.
     @Column(name = "lifecycle_retry_count", insertable = false, updatable = false) private Integer lifecycleRetryCount;
     @Column(name = "lifecycle_next_retry_at", insertable = false, updatable = false) private Instant lifecycleNextRetryAt;
