@@ -32,6 +32,11 @@ public class BookingController {
         return ResponseEntity.ok(ApiResponse.success(service.create(request)));
     }
 
+    @PostMapping("/quote")
+    public ApiResponse<io.github.hienpham0344.stayfinder.booking.dto.BookingQuoteResponse> quote(@Valid @RequestBody CreateBookingRequest request) {
+        return ApiResponse.success(service.quote(request));
+    }
+
     @GetMapping
     public ResponseEntity<ApiResponse<org.springframework.data.domain.Page<BookingResponse>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {

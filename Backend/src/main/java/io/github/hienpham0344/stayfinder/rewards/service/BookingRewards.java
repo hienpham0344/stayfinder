@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 public interface BookingRewards {
+    Discount preview(UUID voucherId, UUID userId, BigDecimal subtotal);
     Discount reserve(UUID voucherId, UUID userId, UUID bookingId, BigDecimal subtotal, Instant bookingExpiresAt);
     void consume(UUID bookingId, UUID expectedVoucherId);
     void release(UUID bookingId);

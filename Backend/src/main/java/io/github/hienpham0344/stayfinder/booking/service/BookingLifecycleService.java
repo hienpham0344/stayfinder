@@ -28,9 +28,10 @@ public class BookingLifecycleService {
     private final PaymentRepository payments;
     private final BookingRewards rewards;
     private final BookingPolicy policy;
+    private final io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions;
     public BookingLifecycleService(BookingRepository bookings, BookingDetailRepository details, PaymentRepository payments,
-                                   BookingRewards rewards, BookingPolicy policy) {
-        this.bookings=bookings; this.details=details; this.payments=payments; this.rewards=rewards; this.policy=policy;
+                                   BookingRewards rewards, BookingPolicy policy, io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions) {
+        this.bookings=bookings; this.details=details; this.payments=payments; this.rewards=rewards; this.policy=policy; this.promotions=promotions;
     }
     /** @return true if the booking was expired by this call; false if it was no longer eligible. */
     @Transactional
@@ -50,6 +51,7 @@ public class BookingLifecycleService {
             pending.forEach(p -> p.setStatus(PaymentStatus.FAILED));
             payments.saveAll(pending);
         }
+        promotions.release(booking.getId(), booking.getPromotionId());
         rewards.release(booking.getId()); bookings.save(booking);
     }
     /**

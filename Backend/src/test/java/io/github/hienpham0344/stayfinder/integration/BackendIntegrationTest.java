@@ -106,13 +106,33 @@ class BackendIntegrationTest {
     void publicSearchFiltersMatchingRoomsAndHidesInactiveProperties() throws Exception {
         JsonNode page = result(get("/api/accommodations").param("guests", "4").param("maxPrice", "90000"), null, 200);
         assertEquals(0, page.path("content").size());
+        jdbc.update("delete from images where accommodation_id=?", OTHER_STAY);
         page = result(get("/api/accommodations").param("guests", "4").param("featureIds", FEATURE.toString()), null, 200);
         assertEquals(2, page.path("content").size());
         assertEquals(100000, page.path("content").get(0).path("matchedPrice").asInt());
+        for (JsonNode stay : page.path("content")) {
+            if (STAY.toString().equals(stay.path("id").asText())) {
+                assertEquals("https://example.test/approved.jpg", stay.path("thumbnailUrl").asText());
+            } else {
+                assertFalse(stay.hasNonNull("thumbnailUrl"));
+            }
+        }
         jdbc.update("update accommodations set status='inactive' where id=?", STAY);
         result(get("/api/accommodations/" + STAY), null, 404);
         result(get("/api/accommodations/" + STAY + "/reviews/page"), null, 404);
         result(get("/api/accommodations").param("checkIn", "2027-01-02"), null, 400);
+    }
+
+    @Test
+    void wishlistShowsOnlyTheSignedInUsersSavedStaysAndCoverImages() throws Exception {
+        result(put("/api/favorites/" + STAY), USER, 200);
+        result(put("/api/favorites/" + OTHER_STAY), OTHER, 200);
+        JsonNode saved = result(get("/api/favorites/accommodations").param("size", "1"), USER, 200);
+        assertEquals(1, saved.path("totalElements").asInt());
+        assertEquals(STAY.toString(), saved.path("content").get(0).path("id").asText());
+        assertEquals("https://example.test/approved.jpg", saved.path("content").get(0).path("thumbnailUrl").asText());
+        result(delete("/api/favorites/" + STAY), USER, 200);
+        assertEquals(0, result(get("/api/favorites/accommodations"), USER, 200).path("totalElements").asInt());
     }
 
     @Test
@@ -231,13 +251,14 @@ class BackendIntegrationTest {
 
     @Test
     void webhookRacingExpiryCannotConfirmAnExpiredHoldOrConsumeItsVoucher() throws Exception {
+        createPromotion("RACE20", 20, 0, 1);
         UUID voucher = redeem();
         UUID booking = UUID.fromString(result(post("/api/bookings").contentType("application/json")
-                .content(bookingBody(ROOM, 2, voucher)), USER, 200).path("id").asText());
+                .content(promotedBookingBody(ROOM, 2, voucher, "RACE20")), USER, 200).path("id").asText());
         JsonNode payment = result(post("/api/bookings/" + booking + "/payments"), USER, 200);
         // Freeze exactly at expiry before starting either worker; no process-wide clock changes in flight.
         clock.set(clock.instant().plusSeconds(900));
-        String payload = webhook(payment.path("paymentCode").asText(), 190000, 1011);
+        String payload = webhook(payment.path("paymentCode").asText(), 150000, 1011);
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -275,6 +296,7 @@ class BackendIntegrationTest {
         assertEquals("failed", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
         assertNull(jdbc.queryForObject("select transaction_id from payments where booking_id=?", String.class, booking));
         assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        assertEquals("RELEASED", jdbc.queryForObject("select status from promotion_usage where booking_id=?", String.class, booking));
         assertEquals(200, signedWebhook(payload).getResponse().getStatus());
         assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies where booking_id=?", Integer.class, booking));
         assertEquals(1, jdbc.queryForObject("select count(*) from payment_incoming_transfers", Integer.class));
@@ -361,18 +383,20 @@ class BackendIntegrationTest {
 
     @Test
     void webhookRacingCancellationCannotLeavePaymentAndBookingInConflictingStates() throws Exception {
+        createPromotion("RACE20", 20, 0, 1);
         UUID voucher = redeem();
-        UUID booking = UUID.fromString(result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, voucher)), USER, 200).path("id").asText());
+        UUID booking = UUID.fromString(result(post("/api/bookings").contentType("application/json").content(promotedBookingBody(ROOM, 2, voucher, "RACE20")), USER, 200).path("id").asText());
         var payment = result(post("/api/bookings/" + booking + "/payments"), USER, 200);
         java.util.concurrent.atomic.AtomicInteger index = new java.util.concurrent.atomic.AtomicInteger();
         var responses = concurrent(2, () -> index.getAndIncrement() == 0
                 ? mvc.perform(post("/api/bookings/" + booking + "/cancel").header("Authorization", bearer(USER))).andReturn()
-                : signedWebhook(webhook(payment.path("paymentCode").asText(), 190000, 1004)));
+                : signedWebhook(webhook(payment.path("paymentCode").asText(), 150000, 1004)));
         assertTrue(responses.stream().allMatch(r -> List.of(200, 409).contains(r.getResponse().getStatus())));
         String state = jdbc.queryForObject("select status from bookings where id=?", String.class, booking);
         assertTrue(List.of("confirmed", "cancelled").contains(state));
         assertEquals(state.equals("confirmed") ? "success" : "failed", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
         assertEquals(state.equals("confirmed") ? "USED" : "AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        assertEquals(state.equals("confirmed") ? "USED" : "RELEASED", jdbc.queryForObject("select status from promotion_usage where booking_id=?", String.class, booking));
     }
 
     @Test
@@ -688,6 +712,135 @@ class BackendIntegrationTest {
                         assertTrue(paths.path(path).has(method.name().toLowerCase()), "Undocumented method " + method + " " + path));
             }
         });
+    }
+
+    @Test
+    void partnerPromotionsAreScopedNormalizedVersionedAndValidated() throws Exception {
+        String body = promotionBody(STAY, " save20 ", 20, 0, 2, "2027-01-01");
+        result(post("/api/partner/promotions").contentType("application/json").content(body), OTHER_PARTNER, 404);
+        JsonNode promotion = result(post("/api/partner/promotions").contentType("application/json").content(body), PARTNER, 200);
+        assertEquals("SAVE20", promotion.path("code").asText());
+        String id = promotion.path("id").asText();
+        result(post("/api/partner/promotions").contentType("application/json").content(body), PARTNER, 409);
+        assertEquals(1, result(get("/api/partner/promotions"), PARTNER, 200).path("totalElements").asInt());
+        assertEquals(0, result(get("/api/partner/promotions"), OTHER_PARTNER, 200).path("totalElements").asInt());
+        result(get("/api/partner/promotions").param("accommodationId", STAY.toString()), OTHER_PARTNER, 404);
+        result(post("/api/partner/promotions/" + id + "/status").contentType("application/json")
+                .content("{\"active\":false,\"version\":0}"), OTHER_PARTNER, 404);
+        JsonNode disabled = result(post("/api/partner/promotions/" + id + "/status").contentType("application/json")
+                .content("{\"active\":false,\"version\":0}"), PARTNER, 200);
+        assertEquals(1, disabled.path("version").asLong());
+        result(post("/api/partner/promotions/" + id + "/status").contentType("application/json")
+                .content("{\"active\":true,\"version\":0}"), PARTNER, 409);
+        result(post("/api/bookings/quote").contentType("application/json")
+                .content(promotedBookingBody(ROOM, 2, null, "SAVE20")), USER, 409);
+        for (String invalid : List.of(promotionBody(STAY, "INVALID", 81, 0, 2, "2027-01-01"),
+                promotionBody(STAY, "INVALID", 20, -1, 2, "2027-01-01"),
+                promotionBody(STAY, "INVALID", 20, 0, 0, "2027-01-01"),
+                promotionBody(STAY, "INVALID", 20, 0, 2, "2026-12-31"))) {
+            result(post("/api/partner/promotions").contentType("application/json").content(invalid), PARTNER, 400);
+        }
+    }
+
+    @Test
+    void quoteHasNoSideEffectsAndBothMinimumSpendsUseTheOriginalSubtotal() throws Exception {
+        createPromotion("SAVE20", 20, 190000, 2);
+        jdbc.update("update reward_catalog set min_spend=190000 where id=?", CATALOG);
+        UUID voucher = redeem();
+        String body = promotedBookingBody(ROOM, 2, voucher, " save20 ");
+        JsonNode quote = result(post("/api/bookings/quote").contentType("application/json").content(body), USER, 200);
+        assertEquals(200000, quote.path("subtotal").asInt());
+        assertEquals(40000, quote.path("promotionDiscountAmount").asInt());
+        assertEquals(10000, quote.path("rewardDiscountAmount").asInt());
+        assertEquals(50000, quote.path("discountAmount").asInt());
+        assertEquals(150000, quote.path("totalPrice").asInt());
+        for (String table : List.of("bookings", "booking_details", "accommodation_snapshot", "room_snapshot", "promotion_usage", "payments")) {
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + table, Integer.class), table + " changed during quote");
+        }
+        assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        JsonNode held = result(post("/api/bookings").contentType("application/json").content(body), USER, 200);
+        assertEquals(quote.path("totalPrice"), held.path("totalPrice"));
+        assertEquals("SAVE20", held.path("promotionCode").asText());
+        assertEquals(1, jdbc.queryForObject("select count(*) from promotion_usage where status='RESERVED'", Integer.class));
+        assertEquals("RESERVED", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        result(post("/api/bookings/quote").contentType("application/json")
+                .content(promotedBookingBody(OTHER_ROOM, 2, null, "SAVE20").replace(STAY.toString(), OTHER_STAY.toString())), OTHER, 409);
+    }
+
+    @Test
+    void invalidStackedDiscountRollsBackTheBookingAndBothReservations() throws Exception {
+        createPromotion("SAVE80", 80, 0, 1);
+        jdbc.update("update reward_catalog set discount_amount=60000 where id=?", CATALOG);
+        UUID voucher = redeem();
+        String body = promotedBookingBody(ROOM, 2, voucher, "SAVE80");
+        result(post("/api/bookings/quote").contentType("application/json").content(body), USER, 400);
+        result(post("/api/bookings").contentType("application/json").content(body), USER, 400);
+        assertEquals(0, jdbc.queryForObject("select count(*) from bookings", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from promotion_usage", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from room_snapshot", Integer.class));
+        assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        result(post("/api/bookings").contentType("application/json").content(promotedBookingBody(ROOM, 2, null, "SAVE80")), USER, 200);
+    }
+
+    @Test
+    void stackedPaymentReplayUsesOneQuotaAndHonorsTheHeldPriceAfterExpiryAndDisable() throws Exception {
+        createPromotion("SAVE20", 20, 0, 1);
+        UUID voucher = redeem();
+        clock.set(Instant.parse("2027-01-01T16:59:00Z"));
+        JsonNode held = result(post("/api/bookings").contentType("application/json")
+                .content(promotedBookingBody(ROOM, 2, voucher, "SAVE20")), USER, 200);
+        String booking = held.path("id").asText();
+        String promotion = held.path("promotionId").asText();
+        result(post("/api/partner/promotions/" + promotion + "/status").contentType("application/json")
+                .content("{\"active\":false,\"version\":0}"), PARTNER, 200);
+        JsonNode payment = result(post("/api/bookings/" + booking + "/payments"), USER, 200);
+        assertEquals(150000, payment.path("amount").asInt());
+        clock.set(Instant.parse("2027-01-01T17:01:00Z")); // The promo date expired in Vietnam; the hold is still valid.
+        String payload = webhook(payment.path("paymentCode").asText(), 150000, 1101);
+        var callbacks = concurrent(4, () -> signedWebhook(payload));
+        assertTrue(callbacks.stream().allMatch(r -> r.getResponse().getStatus() == 200));
+        assertEquals("confirmed", jdbc.queryForObject("select status from bookings where id=?", String.class, UUID.fromString(booking)));
+        assertEquals("USED", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        assertEquals(1, jdbc.queryForObject("select count(*) from promotion_usage where status='USED'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_incoming_transfers", Integer.class));
+        assertEquals(150000, result(get("/api/partner/statistics"), PARTNER, 200).path("receivedRevenue").asInt());
+        assertEquals(150000, result(get("/api/admin/statistics"), ADMIN, 200).path("receivedRevenue").asInt());
+    }
+
+    @Test
+    void finalPromotionSlotIsAtomicAndCancellationOrExpiryReturnsCapacity() throws Exception {
+        createPromotion("LASTONE", 20, 0, 1);
+        java.util.concurrent.atomic.AtomicInteger index = new java.util.concurrent.atomic.AtomicInteger();
+        var replies = concurrent(2, () -> mvc.perform(post("/api/bookings").header("Authorization", bearer(USER))
+                .contentType("application/json").content(promotedBookingBody(index.getAndIncrement() == 0 ? ROOM : id(22), 1, null, "LASTONE"))).andReturn());
+        assertEquals(1, replies.stream().filter(r -> r.getResponse().getStatus() == 200).count());
+        assertEquals(1, replies.stream().filter(r -> r.getResponse().getStatus() == 409).count());
+        UUID first = jdbc.queryForObject("select id from bookings", UUID.class);
+        result(post("/api/bookings/" + first + "/cancel"), USER, 200);
+        result(post("/api/bookings/" + first + "/cancel"), USER, 200);
+        assertEquals("RELEASED", jdbc.queryForObject("select status from promotion_usage where booking_id=?", String.class, first));
+        UUID expired = UUID.fromString(result(post("/api/bookings").contentType("application/json")
+                .content(promotedBookingBody(ROOM, 1, null, "LASTONE")), USER, 200).path("id").asText());
+        clock.set(clock.instant().plusSeconds(900));
+        result(post("/api/bookings").contentType("application/json")
+                .content(promotedBookingBody(ROOM, 1, null, "LASTONE")), OTHER, 200); // Scheduler has not released the old reservation yet.
+        lifecycle.expire(expired);
+        assertEquals("RELEASED", jdbc.queryForObject("select status from promotion_usage where booking_id=?", String.class, expired));
+        JsonNode promo = result(get("/api/partner/promotions"), PARTNER, 200).path("content").get(0);
+        assertEquals(1, promo.path("reserved").asInt()); assertEquals(0, promo.path("used").asInt());
+    }
+
+    private JsonNode createPromotion(String code, int percent, int minimum, int limit) throws Exception {
+        return result(post("/api/partner/promotions").contentType("application/json")
+                .content(promotionBody(STAY, code, percent, minimum, limit, "2027-01-01")), PARTNER, 200);
+    }
+    private String promotionBody(UUID accommodation, String code, int percent, int minimum, int limit, String validUntil) {
+        return "{\"accommodationId\":\"" + accommodation + "\",\"code\":\"" + code + "\",\"title\":\"Partner offer\",\"discountPercent\":"
+                + percent + ",\"minSpend\":" + minimum + ",\"usageLimit\":" + limit + ",\"validUntil\":\"" + validUntil + "\"}";
+    }
+    private String promotedBookingBody(UUID room, int guests, UUID voucher, String code) {
+        String body = bookingBody(room, guests, voucher);
+        return body.substring(0, body.length() - 1) + ",\"promotionCode\":\"" + code + "\"}";
     }
 
     private UUID redeem() throws Exception {

@@ -86,10 +86,16 @@ public class RewardsService implements BookingRewards {
     }
 
     @Override
-    @Transactional
-    public RewardDtos.Discount reserve(UUID voucherId, UUID userId, UUID bookingId, BigDecimal subtotal, Instant bookingExpiresAt) {
+    @Transactional(readOnly = true)
+    public RewardDtos.Discount preview(UUID voucherId, UUID userId, BigDecimal subtotal) {
         if (voucherId == null) return RewardDtos.Discount.none();
-        RewardVoucher voucher = vouchers.lockOwned(voucherId, userId).orElseThrow(() -> error(ErrorCode.VALIDATION_ERROR));
+        RewardVoucher voucher = vouchers.findByIdAndUserId(voucherId, userId).orElseThrow(() -> error(ErrorCode.VALIDATION_ERROR));
+        validateVoucher(voucher, subtotal);
+        return new RewardDtos.Discount(voucher.getId(), voucher.getDiscountAmount(),
+                "FIXED_VND;minSpend=" + voucher.getMinSpend().toPlainString() + ";points=" + voucher.getPointsCost());
+    }
+
+    private void validateVoucher(RewardVoucher voucher, BigDecimal subtotal) {
         Instant now = clock.instant();
         boolean free = voucher.getStatus() == RewardVoucher.Status.AVAILABLE
                 || (voucher.getStatus() == RewardVoucher.Status.RESERVED && voucher.getReservedUntil() != null
@@ -98,6 +104,14 @@ public class RewardsService implements BookingRewards {
                 || voucher.getDiscountAmount().signum() <= 0 || subtotal.compareTo(voucher.getDiscountAmount()) <= 0) {
             throw error(ErrorCode.VALIDATION_ERROR);
         }
+    }
+
+    @Override
+    @Transactional
+    public RewardDtos.Discount reserve(UUID voucherId, UUID userId, UUID bookingId, BigDecimal subtotal, Instant bookingExpiresAt) {
+        if (voucherId == null) return RewardDtos.Discount.none();
+        RewardVoucher voucher = vouchers.lockOwned(voucherId, userId).orElseThrow(() -> error(ErrorCode.VALIDATION_ERROR));
+        validateVoucher(voucher, subtotal);
         voucher.setStatus(RewardVoucher.Status.RESERVED); voucher.setBookingId(bookingId);
         // A voucher valid at checkout remains reserved for this booking's complete payment window.
         voucher.setReservedUntil(bookingExpiresAt);

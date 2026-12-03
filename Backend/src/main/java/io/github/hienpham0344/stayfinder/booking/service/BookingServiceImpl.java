@@ -5,6 +5,9 @@ import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationLook
 import io.github.hienpham0344.stayfinder.accommodation.entity.AccommodationSnapshot;
 import io.github.hienpham0344.stayfinder.accommodation.repository.AccommodationSnapshotRepository;
 import io.github.hienpham0344.stayfinder.booking.dto.BookingResponse;
+import io.github.hienpham0344.stayfinder.booking.dto.BookingQuoteResponse;
+import io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions;
+import io.github.hienpham0344.stayfinder.promotion.dto.PromotionDtos;
 import io.github.hienpham0344.stayfinder.booking.dto.BookingDetailResponse;
 import io.github.hienpham0344.stayfinder.booking.dto.CreateBookingRequest;
 import io.github.hienpham0344.stayfinder.booking.entity.Booking;
@@ -51,14 +54,15 @@ public class BookingServiceImpl implements BookingService {
     private final BookingRewards rewards;
     private final BookingPolicy policy;
     private final BookingLifecycleService lifecycle;
+    private final BookingPromotions promotions;
 
     @Autowired
     public BookingServiceImpl(BookingRepository bookingRepository, BookingDetailRepository bookingDetailRepository,
                               AccommodationSnapshotRepository accommodationSnapshotRepository,
                               RoomSnapshotRepository roomSnapshotRepository, AccommodationLookup accommodationLookup,
                               RoomLookup roomLookup, RoomBookingAvailability roomBookingAvailability, BookingMapper mapper,
-                              BookingRewards rewards, BookingPolicy policy, BookingLifecycleService lifecycle) {
-        this.rewards = rewards; this.policy = policy; this.lifecycle = lifecycle;
+                              BookingRewards rewards, BookingPolicy policy, BookingLifecycleService lifecycle, BookingPromotions promotions) {
+        this.rewards = rewards; this.policy = policy; this.lifecycle = lifecycle; this.promotions = promotions;
         this.bookingRepository = bookingRepository;
         this.bookingDetailRepository = bookingDetailRepository;
         this.accommodationSnapshotRepository = accommodationSnapshotRepository;
@@ -92,30 +96,10 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
-        validateDates(request.checkIn(), request.checkOut(), request.quantity(), request.guests());
-        // Match partner's lock order: property before physical room. Approval and room data stay atomic.
-        AccommodationBookingView accommodation = accommodationLookup.findBookingViewForUpdate(request.accommodationId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
-        RoomBookingView room = roomLookup.findBookingViewForUpdate(request.roomId())
-                .filter(item -> request.accommodationId().equals(item.accommodationId()))
-                .filter(item -> item.status() == RoomStatus.AVAILABLE)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE));
-        if (room.capacity() == null || room.capacity() < request.guests()) {
-            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
-        }
-        if (room.price() == null || room.price().signum() <= 0
-                || room.price().stripTrailingZeros().scale() > 0
-                || roomBookingAvailability.hasOverlap(room.id(), request.checkIn(), request.checkOut())) {
-            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
-        }
-        long nights = ChronoUnit.DAYS.between(request.checkIn(), request.checkOut());
-        BigDecimal subtotal = room.price().multiply(BigDecimal.valueOf(nights * (long) request.quantity()));
-        if (subtotal.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        }
-        if (accommodation.basePrice() != null && accommodation.basePrice().signum() < 0) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        }
+        BookingContext context = context(request, true);
+        AccommodationBookingView accommodation = context.accommodation();
+        RoomBookingView room = context.room();
+        BigDecimal subtotal = context.subtotal();
 
         AccommodationSnapshot accommodationSnapshot = new AccommodationSnapshot();
         accommodationSnapshot.setAccommodationId(accommodation.id());
@@ -138,11 +122,17 @@ public class BookingServiceImpl implements BookingService {
         booking.setCreatedAt(policy.now());
         booking.setExpiresAt(policy.newExpiry());
         booking = bookingRepository.save(booking);
-        if (request.voucherId() != null) {
-            RewardDtos.Discount discount = rewards.reserve(request.voucherId(), booking.getUserId(), booking.getId(), subtotal, booking.getExpiresAt());
-            booking.setVoucherId(discount.voucherId()); booking.setDiscountAmount(discount.amount());
-            booking.setVoucherPolicy(discount.policy()); booking.setTotalPrice(subtotal.subtract(discount.amount()));
-        }
+        PromotionDtos.Discount promotion = BookingPromotions.normalize(request.promotionCode()).isEmpty()
+                ? PromotionDtos.Discount.none()
+                : promotions.reserve(accommodation.id(), request.promotionCode(), booking.getId(), subtotal, booking.getExpiresAt());
+        RewardDtos.Discount reward = request.voucherId() == null ? RewardDtos.Discount.none()
+                : rewards.reserve(request.voucherId(), booking.getUserId(), booking.getId(), subtotal, booking.getExpiresAt());
+        BookingQuoteResponse price = BookingPricing.calculate(subtotal, promotion, reward);
+        booking.setPromotionId(promotion.promotionId()); booking.setPromotionCode(promotion.code());
+        booking.setPromotionPolicy(promotion.policy()); booking.setPromotionDiscountAmount(promotion.amount());
+        booking.setVoucherId(reward.voucherId()); booking.setVoucherPolicy(reward.policy());
+        booking.setRewardDiscountAmount(reward.amount()); booking.setDiscountAmount(price.discountAmount());
+        booking.setTotalPrice(price.totalPrice());
 
         BookingDetail detail = new BookingDetail();
         detail.setBookingId(booking.getId());
@@ -208,7 +198,51 @@ public class BookingServiceImpl implements BookingService {
     private BookingResponse toResponse(Booking booking, List<BookingDetailResponse> details) {
         return new BookingResponse(booking.getId(), booking.getUserId(), booking.getTotalPrice(), booking.getStatus(),
                 booking.getCreatedAt(), details, policy.expiresAt(booking), booking.getCancellationReason(),
-                booking.getSubtotal()==null?booking.getTotalPrice():booking.getSubtotal(), booking.getDiscountAmount(), booking.getVoucherId(), booking.getVoucherPolicy());
+                booking.getSubtotal()==null?booking.getTotalPrice():booking.getSubtotal(), booking.getDiscountAmount(), booking.getVoucherId(), booking.getVoucherPolicy(),
+                booking.getPromotionId(), booking.getPromotionCode(), booking.getPromotionDiscountAmount(), booking.getRewardDiscountAmount());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BookingQuoteResponse quote(CreateBookingRequest request) {
+        BookingContext context = context(request, false);
+        UUID userId = CurrentUser.require().id();
+        PromotionDtos.Discount promotion = BookingPromotions.normalize(request.promotionCode()).isEmpty()
+                ? PromotionDtos.Discount.none() : promotions.preview(request.accommodationId(), request.promotionCode(), context.subtotal());
+        RewardDtos.Discount reward = request.voucherId() == null ? RewardDtos.Discount.none()
+                : rewards.preview(request.voucherId(), userId, context.subtotal());
+        return BookingPricing.calculate(context.subtotal(), promotion, reward);
+    }
+
+    private record BookingContext(AccommodationBookingView accommodation, RoomBookingView room, BigDecimal subtotal) {}
+    private BookingContext context(CreateBookingRequest request, boolean lock) {
+        validateDates(request.checkIn(), request.checkOut(), request.quantity(), request.guests());
+        // Match partner's lock order: property before physical room. Approval and room data stay atomic.
+        AccommodationBookingView accommodation = (lock ? accommodationLookup.findBookingViewForUpdate(request.accommodationId())
+                : accommodationLookup.findBookingView(request.accommodationId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
+        RoomBookingView room = (lock ? roomLookup.findBookingViewForUpdate(request.roomId()) : roomLookup.findBookingView(request.roomId()))
+                .filter(item -> request.accommodationId().equals(item.accommodationId()))
+                .filter(item -> item.status() == RoomStatus.AVAILABLE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE));
+        if (room.capacity() == null || room.capacity() < request.guests()) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
+        }
+        if (room.price() == null || room.price().signum() <= 0
+                || room.price().stripTrailingZeros().scale() > 0
+                || roomBookingAvailability.hasOverlap(room.id(), request.checkIn(), request.checkOut())) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
+        }
+        long nights = ChronoUnit.DAYS.between(request.checkIn(), request.checkOut());
+        BigDecimal subtotal = room.price().multiply(BigDecimal.valueOf(nights * (long) request.quantity()));
+        if (subtotal.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        if (accommodation.basePrice() != null && accommodation.basePrice().signum() < 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+
+        return new BookingContext(accommodation, room, subtotal);
     }
 
     private void validateDates(LocalDate checkIn, LocalDate checkOut, int quantity, int guests) {

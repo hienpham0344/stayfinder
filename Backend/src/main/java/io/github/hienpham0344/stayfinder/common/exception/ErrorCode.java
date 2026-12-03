@@ -12,6 +12,8 @@ public enum ErrorCode {
     USER_NOT_FOUND("USER_NOT_FOUND", "User not found", HttpStatus.NOT_FOUND),
     ACCOMMODATION_NOT_FOUND("ACCOMMODATION_NOT_FOUND", "Accommodation not found", HttpStatus.NOT_FOUND),
     ROOM_NOT_AVAILABLE("ROOM_NOT_AVAILABLE", "Room is not available", HttpStatus.CONFLICT),
+    PROMOTION_NOT_AVAILABLE("PROMOTION_NOT_AVAILABLE", "Promotion is unavailable or not applicable", HttpStatus.CONFLICT),
+    DISCOUNT_EXCEEDS_TOTAL("DISCOUNT_EXCEEDS_TOTAL", "Discounts must leave a positive payable amount", HttpStatus.BAD_REQUEST),
     BOOKING_NOT_FOUND("BOOKING_NOT_FOUND", "Booking not found", HttpStatus.NOT_FOUND),
     BOOKING_INVALID_STATE("BOOKING_INVALID_STATE", "Invalid booking state", HttpStatus.CONFLICT),
     BOOKING_SNAPSHOT_REQUIRED("BOOKING_SNAPSHOT_REQUIRED", "Booking snapshot schema is required", HttpStatus.CONFLICT),

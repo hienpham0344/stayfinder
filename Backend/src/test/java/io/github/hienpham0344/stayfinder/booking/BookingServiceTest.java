@@ -51,7 +51,8 @@ class BookingServiceTest {
             accommodationLookup, roomLookup, roomBookingAvailability, Mappers.getMapper(BookingMapper.class),
             mock(io.github.hienpham0344.stayfinder.rewards.service.BookingRewards.class),
             new io.github.hienpham0344.stayfinder.booking.service.BookingPolicy(java.time.Clock.systemUTC(),15,"Asia/Ho_Chi_Minh","12:00"),
-            mock(io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService.class));
+            mock(io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService.class),
+            mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
 
     @AfterEach
     void clearSecurityContext() {

@@ -6379,6 +6379,110 @@
         ]
       }
     },
+    "/api/bookings/quote": {
+      "post": {
+        "operationId": "BookingController_quote",
+        "tags": [
+          "Booking"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/BookingQuoteResponse"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBookingRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bookings/{bookingId}/payments": {
       "post": {
         "operationId": "PaymentController_create",
@@ -9995,6 +10099,794 @@
         "description": "Requires PARTNER; queries and writes are limited to owned properties."
       }
     },
+    "/api/partner/promotions": {
+      "get": {
+        "operationId": "PartnerPromotionController_list",
+        "tags": [
+          "PartnerPromotion"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PromotionDtosView"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accommodationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      },
+      "post": {
+        "operationId": "PartnerPromotionController_create",
+        "tags": [
+          "PartnerPromotion"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PromotionDtosView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionDtosCreate"
+              }
+            }
+          }
+        },
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
+    "/api/partner/promotions/{id}/status": {
+      "post": {
+        "operationId": "PartnerPromotionController_status",
+        "tags": [
+          "PartnerPromotion"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PromotionDtosView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionDtosChangeStatus"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
+    "/api/partner/reviews": {
+      "get": {
+        "operationId": "PartnerReviewController_list",
+        "tags": [
+          "PartnerReview"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PartnerReviewDtosReviewView"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accommodationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "replied",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
+    "/api/partner/reviews/statistics": {
+      "get": {
+        "operationId": "PartnerReviewController_statistics",
+        "tags": [
+          "PartnerReview"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PartnerReviewDtosStatistics"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accommodationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
+    "/api/partner/reviews/{id}/reply": {
+      "put": {
+        "operationId": "PartnerReviewController_reply",
+        "tags": [
+          "PartnerReview"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PartnerReviewDtosReviewView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerReviewDtosReplyRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
     "/api/partner/statistics": {
       "get": {
         "operationId": "PartnerOperationsController_statistics",
@@ -11622,6 +12514,9 @@
           "matchedPrice": {
             "type": "number",
             "description": "Whole VND for monetary fields"
+          },
+          "thumbnailUrl": {
+            "type": "string"
           }
         }
       },
@@ -11683,6 +12578,42 @@
           }
         }
       },
+      "BookingQuoteResponse": {
+        "type": "object",
+        "properties": {
+          "subtotal": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "promotionDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "rewardDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "discountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "totalPrice": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "promotionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "promotionCode": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "BookingResponse": {
         "type": "object",
         "properties": {
@@ -11738,6 +12669,21 @@
           },
           "voucherPolicy": {
             "type": "string"
+          },
+          "promotionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "promotionCode": {
+            "type": "string"
+          },
+          "promotionDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "rewardDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
           }
         }
       },
@@ -11815,6 +12761,10 @@
           "voucherId": {
             "type": "string",
             "format": "uuid"
+          },
+          "promotionCode": {
+            "type": "string",
+            "maxLength": 40
           }
         },
         "required": [
@@ -11876,6 +12826,8 @@
               "USER_NOT_FOUND",
               "ACCOMMODATION_NOT_FOUND",
               "ROOM_NOT_AVAILABLE",
+              "PROMOTION_NOT_AVAILABLE",
+              "DISCOUNT_EXCEEDS_TOTAL",
               "BOOKING_NOT_FOUND",
               "BOOKING_INVALID_STATE",
               "BOOKING_SNAPSHOT_REQUIRED",
@@ -12567,6 +13519,24 @@
           },
           "cancellationReason": {
             "type": "string"
+          },
+          "promotionCode": {
+            "type": "string"
+          },
+          "promotionDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "rewardDiscountAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "completionDeferredUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completionDeferralReason": {
+            "type": "string"
           }
         }
       },
@@ -12746,6 +13716,13 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          },
+          "reply": {
+            "type": "string"
+          },
+          "repliedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -12832,6 +13809,116 @@
           "pendingBookings",
           "cancelledBookings",
           "completedBookings"
+        ]
+      },
+      "PartnerReviewDtosReplyRequest": {
+        "type": "object",
+        "properties": {
+          "reply": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "reply",
+          "version"
+        ]
+      },
+      "PartnerReviewDtosReviewView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accommodationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "guestName": {
+            "type": "string"
+          },
+          "stayName": {
+            "type": "string"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "reply": {
+            "type": "string"
+          },
+          "repliedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "hidden",
+          "version"
+        ]
+      },
+      "PartnerReviewDtosStatistics": {
+        "type": "object",
+        "properties": {
+          "totalReviews": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "averageRating": {
+            "type": "number",
+            "format": "double"
+          },
+          "repliedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unrepliedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "satisfiedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hiddenCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "totalReviews",
+          "averageRating",
+          "repliedCount",
+          "unrepliedCount",
+          "satisfiedCount",
+          "hiddenCount"
         ]
       },
       "PaymentCaseCommandsCaseActionCommand": {
@@ -13281,6 +14368,132 @@
           }
         }
       },
+      "PromotionDtosChangeStatus": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "active",
+          "version"
+        ]
+      },
+      "PromotionDtosCreate": {
+        "type": "object",
+        "properties": {
+          "accommodationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "discountPercent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 80
+          },
+          "minSpend": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "usageLimit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "accommodationId",
+          "code",
+          "title",
+          "discountPercent",
+          "minSpend",
+          "validUntil"
+        ]
+      },
+      "PromotionDtosView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accommodationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accommodationName": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "discountPercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "minSpend": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "usageLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "used": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "discountPercent",
+          "usageLimit",
+          "used",
+          "reserved",
+          "active",
+          "version"
+        ]
+      },
       "RegisterRequest": {
         "type": "object",
         "properties": {
@@ -13332,6 +14545,13 @@
             "type": "string"
           },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reply": {
+            "type": "string"
+          },
+          "repliedAt": {
             "type": "string",
             "format": "date-time"
           }

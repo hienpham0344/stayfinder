@@ -28,7 +28,9 @@ public final class ManagementViews {
                         BigDecimal price, Integer capacity, RoomStatus status, Instant createdAt, long version) { }
     public record Booking(UUID id, UUID userId, BigDecimal subtotal, BigDecimal discountAmount,
                             BigDecimal totalPrice, BookingStatus status, Instant createdAt,
-                            Instant expiresAt, String cancellationReason) { }
+                            Instant expiresAt, String cancellationReason, String promotionCode,
+                            BigDecimal promotionDiscountAmount, BigDecimal rewardDiscountAmount,
+                            Instant completionDeferredUntil, String completionDeferralReason) { }
     public record BookingLine(UUID id, UUID accommodationId, String accommodationName, UUID roomId,
                                String roomName, LocalDate checkIn, LocalDate checkOut, Integer quantity, Integer guests,
                                BigDecimal subtotal) { }
@@ -38,7 +40,7 @@ public final class ManagementViews {
     public record PaymentAnomaly(UUID id, UUID paymentId, UUID bookingId, String transactionId,
                                    String reason, BigDecimal amount, Instant createdAt) { }
     public record Review(UUID id, UUID userId, UUID bookingId, UUID accommodationId, Integer rating,
-                           String comment, boolean hidden, Instant createdAt, long version) { }
+                           String comment, boolean hidden, Instant createdAt, long version, String reply, Instant repliedAt) { }
     public record Statistics(long totalBookings, long pendingBookings, long cancelledBookings,
                                long completedBookings, BigDecimal receivedRevenue) { }
     public record Audit(UUID id, UUID actorId, String action, String targetType, UUID targetId,

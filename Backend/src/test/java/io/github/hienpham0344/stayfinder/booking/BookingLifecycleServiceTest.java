@@ -19,7 +19,8 @@ class BookingLifecycleServiceTest {
     private final BookingRewards rewards=mock(BookingRewards.class);
     private final Instant now=Instant.parse("2030-06-01T05:00:00Z");
     private final BookingPolicy policy=new BookingPolicy(Clock.fixed(now,ZoneOffset.UTC),15,"Asia/Ho_Chi_Minh","12:00");
-    private final BookingLifecycleService service=new BookingLifecycleService(bookings,details,payments,rewards,policy);
+    private final BookingLifecycleService service=new BookingLifecycleService(bookings,details,payments,rewards,policy,
+            mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
     @Test void expiredPendingBookingReleasesVoucherAndIsIdempotent() {
         Booking b=booking(BookingStatus.PENDING);b.setExpiresAt(now);service.expire(b.getId());service.expire(b.getId());
         assertEquals(BookingStatus.CANCELLED,b.getStatus());assertEquals("EXPIRED",b.getCancellationReason());verify(rewards,times(1)).release(b.getId());
