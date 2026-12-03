@@ -16,6 +16,7 @@ import java.util.UUID;
 
 @Service
 public class FavoriteServiceImpl implements FavoriteService {
+    public static final int MAX_CHECK = 100;
     private final FavoriteRepository favoriteRepository;
     private final AccommodationLookup accommodationLookup;
     private final FavoriteMapper mapper;
@@ -31,8 +32,11 @@ public class FavoriteServiceImpl implements FavoriteService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<FavoriteResponse> list() {
-        return favoriteRepository.findByUserId(CurrentUser.require().id()).stream().map(mapper::toResponse).toList();
+    public java.util.Set<UUID> check(List<UUID> accommodationIds) {
+        if (accommodationIds == null || accommodationIds.isEmpty()) return java.util.Set.of();
+        if (accommodationIds.size() > MAX_CHECK) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        return new java.util.HashSet<>(favoriteRepository.findFavoritedAccommodationIds(
+                CurrentUser.require().id(), new java.util.HashSet<>(accommodationIds)));
     }
 
     @Override

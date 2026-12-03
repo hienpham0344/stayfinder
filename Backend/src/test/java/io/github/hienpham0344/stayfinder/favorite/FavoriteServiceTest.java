@@ -47,6 +47,41 @@ class FavoriteServiceTest {
         verify(favoriteRepository, never()).save(any());
     }
 
+    @Test
+    void checkReturnsOnlyFavoritedIdsForCurrentUser() {
+        UUID userId = UUID.randomUUID();
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        authenticate(userId);
+        when(favoriteRepository.findFavoritedAccommodationIds(eq(userId), any())).thenReturn(List.of(a));
+        assertEquals(java.util.Set.of(a), service.check(List.of(a, b, a)));
+    }
+
+    @Test
+    void checkRejectsMoreThan100IdsAndShortCircuitsEmpty() {
+        authenticate(UUID.randomUUID());
+        List<UUID> many = java.util.stream.Stream.generate(UUID::randomUUID).limit(101).toList();
+        org.junit.jupiter.api.Assertions.assertThrows(io.github.hienpham0344.stayfinder.common.exception.BusinessException.class,
+                () -> service.check(many));
+        assertEquals(java.util.Set.of(), service.check(List.of()));
+        verifyNoInteractions(favoriteRepository);
+    }
+
+    @Test
+    void controllerListUsesIdDescDefaultAndSortAllowlist() {
+        io.github.hienpham0344.stayfinder.favorite.service.FavoriteService svc =
+                mock(io.github.hienpham0344.stayfinder.favorite.service.FavoriteService.class);
+        var controller = new io.github.hienpham0344.stayfinder.favorite.controller.FavoriteController(svc);
+        var captor = org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        when(svc.page(any())).thenReturn(org.springframework.data.domain.Page.empty());
+        controller.list(0, 0, null);
+        verify(svc).page(captor.capture());
+        assertEquals(1, captor.getValue().getPageSize());
+        assertEquals("id: DESC", captor.getValue().getSort().toString());
+        org.junit.jupiter.api.Assertions.assertThrows(io.github.hienpham0344.stayfinder.common.exception.BusinessException.class,
+                () -> controller.list(0, 20, List.of("userId")));
+    }
+
     private void authenticate(UUID userId) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new CurrentUser(userId, "user@example.com", UserRole.CUSTOMER), null, List.of()));

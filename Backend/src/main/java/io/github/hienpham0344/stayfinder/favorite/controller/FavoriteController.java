@@ -11,12 +11,19 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.github.hienpham0344.stayfinder.common.validation.Paging;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
+import org.springframework.web.bind.annotation.RequestParam;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/favorites")
 public class FavoriteController {
+    private static final Map<String, String> SORTS = Map.of("id", "id");
     private final FavoriteService service;
 
     public FavoriteController(FavoriteService service) {
@@ -24,17 +31,26 @@ public class FavoriteController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<FavoriteResponse>>> list() {
-        return ResponseEntity.ok(ApiResponse.success(service.list()));
+    public ResponseEntity<ApiResponse<Page<FavoriteResponse>>> list(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) List<String> sort) {
+        return ResponseEntity.ok(ApiResponse.success(service.page(
+                Paging.sorted(page, size, sort, SORTS, Sort.by(Sort.Order.desc("id"))))));
     }
 
     @GetMapping("/page")
-    public ResponseEntity<ApiResponse<org.springframework.data.domain.Page<FavoriteResponse>>> page(
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size) {
-        var paging = org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)),
-                org.springframework.data.domain.Sort.by("id"));
-        return ResponseEntity.ok(ApiResponse.success(service.page(paging)));
+    public ResponseEntity<ApiResponse<Page<FavoriteResponse>>> pageAlias(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) List<String> sort) {
+        return list(page, size, sort);
+    }
+
+    @GetMapping("/check")
+    public ResponseEntity<ApiResponse<Set<UUID>>> check(
+            @RequestParam(name = "accommodationIds") List<UUID> accommodationIds) {
+        return ResponseEntity.ok(ApiResponse.success(service.check(accommodationIds)));
     }
 
     @PutMapping("/{accommodationId}")

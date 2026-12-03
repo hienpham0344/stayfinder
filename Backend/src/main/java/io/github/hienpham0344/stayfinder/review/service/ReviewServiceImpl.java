@@ -36,10 +36,9 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReviewResponse> list(UUID accommodationId) {
-        requirePublicAccommodation(accommodationId);
-        return reviewRepository.findByAccommodationIdAndHiddenFalseOrderByCreatedAtDescIdDesc(accommodationId).stream()
-                .map(mapper::toResponse).toList();
+    public ReviewResponse findForBooking(UUID bookingId) {
+        UUID userId = CurrentUser.require().id();
+        return reviewRepository.findByBookingIdAndUserId(bookingId, userId).map(mapper::toResponse).orElse(null);
     }
 
     @Override

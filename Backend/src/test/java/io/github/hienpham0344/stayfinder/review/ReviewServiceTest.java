@@ -51,4 +51,49 @@ class ReviewServiceTest {
         assertEquals(5, review.getRating());
         assertEquals("new", review.getComment());
     }
+
+    private void login(UUID userId) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new CurrentUser(userId, "user@example.com", UserRole.CUSTOMER), null, List.of()));
+    }
+
+    @Test
+    void bookingReviewLookupIsScopedToCurrentUser() {
+        UUID userId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        login(userId);
+        Review review = new Review();
+        review.setUserId(userId);
+        review.setBookingId(bookingId);
+        review.setRating(4);
+        when(repository.findByBookingIdAndUserId(bookingId, userId)).thenReturn(Optional.of(review));
+        assertEquals(4, service.findForBooking(bookingId).rating());
+        verify(repository).findByBookingIdAndUserId(bookingId, userId);
+    }
+
+    @Test
+    void bookingReviewLookupReturnsNullWhenAbsentOrNotOwned() {
+        login(UUID.randomUUID());
+        when(repository.findByBookingIdAndUserId(any(), any())).thenReturn(Optional.empty());
+        org.junit.jupiter.api.Assertions.assertNull(service.findForBooking(UUID.randomUUID()));
+    }
+
+    @Test
+    void controllerAppliesDefaultSortAllowlistAndBounds() {
+        io.github.hienpham0344.stayfinder.review.service.ReviewService svc =
+                mock(io.github.hienpham0344.stayfinder.review.service.ReviewService.class);
+        var controller = new io.github.hienpham0344.stayfinder.review.controller.ReviewController(svc);
+        UUID acc = UUID.randomUUID();
+        var captor = org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        when(svc.page(any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        controller.list(acc, 0, 500, null);
+        verify(svc).page(eq(acc), captor.capture());
+        assertEquals(100, captor.getValue().getPageSize());
+        assertEquals("createdAt: DESC,id: DESC", captor.getValue().getSort().toString());
+        controller.list(acc, 0, 20, List.of("rating,asc"));
+        verify(svc, times(2)).page(eq(acc), captor.capture());
+        assertEquals("rating: ASC,id: DESC", captor.getValue().getSort().toString());
+        org.junit.jupiter.api.Assertions.assertThrows(io.github.hienpham0344.stayfinder.common.exception.BusinessException.class,
+                () -> controller.list(acc, 0, 20, List.of("hidden")));
+    }
 }
