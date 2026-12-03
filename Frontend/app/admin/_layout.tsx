@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Redirect, Slot } from 'expo-router';
 import { apiEnabled } from '../../services/api';
-import { useLiveState } from '../../state/LiveState';
+import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
@@ -32,7 +32,12 @@ function LiveAdminLayout() {
 }
 
 export default function AdminLayout() {
-  return apiEnabled ? <LiveAdminLayout /> : <Redirect href="/" />;
+  if (apiEnabled) return <LiveAdminLayout />;
+  return (
+    <DemoLiveStateProvider role="ADMIN">
+      <LiveAdminLayout />
+    </DemoLiveStateProvider>
+  );
 }
 
 const styles = StyleSheet.create({

@@ -4,7 +4,7 @@ import { OVERLAY_MOTION, useOverlayMotion } from '../ui/useOverlayMotion';
 import React, { useEffect, useState } from 'react';
 import { Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, ViewStyle } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, CircleHelp, Globe2, Heart, LogOut, Settings, Star, Wallet } from '../../constants/icons';
+import { ArrowLeft, Building2, CalendarDays, ChevronDown, ChevronRight, CircleHelp, Globe2, Heart, LogOut, Settings, ShieldCheck, Star, Wallet } from '../../constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 import { COLORS, RADII, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
@@ -103,6 +103,18 @@ export function ProfileExperience() {
         <MenuRow title="Language" icon={Globe2} asset={PROFILE_ASSETS.language} value={language} onPress={() => setDialog('language')} />
         <MenuRow title="Settings" icon={Settings} asset={PROFILE_ASSETS.settings} onPress={() => { setDraftNotifications(notifications); setDialog('settings'); }} />
         <MenuRow title="Report an Issue" icon={CircleHelp} asset={PROFILE_ASSETS.report} onPress={() => { setCategory('Booking'); setDescription(''); setError(''); setDialog('report'); }} />
+      </View>
+      <View style={styles.menuCard}>
+        <Pressable style={styles.menuRow} onPress={() => router.push('/partner')} accessibilityRole="button" accessibilityLabel="Partner Dashboard Demo">
+          <View style={styles.menuIcon}><Building2 size={20} color={COLORS.primary} /></View>
+          <Text style={styles.menuText}>Partner Dashboard (Demo)</Text>
+          <ChevronRight size={20} color={COLORS.inkSubtle} />
+        </Pressable>
+        <Pressable style={styles.menuRow} onPress={() => router.push('/admin')} accessibilityRole="button" accessibilityLabel="Admin Dashboard Demo">
+          <View style={styles.menuIcon}><ShieldCheck size={20} color={COLORS.primary} /></View>
+          <Text style={styles.menuText}>Admin Dashboard (Demo)</Text>
+          <ChevronRight size={20} color={COLORS.inkSubtle} />
+        </Pressable>
       </View>
       <Pressable style={styles.signedOutButton} onPress={() => setDialog('logout')} accessibilityLabel="Log out" accessibilityRole="button"><Se121SharedAsset source={PROFILE_ASSETS.logout} width={18} nativeFallback={<LogOut size={18} color={COLORS.validation} />} /><Text style={styles.signedOutText}>Log Out</Text></Pressable>
     </ScrollView>
