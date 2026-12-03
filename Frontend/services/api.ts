@@ -1,12 +1,41 @@
 const configuredBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
 
+export type DemoManagementApi = {
+  adminStatistics: () => Promise<ManagementStatistics>;
+  adminUsers: (page?: number, role?: string) => Promise<ApiPage<ManagementAccount>>;
+  adminUpdateUser: (id: string, request: { role: string; enabled: boolean; reason: string; version: number }) => Promise<ManagementAccount>;
+  adminApplications: (page?: number, status?: string) => Promise<ApiPage<ManagementApplication>>;
+  adminDecideApplication: (id: string, decision: { approved: boolean; reason: string; version: number }) => Promise<ManagementApplication>;
+  adminAccommodations: (page?: number, status?: string) => Promise<ApiPage<ManagementAccommodation>>;
+  adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }) => Promise<ManagementAccommodation>;
+  adminReviews: (page?: number) => Promise<ApiPage<ManagementReview>>;
+  adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }) => Promise<ManagementReview>;
+  partnerStatistics: () => Promise<ManagementStatistics>;
+  partnerAccommodations: (page?: number, status?: string) => Promise<ApiPage<ManagementAccommodation>>;
+  partnerCatalogOptions: () => Promise<{ accommodationTypes: CatalogOption[]; roomTypes: CatalogOption[] }>;
+  partnerCreateAccommodation: (data: unknown) => Promise<{ accommodation: ManagementAccommodation; imageUrls: string[]; featureIds: string[] }>;
+  partnerRooms: (accommodationId: string, page?: number) => Promise<ApiPage<ManagementRoom>>;
+  partnerCreateRoom: (accommodationId: string, data: unknown) => Promise<ManagementRoom>;
+  partnerUpdateRoom: (accommodationId: string, roomId: string, data: unknown) => Promise<ManagementRoom>;
+  partnerBooking: (id: string) => Promise<ManagementBookingDetail>;
+  partnerBookings: (page?: number, status?: string) => Promise<ApiPage<ManagementBooking>>;
+  partnerPayments: (page?: number) => Promise<ApiPage<ApiPayment>>;
+};
+
+let demoManagementApi: DemoManagementApi | null = null;
+export function registerDemoManagementApi(adapter: DemoManagementApi) {
+  demoManagementApi = adapter;
+}
+
 export const apiEnabled = configuredBaseUrl.length > 0;
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
-  constructor(message: string, status: number, code?: string) {
+  readonly diagnosticId?: string;
+  constructor(message: string, status: number, code?: string, diagnosticId?: string) {
     super(message);
+    this.diagnosticId = diagnosticId;
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
@@ -14,7 +43,7 @@ export class ApiError extends Error {
 }
 
 type Envelope<T> = { code: string; message: string; result: T };
-type ErrorBody = { code?: string; message?: string };
+type ErrorBody = { code?: string; message?: string; diagnosticId?: string };
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; token?: string; body?: unknown; signal?: AbortSignal };
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}, baseUrl = configuredBaseUrl,
@@ -35,12 +64,37 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
   }
   const body = await response.json().catch(() => null) as (Envelope<T> & ErrorBody) | null;
   if (!response.ok || !body || body.code !== 'SUCCESS') {
-    throw new ApiError(body?.message || `Request failed (${response.status}).`, response.status, body?.code);
+    throw new ApiError(body?.message || `Request failed (${response.status}).`, response.status, body?.code, body?.diagnosticId);
   }
   return body.result;
 }
 
-export type ApiPage<T> = { content: T[]; totalPages: number; number: number };
+export type ApiPage<T> = { content: T[]; totalPages: number; number: number; totalElements: number; size: number; first: boolean; last: boolean };
+export type PageParams = { page?: number; size?: number; sort?: string };
+
+export function listQuery(params: PageParams & Record<string, string | number | undefined> = {}): string {
+  const { page = 0, size = 20, sort, ...rest } = params;
+  const query = new URLSearchParams({ page: String(Math.max(0, page)), size: String(size) });
+  if (sort) query.set('sort', sort);
+  for (const [key, value] of Object.entries(rest)) if (value !== undefined && value !== '') query.set(key, String(value));
+  return query.toString();
+}
+
+export async function fetchAllPages<T>(load: (page: number) => Promise<ApiPage<T>>, maxPages = 50): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await load(page);
+    items.push(...result.content);
+    if (result.last || result.number + 1 >= result.totalPages) break;
+  }
+  return items;
+}
+
+export function favoriteCheckQuery(ids: string[]): string {
+  const query = new URLSearchParams();
+  ids.forEach((id) => query.append('accommodationIds', id));
+  return query.toString();
+}
 export type AccommodationQuery = { q?: string; typeId?: string; featureIds?: string[]; minPrice?: number; maxPrice?: number; checkIn?: string; checkOut?: string; guests?: number };
 
 export function pageQuery(page = 0, filters: AccommodationQuery = {}): string {
@@ -142,64 +196,106 @@ export const stayApi = {
     apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
   me: (token: string) => apiRequest<ApiUser>('/api/users/me', { token }),
   accommodation: (id: string) => apiRequest<ApiAccommodationDetail>(`/api/accommodations/${encodeURIComponent(id)}`),
-  rooms: (id: string, checkIn: string, checkOut: string, guests: number) =>
-    apiRequest<ApiRoom[]>(`/api/accommodations/${encodeURIComponent(id)}/rooms?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}`),
-  favorites: (token: string) => apiRequest<ApiFavorite[]>('/api/favorites', { token }),
+  rooms: (id: string, checkIn: string, checkOut: string, guests: number, paging: PageParams = {}) =>
+    apiRequest<ApiPage<ApiRoom>>(`/api/accommodations/${encodeURIComponent(id)}/rooms?${listQuery({ checkIn, checkOut, guests, ...paging })}`),
+  getRoom: (accommodationId: string, roomId: string) =>
+    apiRequest<ApiRoom>(`/api/accommodations/${encodeURIComponent(accommodationId)}/rooms/${encodeURIComponent(roomId)}`),
+  favorites: (token: string, paging: PageParams = {}) => apiRequest<ApiPage<ApiFavorite>>(`/api/favorites?${listQuery(paging)}`, { token }),
+  checkFavorites: (ids: string[], token: string) =>
+    ids.length === 0 ? Promise.resolve<string[]>([]) : apiRequest<string[]>(`/api/favorites/check?${favoriteCheckQuery(ids)}`, { token }),
   addFavorite: (id: string, token: string) => apiRequest<ApiFavorite>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'PUT', token }),
   removeFavorite: (id: string, token: string) => apiRequest<null>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
   booking: (id: string, token: string) => apiRequest<ApiBooking>(`/api/bookings/${encodeURIComponent(id)}`, { token }),
   createBooking: (request: { accommodationId: string; roomId: string; checkIn: string; checkOut: string; quantity: number; guests: number; voucherId?: string }, token: string) =>
     apiRequest<ApiBooking>('/api/bookings', { method: 'POST', token, body: request }),
   cancelBooking: (id: string, token: string) => apiRequest<ApiBooking>(`/api/bookings/${encodeURIComponent(id)}/cancel`, { method: 'POST', token }),
-  payments: (bookingId: string, token: string) => apiRequest<ApiPayment[]>(`/api/bookings/${encodeURIComponent(bookingId)}/payments`, { token }),
+  payments: (bookingId: string, token: string, paging: PageParams = {}) => apiRequest<ApiPage<ApiPayment>>(`/api/bookings/${encodeURIComponent(bookingId)}/payments?${listQuery(paging)}`, { token }),
+  getPendingBookingPayment: (bookingId: string, token: string) => apiRequest<ApiPayment>(`/api/bookings/${encodeURIComponent(bookingId)}/payments/pending`, { token }),
   createPayment: (bookingId: string, token: string) => apiRequest<ApiPayment>(`/api/bookings/${encodeURIComponent(bookingId)}/payments`, { method: 'POST', token }),
-  reviews: (accommodationId: string) => apiRequest<ApiReview[]>(`/api/accommodations/${encodeURIComponent(accommodationId)}/reviews`),
+  reviews: (accommodationId: string, paging: PageParams = {}) => apiRequest<ApiPage<ApiReview>>(`/api/accommodations/${encodeURIComponent(accommodationId)}/reviews?${listQuery(paging)}`),
+  getBookingReview: (bookingId: string, token: string) => apiRequest<ApiReview | null>(`/api/bookings/${encodeURIComponent(bookingId)}/review`, { token }),
   createReview: (accommodationId: string, bookingId: string, rating: number, comment: string, token: string) =>
     apiRequest<ApiReview>(`/api/accommodations/${encodeURIComponent(accommodationId)}/reviews`, { method: 'POST', token, body: { bookingId, rating, comment } }),
   updateReview: (reviewId: string, rating: number, comment: string, token: string) =>
     apiRequest<ApiReview>(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: 'PATCH', token, body: { rating, comment } }),
 
   // Admin APIs
-  adminStatistics: (token: string) => apiRequest<ManagementStatistics>('/api/admin/statistics', { token }),
+  adminStatistics: (token: string) =>
+    !apiEnabled && demoManagementApi ? demoManagementApi.adminStatistics() : apiRequest<ManagementStatistics>('/api/admin/statistics', { token }),
   adminUsers: (token: string, page = 0, role?: string) =>
-    apiRequest<ApiPage<ManagementAccount>>(`/api/admin/users?${new URLSearchParams({ page: String(page), size: '20', ...(role ? { role } : {}) }).toString()}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminUsers(page, role)
+      : apiRequest<ApiPage<ManagementAccount>>(`/api/admin/users?${new URLSearchParams({ page: String(page), size: '20', ...(role ? { role } : {}) }).toString()}`, { token }),
   adminUpdateUser: (id: string, request: { role: string; enabled: boolean; reason: string; version: number }, token: string) =>
-    apiRequest<ManagementAccount>(`/api/admin/users/${id}`, { method: 'PATCH', token, body: request }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminUpdateUser(id, request)
+      : apiRequest<ManagementAccount>(`/api/admin/users/${id}`, { method: 'PATCH', token, body: request }),
   adminApplications: (token: string, page = 0, status?: string) =>
-    apiRequest<ApiPage<ManagementApplication>>(`/api/admin/partner-applications?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminApplications(page, status)
+      : apiRequest<ApiPage<ManagementApplication>>(`/api/admin/partner-applications?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
   adminDecideApplication: (id: string, decision: { approved: boolean; reason: string; version: number }, token: string) =>
-    apiRequest<ManagementApplication>(`/api/admin/partner-applications/${id}/decision`, { method: 'POST', token, body: decision }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminDecideApplication(id, decision)
+      : apiRequest<ManagementApplication>(`/api/admin/partner-applications/${id}/decision`, { method: 'POST', token, body: decision }),
   adminAccommodations: (token: string, page = 0, status?: string) =>
-    apiRequest<ApiPage<ManagementAccommodation>>(`/api/admin/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminAccommodations(page, status)
+      : apiRequest<ApiPage<ManagementAccommodation>>(`/api/admin/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }, token: string) =>
-    apiRequest<ManagementAccommodation>(`/api/admin/accommodations/${id}/moderation`, { method: 'POST', token, body: request }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminModerateAccommodation(id, request)
+      : apiRequest<ManagementAccommodation>(`/api/admin/accommodations/${id}/moderation`, { method: 'POST', token, body: request }),
   adminReviews: (token: string, page = 0) =>
-    apiRequest<ApiPage<ManagementReview>>(`/api/admin/reviews?page=${page}&size=20`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminReviews(page)
+      : apiRequest<ApiPage<ManagementReview>>(`/api/admin/reviews?page=${page}&size=20`, { token }),
   adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }, token: string) =>
-    apiRequest<ManagementReview>(`/api/admin/reviews/${id}/moderation`, { method: 'POST', token, body: request }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminModerateReview(id, request)
+      : apiRequest<ManagementReview>(`/api/admin/reviews/${id}/moderation`, { method: 'POST', token, body: request }),
 
   myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
   submitPartnerApplication: (request: { businessName: string; description: string }, token: string) =>
     apiRequest<ManagementApplication>('/api/partner-applications', { method: 'POST', token, body: request }),
 
   // Partner APIs
-  partnerStatistics: (token: string) => apiRequest<ManagementStatistics>('/api/partner/statistics', { token }),
+  partnerStatistics: (token: string) =>
+    !apiEnabled && demoManagementApi ? demoManagementApi.partnerStatistics() : apiRequest<ManagementStatistics>('/api/partner/statistics', { token }),
   partnerAccommodations: (token: string, page = 0, status?: string) =>
-    apiRequest<ApiPage<ManagementAccommodation>>(`/api/partner/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) })}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerAccommodations(page, status)
+      : apiRequest<ApiPage<ManagementAccommodation>>(`/api/partner/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) })}`, { token }),
   partnerCatalogOptions: (token: string) =>
-    apiRequest<{ accommodationTypes: CatalogOption[]; roomTypes: CatalogOption[] }>('/api/partner/accommodations/catalog-options', { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerCatalogOptions()
+      : apiRequest<{ accommodationTypes: CatalogOption[]; roomTypes: CatalogOption[] }>('/api/partner/accommodations/catalog-options', { token }),
   partnerCreateAccommodation: (data: unknown, token: string) =>
-    apiRequest<{ accommodation: ManagementAccommodation; imageUrls: string[]; featureIds: string[] }>('/api/partner/accommodations', { method: 'POST', token, body: data }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerCreateAccommodation(data)
+      : apiRequest<{ accommodation: ManagementAccommodation; imageUrls: string[]; featureIds: string[] }>('/api/partner/accommodations', { method: 'POST', token, body: data }),
   partnerRooms: (accommodationId: string, token: string, page = 0) =>
-    apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms?page=${page}&size=20`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerRooms(accommodationId, page)
+      : apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms?page=${page}&size=20`, { token }),
   partnerCreateRoom: (accommodationId: string, data: unknown, token: string) =>
-    apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms`, { method: 'POST', token, body: data }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerCreateRoom(accommodationId, data)
+      : apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms`, { method: 'POST', token, body: data }),
   partnerUpdateRoom: (accommodationId: string, roomId: string, data: unknown, token: string) =>
-    apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms/${encodeURIComponent(roomId)}`, { method: 'PUT', token, body: data }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerUpdateRoom(accommodationId, roomId, data)
+      : apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms/${encodeURIComponent(roomId)}`, { method: 'PUT', token, body: data }),
   partnerBooking: (id: string, token: string) =>
-    apiRequest<ManagementBookingDetail>(`/api/partner/bookings/${encodeURIComponent(id)}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerBooking(id)
+      : apiRequest<ManagementBookingDetail>(`/api/partner/bookings/${encodeURIComponent(id)}`, { token }),
   partnerBookings: (token: string, page = 0, status?: string) =>
-    apiRequest<ApiPage<ManagementBooking>>(`/api/partner/bookings?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerBookings(page, status)
+      : apiRequest<ApiPage<ManagementBooking>>(`/api/partner/bookings?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
   partnerPayments: (token: string, page = 0) =>
-    apiRequest<ApiPage<ApiPayment>>(`/api/partner/payments?page=${page}&size=20`, { token }),
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.partnerPayments(page)
+      : apiRequest<ApiPage<ApiPayment>>(`/api/partner/payments?page=${page}&size=20`, { token }),
 };

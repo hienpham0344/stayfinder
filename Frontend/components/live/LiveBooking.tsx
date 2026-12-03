@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
-import { ApiBooking, ApiPayment, ApiRoom, ApiRewardVoucher, stayApi } from '../../services/api';
+import { ApiBooking, ApiError, ApiPayment, ApiRoom, ApiRewardVoucher, fetchAllPages, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { canPayBooking, travelNights, validTravelDates } from '../../utils/frontendState';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
@@ -41,8 +41,8 @@ export function LiveCheckoutScreen() {
     setVoucherId(''); setVouchers([]);
     if (!token || existingBookingId) return;
     let active = true;
-    void stayApi.rewardVouchers(token).then((page) => {
-      if (active) setVouchers(page.content.filter((voucher) => voucher.status === 'AVAILABLE' && Date.parse(voucher.expiresAt) > Date.now()));
+    void fetchAllPages((page) => stayApi.rewardVouchers(token, page)).then((all) => {
+      if (active) setVouchers(all.filter((voucher) => voucher.status === 'AVAILABLE' && Date.parse(voucher.expiresAt) > Date.now()));
     }).catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải voucher.'); });
     return () => { active = false; };
   }, [token, existingBookingId]);
@@ -63,8 +63,8 @@ export function LiveCheckoutScreen() {
     setRoom(null);
     if (!validTrip || existingBookingId) return;
     let active = true;
-    void stayApi.rooms(trip.accommodationId, trip.checkIn, trip.checkOut, trip.guests)
-      .then((rooms) => { if (active) setRoom(rooms.find((item) => item.id === trip.roomId) ?? null); })
+    void stayApi.getRoom(trip.accommodationId, trip.roomId)
+      .then((found) => { if (active) setRoom(found); })
       .catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra phòng.'); });
     return () => { active = false; };
   }, [existingBookingId, trip, validTrip]);
@@ -85,10 +85,16 @@ export function LiveCheckoutScreen() {
           return;
         }
         if (!canPayBooking(current.status, current.expiresAt, Date.now())) return;
-        const payments = await stayApi.payments(bookingId, token);
+        let pending: ApiPayment | null = null;
+        let hasPayments = true;
+        try {
+          pending = await stayApi.getPendingBookingPayment(bookingId, token);
+        } catch (failure) {
+          if (!(failure instanceof ApiError && failure.code === 'PAYMENT_NOT_FOUND')) throw failure;
+          hasPayments = (await stayApi.payments(bookingId, token, { size: 1 })).totalElements > 0;
+        }
         if (!active) return;
-        setPayment((previous) => payments.find((item) => item.status === 'PENDING') ??
-          (previous?.bookingId === bookingId && payments.length === 0 ? previous : null));
+        setPayment((previous) => pending ?? (previous?.bookingId === bookingId && !hasPayments ? previous : null));
         timer = setTimeout(() => void check(), 5000);
       } catch (failure) {
         if (active) setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra trạng thái đơn.');
@@ -207,11 +213,10 @@ export function LiveBookingsScreen() {
   };
   const openReview = async (booking: ApiBooking) => {
     const accommodationId = booking.details[0]?.accommodationId;
-    if (!accommodationId || !user) return;
+    if (!accommodationId || !user || !token) return;
     setBusy(true); setError('');
     try {
-      const reviews = await stayApi.reviews(accommodationId);
-      const existing = reviews.find((item) => item.bookingId === booking.id && item.userId === user.id);
+      const existing = await stayApi.getBookingReview(booking.id, token);
       setExistingReviewId(existing?.id ?? '');
       setRating(String(existing?.rating ?? 5));
       setComment(existing?.comment ?? '');
