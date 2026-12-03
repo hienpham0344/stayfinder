@@ -21,12 +21,12 @@ import java.util.UUID;
 @Entity @Table(name = "room") @Getter @Setter @NoArgsConstructor
 public class Room {
     @Version private long version;
-    private Integer capacity = 1;
+    @Column(nullable = false) private Integer capacity = 1;
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
     @Column(name = "accommodation_id") private UUID accommodationId;
     @Column(name = "room_type_id") private UUID roomTypeId;
     private String name;
-    private BigDecimal price;
+    @Column(precision = 19, scale = 0) private BigDecimal price;
     private String description;
     @Convert(converter = RoomStatusConverter.class) private RoomStatus status;
     @Column(name = "created_at") private Instant createdAt;

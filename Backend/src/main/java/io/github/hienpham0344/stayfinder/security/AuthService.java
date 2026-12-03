@@ -47,7 +47,7 @@ public class AuthService {
         user.setEmail(normalizedEmail);
         user.setPasswordHash(passwordEncoder.encode(password));
         user.setRole(UserRole.CUSTOMER);
-        user.setLoyaltyPoints(0);
+        user.setLoyaltyPoints(0L);
         user.setLoyaltyTier(1);
         user.setCreatedAt(Instant.now());
         return toResponse(userRepository.save(user));

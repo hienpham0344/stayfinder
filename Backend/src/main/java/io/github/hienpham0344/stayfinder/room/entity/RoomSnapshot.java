@@ -18,8 +18,8 @@ import java.util.UUID;
 @Getter @Setter @NoArgsConstructor
 public class RoomSnapshot {
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
-    @Column(name = "room_id") private UUID roomId;
+    @Column(name = "room_id", nullable = false, updatable = false) private UUID roomId;
     private String name;
-    private BigDecimal price;
+    @Column(precision = 19, scale = 0) private BigDecimal price;
     private String description;
 }

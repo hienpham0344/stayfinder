@@ -29,7 +29,7 @@ public class User {
     private String phone;
     @Convert(converter = UserRoleConverter.class) private UserRole role;
     @Column(name = "avatar_url") private String avatarUrl;
-    @Column(name = "loyalty_points") private Integer loyaltyPoints;
+    @Column(name = "loyalty_points", nullable = false) private Long loyaltyPoints = 0L;
     @Column(name = "loyalty_tier") private Integer loyaltyTier;
     @Column(name = "created_at") private Instant createdAt;
     @Column(nullable = false) private boolean enabled = true;

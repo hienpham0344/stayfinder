@@ -1,5 +1,7 @@
 package io.github.hienpham0344.stayfinder.rewards.service;
 
+import io.github.hienpham0344.stayfinder.rewards.entity.BookingRewardOutbox;
+import io.github.hienpham0344.stayfinder.rewards.repository.BookingRewardOutboxRepository;
 import io.github.hienpham0344.stayfinder.common.exception.*;
 import io.github.hienpham0344.stayfinder.rewards.dto.RewardDtos;
 import io.github.hienpham0344.stayfinder.rewards.entity.*;
@@ -24,14 +26,17 @@ public class RewardsService implements BookingRewards {
     private final RewardCatalogRepository catalog;
     private final RewardVoucherRepository vouchers;
     private final RewardLedgerRepository ledger;
+    private final BookingRewardOutboxRepository outbox;
+    /** Number.MAX_SAFE_INTEGER: keeps balances exactly representable in JSON numbers on the client. */
+    public static final long MAX_SAFE_POINTS = 9_007_199_254_740_991L;
     private final Clock clock;
     private final long earnVndPerPoint;
 
     public RewardsService(UserRepository users, RewardCatalogRepository catalog, RewardVoucherRepository vouchers,
-                          RewardLedgerRepository ledger, Clock clock,
+                          RewardLedgerRepository ledger, BookingRewardOutboxRepository outbox, Clock clock,
                           @Value("${stayfinder.rewards.earn-vnd-per-point:1000}") long earnVndPerPoint) {
         if (earnVndPerPoint < 1) throw new IllegalArgumentException("Rewards earning rate must be positive");
-        this.users = users; this.catalog = catalog; this.vouchers = vouchers; this.ledger = ledger;
+        this.users = users; this.catalog = catalog; this.vouchers = vouchers; this.ledger = ledger; this.outbox = outbox;
         this.clock = clock; this.earnVndPerPoint = earnVndPerPoint;
     }
 
@@ -134,16 +139,60 @@ public class RewardsService implements BookingRewards {
         append(user, points, "COMPLETED", bookingId, key);
     }
 
+    @Override
+    @Transactional
+    public void enqueueCompleted(UUID userId, UUID bookingId, BigDecimal paidAmount) {
+        if (paidAmount == null || paidAmount.signum() < 0) throw error(ErrorCode.VALIDATION_ERROR);
+        outbox.insertIfAbsent(bookingId, userId, paidAmount, earnVndPerPoint, clock.instant());
+    }
+
+    /** Thrown for outbox rows that can never succeed (retrying is pointless); the row is quarantined at once. */
+    public static class NonRetryableRewardException extends RuntimeException {
+        private final String code;
+        public NonRetryableRewardException(String code) { super(code); this.code = code; }
+        public String code() { return code; }
+    }
+
+    /**
+     * Credits one leased outbox row. Lock order: booking_reward_outbox -> users -> reward_ledger.
+     * @return false if the lease was lost / row no longer pending (nothing done).
+     */
+    @Transactional
+    public boolean creditOutbox(UUID bookingId, UUID claimToken) {
+        BookingRewardOutbox row = outbox.lockClaimed(bookingId, claimToken).orElse(null);
+        if (row == null) return false;
+        User user = users.lockById(row.getUserId()).orElseThrow(() -> new NonRetryableRewardException("USER_NOT_FOUND"));
+        String key = "COMPLETED:" + bookingId;
+        if (ledger.findByUserIdAndIdempotencyKey(row.getUserId(), key).isEmpty()) {
+            long points = row.getPaidAmount().divideToIntegralValue(BigDecimal.valueOf(row.getEarnVndPerPoint())).longValueExact();
+            if (points > MAX_SAFE_POINTS) throw new NonRetryableRewardException("POINTS_CAP_EXCEEDED");
+            long newBalance;
+            try { newBalance = Math.addExact(balance(user), points); }
+            catch (ArithmeticException overflow) { throw new NonRetryableRewardException("POINTS_CAP_EXCEEDED"); }
+            if (newBalance > MAX_SAFE_POINTS) throw new NonRetryableRewardException("POINTS_CAP_EXCEEDED");
+            write(user, points, newBalance, "COMPLETED", bookingId, key);
+        }
+        row.setStatus(BookingRewardOutbox.Status.DONE); row.setProcessedAt(clock.instant());
+        row.setClaimToken(null); row.setClaimUntil(null); row.setNextRetryAt(null); row.setLastError(null);
+        outbox.save(row);
+        return true;
+    }
+
     private void append(User user, long delta, String sourceType, UUID sourceId, String key) {
-        long newBalance = (long) balance(user) + delta;
-        if (newBalance < 0 || newBalance > Integer.MAX_VALUE) throw error(ErrorCode.VALIDATION_ERROR);
-        user.setLoyaltyPoints((int) newBalance); users.save(user);
+        long newBalance;
+        try { newBalance = Math.addExact(balance(user), delta); } catch (ArithmeticException e) { throw error(ErrorCode.VALIDATION_ERROR); }
+        if (newBalance < 0 || newBalance > MAX_SAFE_POINTS) throw error(ErrorCode.VALIDATION_ERROR);
+        write(user, delta, newBalance, sourceType, sourceId, key);
+    }
+
+    private void write(User user, long delta, long newBalance, String sourceType, UUID sourceId, String key) {
+        user.setLoyaltyPoints(newBalance); users.save(user);
         RewardLedger entry = new RewardLedger();
-        entry.setUserId(user.getId()); entry.setDelta(delta); entry.setBalanceAfter((int) newBalance);
+        entry.setUserId(user.getId()); entry.setDelta(delta); entry.setBalanceAfter(newBalance);
         entry.setSourceType(sourceType); entry.setSourceId(sourceId); entry.setIdempotencyKey(key); entry.setCreatedAt(clock.instant());
         ledger.save(entry);
     }
 
-    private int balance(User user) { return user.getLoyaltyPoints() == null ? 0 : user.getLoyaltyPoints(); }
+    private long balance(User user) { return user.getLoyaltyPoints() == null ? 0L : user.getLoyaltyPoints(); }
     private BusinessException error(ErrorCode code) { return new BusinessException(code); }
 }

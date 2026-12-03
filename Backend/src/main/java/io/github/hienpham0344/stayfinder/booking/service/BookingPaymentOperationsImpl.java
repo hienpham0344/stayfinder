@@ -44,7 +44,7 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
         rewards.consume(id, booking.getVoucherId());
         // A voucher lock may have waited across the expiry boundary; validate again before confirming.
         if (policy.expired(booking)) throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
-        booking.setStatus(BookingStatus.CONFIRMED); repository.save(booking);
+        booking.setStatus(BookingStatus.CONFIRMED); repository.saveAndFlush(booking); // flush: surface M4 23P01 overlap inside this tx
     }
     private void lockRooms(UUID bookingId) {
         // Confirmation and booking creation serialize on the same physical room before touching a booking.
