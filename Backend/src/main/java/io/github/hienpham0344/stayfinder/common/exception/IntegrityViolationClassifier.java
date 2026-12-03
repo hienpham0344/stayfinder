@@ -14,11 +14,17 @@ import java.util.Set;
 public final class IntegrityViolationClassifier {
     static final Set<String> UNIQUE_CONSTRAINTS = Set.of(
             "uq_users_email_normalized", "uq_favorites_user_accommodation",
-            "uq_reviews_booking_user", "uq_payments_transaction_id");
+            "uq_reviews_booking_user", "uq_payments_transaction_id",
+            "uq_payment_refunds_reference");
     static final Set<String> FOREIGN_KEY_CONSTRAINTS = Set.of(
-            "bookings_room_id_fkey", "bookings_accommodation_id_fkey", "favorites_accommodation_id_fkey",
-            "reviews_booking_id_fkey", "reviews_accommodation_id_fkey", "payments_booking_id_fkey");
-    static final Set<String> CHECK_CONSTRAINTS = Set.of("reviews_rating_check");
+            "bookings_user_id_fkey", "room_accommodation_id_fkey", "room_snapshot_room_id_fkey",
+            "booking_details_booking_id_fkey", "fk_booking_details_snapshot_room",
+            "favorites_accommodation_id_fkey", "reviews_booking_id_fkey",
+            "reviews_accommodation_id_fkey", "payments_booking_id_fkey");
+    static final Set<String> CHECK_CONSTRAINTS = Set.of(
+            "reviews_rating_check", "ck_room_capacity", "ck_booking_details_dates",
+            "ck_booking_details_quantity", "ck_booking_details_guests",
+            "ck_bookings_discount_range", "ck_bookings_total_positive");
     static final String ROOM_CLAIM_CONSTRAINT = "ex_booking_detail_room_stay_claim";
 
     private IntegrityViolationClassifier() {
