@@ -72,11 +72,20 @@ public class AccommodationController {
     }
 
     @GetMapping("/{id}/rooms")
-    public ResponseEntity<ApiResponse<java.util.List<RoomResponse>>> rooms(
+    public ResponseEntity<ApiResponse<Page<RoomResponse>>> rooms(
             @PathVariable UUID id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
-            @RequestParam(defaultValue = "1") int guests) {
-        return ResponseEntity.ok(ApiResponse.success(roomService.listAvailable(id, checkIn, checkOut, guests)));
+            @RequestParam(defaultValue = "1") int guests,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) List<String> sort) {
+        return ResponseEntity.ok(ApiResponse.success(
+                roomService.listAvailable(id, checkIn, checkOut, guests, page, size, sort)));
+    }
+
+    @GetMapping("/{id}/rooms/{roomId}")
+    public ResponseEntity<ApiResponse<RoomResponse>> room(@PathVariable UUID id, @PathVariable UUID roomId) {
+        return ResponseEntity.ok(ApiResponse.success(roomService.get(id, roomId)));
     }
 }

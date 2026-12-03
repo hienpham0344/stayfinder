@@ -1,7 +1,11 @@
 package io.github.hienpham0344.stayfinder.room.service;
 
 import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationLookup;
-import io.github.hienpham0344.stayfinder.booking.service.RoomBookingAvailability;
+import io.github.hienpham0344.stayfinder.common.validation.Paging;
+import io.github.hienpham0344.stayfinder.room.repository.RoomSearchRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import io.github.hienpham0344.stayfinder.common.enums.RoomStatus;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
@@ -25,44 +29,52 @@ import java.util.UUID;
 public class RoomServiceImpl implements RoomService, RoomLookup {
     private final RoomRepository roomRepository;
     private final AccommodationLookup accommodationLookup;
-    private final RoomBookingAvailability roomBookingAvailability;
+    private final RoomSearchRepository searchRepository;
     private final RoomMapper mapper;
     private final Clock clock;
 
     public RoomServiceImpl(RoomRepository roomRepository, AccommodationLookup accommodationLookup,
-                           RoomBookingAvailability roomBookingAvailability, RoomMapper mapper) {
-        this(roomRepository, accommodationLookup, roomBookingAvailability, mapper, Clock.systemUTC());
+                           RoomSearchRepository searchRepository, RoomMapper mapper) {
+        this(roomRepository, accommodationLookup, searchRepository, mapper, Clock.systemUTC());
     }
 
     @Autowired
     public RoomServiceImpl(RoomRepository roomRepository, AccommodationLookup accommodationLookup,
-                           RoomBookingAvailability roomBookingAvailability, RoomMapper mapper, Clock clock) {
+                           RoomSearchRepository searchRepository, RoomMapper mapper, Clock clock) {
         this.roomRepository = roomRepository;
         this.accommodationLookup = accommodationLookup;
-        this.roomBookingAvailability = roomBookingAvailability;
+        this.searchRepository = searchRepository;
         this.mapper = mapper;
         this.clock = clock;
     }
 
+    private static final java.util.Map<String, String> SORTS = java.util.Map.of("price", "price",
+            "capacity", "capacity", "name", "name", "id", "id");
+
     @Override
     @Transactional(readOnly = true)
-    public List<RoomResponse> listAvailable(UUID accommodationId, LocalDate checkIn, LocalDate checkOut, int guests) {
+    public Page<RoomResponse> listAvailable(UUID accommodationId, LocalDate checkIn, LocalDate checkOut, int guests,
+                                            int page, int size, List<String> sort) {
         if (checkIn == null || checkOut == null || !checkIn.isBefore(checkOut) || guests < 1 || guests > 100
                 || checkIn.isBefore(LocalDate.now(clock.withZone(ZoneId.of("Asia/Ho_Chi_Minh"))))
                 || checkOut.isAfter(checkIn.plusDays(365))) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
+        Pageable pageable = Paging.sorted(page, size, sort, SORTS, Sort.by(Sort.Order.asc("price")));
         if (accommodationLookup.findBookingView(accommodationId).isEmpty()) {
             throw new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND);
         }
-        List<Room> rooms = roomRepository.findByAccommodationIdAndStatusAndCapacityGreaterThanEqual(accommodationId, RoomStatus.AVAILABLE, guests);
-        if (rooms.isEmpty()) return List.of();
-        Set<UUID> occupiedIds = roomBookingAvailability.overlappingRoomIds(
-                rooms.stream().map(Room::getId).toList(), checkIn, checkOut);
-        return rooms.stream()
-                .filter(room -> room.getCapacity() != null && room.getCapacity() >= guests)
-                .filter(room -> !occupiedIds.contains(room.getId()))
-                .map(mapper::toResponse).toList();
+        return searchRepository.searchAvailable(accommodationId, checkIn, checkOut, guests, clock.instant(), pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RoomResponse get(UUID accommodationId, UUID roomId) {
+        if (accommodationLookup.findBookingView(accommodationId).isEmpty()) {
+            throw new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND);
+        }
+        return searchRepository.findInAccommodation(accommodationId, roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
     @Override

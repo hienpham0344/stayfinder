@@ -21,16 +21,17 @@ public class CacheConfig {
 
     @Bean
     CacheManager cacheManager(@Value("${stayfinder.cache.enabled:true}") boolean enabled,
-                              @Value("${stayfinder.cache.detail-ttl-seconds:60}") long ttl,
-                              @Value("${stayfinder.cache.detail-max-size:2000}") long size, Ticker ticker) {
+                              @Value("${stayfinder.cache.detail-ttl-seconds:30}") long ttl,
+                              @Value("${stayfinder.cache.detail-max-size:2000}") long size,
+                              @Value("${stayfinder.cache.metadata-ttl-seconds:60}") long metadataTtl, Ticker ticker) {
         if (!enabled) return new NoOpCacheManager();
-        if (ttl < 1 || size < 1) throw new IllegalArgumentException("Invalid cache limits");
+        if (ttl < 1 || metadataTtl < 1 || size < 1) throw new IllegalArgumentException("Invalid cache limits");
         SimpleCacheManager manager = new SimpleCacheManager();
         manager.setCaches(List.of(
                 new CaffeineCache("accommodation-detail", Caffeine.newBuilder().maximumSize(size)
                         .expireAfterWrite(Duration.ofSeconds(ttl)).ticker(ticker).recordStats().build()),
                 new CaffeineCache("catalog-metadata", Caffeine.newBuilder().maximumSize(100)
-                        .expireAfterWrite(Duration.ofMinutes(10)).ticker(ticker).recordStats().build())));
+                        .expireAfterWrite(Duration.ofSeconds(metadataTtl)).ticker(ticker).recordStats().build())));
         return manager;
     }
 }
