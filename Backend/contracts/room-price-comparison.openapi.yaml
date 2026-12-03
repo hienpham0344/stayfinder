@@ -1,0 +1,221 @@
+openapi: 3.0.3
+info:
+  title: StayFinder – So sánh giá phòng
+  version: 0.1.0
+  description: |
+    Bản đề xuất để app và server triển khai song song. V1 so sánh giá công khai bằng VND
+    cho một phòng, khách người lớn. Các ví dụ dùng dữ liệu mô phỏng, liên kết minh họa
+    và một UUID phòng mẫu mà hai bên có thể dùng làm fixture.
+paths:
+  /api/rooms/{roomId}/offers:
+    get:
+      operationId: compareRoomOffers
+      summary: Lấy báo giá cho cùng khách sạn, hạng phòng, ngày lưu trú và số khách
+      security: []
+      description: |
+        Request mẫu (thay địa chỉ bằng địa chỉ server của nhóm):
+
+            curl 'http://localhost:8080/api/rooms/7bc99018-65e4-4b22-aad6-ca067f209749/offers?checkIn=2027-01-10&checkOut=2027-01-12&adults=2&rooms=1&currency=VND'
+
+        App dùng roomId từ danh mục StayFinder. Server tra cơ sở lưu trú của phòng và
+        ánh xạ đã xác minh sang cặp (mã khách sạn, mã hạng phòng) của từng nguồn.
+        Đối chiếu cả loại giường, hướng nhìn và sức chứa nếu chúng phân biệt hạng phòng.
+        Mã hạng phòng hoặc tên “Deluxe” riêng lẻ chưa đủ để ghép. Nếu chưa ghép được,
+        nguồn đó trả NOT_MAPPED. Giá khởi điểm của cả khách sạn không phải báo giá cho phòng.
+
+        Server hỏi các nguồn song song với cùng tiêu chí và thời hạn chờ hữu hạn.
+        Trả một kết quả cho mỗi nguồn kể cả khi một hoặc cả hai nguồn chưa có giá.
+        TIMEOUT kết thúc lần tra hiện tại. Nút “Thử lại” gửi lại cùng GET để lấy giá mới.
+        App gửi GET mới khi khách đổi ngày hoặc số người. Khóa API đối tác chỉ nằm ở server.
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          description: UUID của phòng trong danh mục công khai của StayFinder.
+          schema: { type: string, format: uuid }
+          example: 7bc99018-65e4-4b22-aad6-ca067f209749
+        - name: checkIn
+          in: query
+          required: true
+          description: Ngày nhận phòng theo giờ địa phương của khách sạn.
+          schema: { type: string, format: date }
+          example: '2027-01-10'
+        - name: checkOut
+          in: query
+          required: true
+          description: Ngày trả phòng, phải sau checkIn. Đêm của ngày trả phòng không tính tiền.
+          schema: { type: string, format: date }
+          example: '2027-01-12'
+        - name: adults
+          in: query
+          required: true
+          description: Số người lớn cùng ở một phòng.
+          schema: { type: integer, minimum: 1 }
+          example: 2
+        - name: rooms
+          in: query
+          schema: { type: integer, enum: [1], default: 1 }
+        - name: currency
+          in: query
+          schema: { type: string, enum: [VND], default: VND }
+      responses:
+        '200':
+          description: Tra cứu đã kết thúc. Đọc trạng thái từng nguồn để hiển thị kết quả.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComparisonResponse' }
+              examples:
+                bothAvailable:
+                  summary: Cùng phòng Deluxe giường đôi, 2 người, 2 đêm. Booking.com và Agoda đều có giá.
+                  value:
+                    code: SUCCESS
+                    message: Success
+                    result:
+                      dataMode: MOCK
+                      search: { roomId: 7bc99018-65e4-4b22-aad6-ca067f209749, checkIn: '2027-01-10', checkOut: '2027-01-12', adults: 2, rooms: 1, currency: VND }
+                      sources:
+                        BOOKING_COM:
+                          status: AVAILABLE
+                          offers:
+                            - totalStayPrice: 2400000
+                              mealPlan: ROOM_ONLY
+                              cancellationPolicy: Không hoàn tiền
+                              quotedAt: '2027-01-05T08:00:01Z'
+                              bookingUrl: https://booking.example/offers/deluxe-101
+                        AGODA:
+                          status: AVAILABLE
+                          offers:
+                            - totalStayPrice: 2250000
+                              mealPlan: ROOM_ONLY
+                              cancellationPolicy: Không hoàn tiền
+                              quotedAt: '2027-01-05T08:00:02Z'
+                              bookingUrl: https://agoda.example/offers/deluxe-204
+                agodaTimeout:
+                  summary: Cùng request. Booking.com có giá, Agoda chưa phản hồi khi hết thời hạn chờ.
+                  value:
+                    code: SUCCESS
+                    message: Success
+                    result:
+                      dataMode: MOCK
+                      search: { roomId: 7bc99018-65e4-4b22-aad6-ca067f209749, checkIn: '2027-01-10', checkOut: '2027-01-12', adults: 2, rooms: 1, currency: VND }
+                      sources:
+                        BOOKING_COM:
+                          status: AVAILABLE
+                          offers:
+                            - totalStayPrice: 2400000
+                              mealPlan: ROOM_ONLY
+                              cancellationPolicy: Không hoàn tiền
+                              quotedAt: '2027-01-05T08:00:01Z'
+                              bookingUrl: https://booking.example/offers/deluxe-101
+                        AGODA:
+                          status: TIMEOUT
+                          offers: []
+        '400':
+          description: Tham số sai định dạng hoặc ngoài phạm vi hỗ trợ, ví dụ checkOut không sau checkIn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { code: VALIDATION_ERROR, message: Ngày trả phòng phải sau ngày nhận phòng., status: 400 }
+        '404':
+          description: Không tìm thấy phòng StayFinder trong danh mục công khai.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { code: RESOURCE_NOT_FOUND, message: Không tìm thấy phòng., status: 404 }
+components:
+  schemas:
+    ComparisonResponse:
+      type: object
+      required: [code, message, result]
+      properties:
+        code: { type: string, enum: [SUCCESS] }
+        message: { type: string }
+        result:
+          type: object
+          required: [dataMode, search, sources]
+          properties:
+            dataMode:
+              type: string
+              enum: [MOCK, LIVE]
+              description: MOCK dùng dữ liệu thử và app ghi “Giá mô phỏng”. LIVE chỉ dùng nguồn đối tác đã kết nối. Không bù giá thiếu bằng dữ liệu thử.
+            search: { $ref: '#/components/schemas/Search' }
+            sources:
+              type: object
+              required: [BOOKING_COM, AGODA]
+              properties:
+                BOOKING_COM: { $ref: '#/components/schemas/SourceResult' }
+                AGODA: { $ref: '#/components/schemas/SourceResult' }
+    Search:
+      type: object
+      required: [roomId, checkIn, checkOut, adults, rooms, currency]
+      properties:
+        roomId: { type: string, format: uuid }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        adults: { type: integer, minimum: 1 }
+        rooms: { type: integer, enum: [1] }
+        currency: { type: string, enum: [VND] }
+    SourceResult:
+      oneOf:
+        - type: object
+          required: [status, offers]
+          properties:
+            status: { type: string, enum: [AVAILABLE] }
+            offers:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/Offer' }
+        - type: object
+          required: [status, offers]
+          properties:
+            status:
+              type: string
+              enum: [TIMEOUT, SOLD_OUT, NOT_MAPPED, NOT_CONNECTED, NO_COMPARABLE_RATE, PROVIDER_ERROR]
+              description: |
+                TIMEOUT — nguồn chưa phản hồi trước hạn; app hiện “Chưa nhận được giá · Thử lại”.
+                SOLD_OUT — nguồn xác nhận hết phòng đúng tiêu chí.
+                NOT_MAPPED — chưa xác định được hạng phòng tương ứng của nguồn.
+                NOT_CONNECTED — nguồn chưa được tích hợp hoặc kích hoạt.
+                NO_COMPARABLE_RATE — chưa có báo giá đáp ứng đủ điều kiện để so sánh.
+                PROVIDER_ERROR — lỗi khi gọi hoặc đọc phản hồi của nguồn.
+            offers:
+              type: array
+              maxItems: 0
+              items: { $ref: '#/components/schemas/Offer' }
+    Offer:
+      type: object
+      required: [totalStayPrice, mealPlan, cancellationPolicy, quotedAt, bookingUrl]
+      description: |
+        Mỗi phần tử là một gói giá công khai cho đúng phòng và chuyến đi.
+        Hiển thị điều kiện ăn uống và hủy bên cạnh giá. Chỉ tính số tiền tiết kiệm
+        giữa các gói có điều kiện tương đương đã xác định. Nếu thiếu giá hoặc chưa rõ
+        điều kiện của một bên thì hiển thị từng báo giá đã nhận và bỏ nhãn tiết kiệm.
+      properties:
+        totalStayPrice:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Tổng VND cho toàn bộ kỳ ở và số khách đã hỏi, gồm thuế và phí bắt buộc kể cả khoản trả tại chỗ. Nếu chưa xác định được tổng thì bỏ gói đó.
+        mealPlan:
+          type: string
+          enum: [ROOM_ONLY, BREAKFAST_INCLUDED, HALF_BOARD, FULL_BOARD, ALL_INCLUSIVE, UNKNOWN]
+        cancellationPolicy:
+          type: string
+          minLength: 1
+          description: Điều kiện hủy của gói, gồm hạn hủy có múi giờ và mức phí nếu áp dụng. Khi thiếu điều kiện, hiển thị “Chưa rõ” và không gắn nhãn tiết kiệm.
+        quotedAt:
+          type: string
+          format: date-time
+          description: Thời điểm server nhận báo giá của nguồn (RFC 3339).
+        bookingUrl:
+          type: string
+          format: uri
+          pattern: '^https://'
+          description: Link HTTPS đối tác cung cấp để người dùng tiếp tục đặt. Link .example trong mẫu chỉ để minh họa.
+    ErrorResponse:
+      type: object
+      required: [code, message, status]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        status: { type: integer }
