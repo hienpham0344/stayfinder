@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Redirect, Slot } from 'expo-router';
 import { apiEnabled } from '../../services/api';
-import { useLiveState } from '../../state/LiveState';
+import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { BedDouble, Building2, CalendarDays, LayoutDashboard, MessageSquare, Tag } from '../../constants/icons';
@@ -35,7 +35,12 @@ function LivePartnerLayout() {
 }
 
 export default function PartnerLayout() {
-  return apiEnabled ? <LivePartnerLayout /> : <Redirect href="/" />;
+  if (apiEnabled) return <LivePartnerLayout />;
+  return (
+    <DemoLiveStateProvider role="PARTNER">
+      <LivePartnerLayout />
+    </DemoLiveStateProvider>
+  );
 }
 
 const styles = StyleSheet.create({
