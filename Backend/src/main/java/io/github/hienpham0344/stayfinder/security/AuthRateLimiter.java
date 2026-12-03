@@ -1,10 +1,6 @@
 package io.github.hienpham0344.stayfinder.security;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import com.github.benmanes.caffeine.cache.Ticker;
-import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
-import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
+import io.github.hienpham0344.stayfinder.common.exception.RateLimitExceededException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -15,57 +11,59 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Per-instance abuse protection. Proxy headers are intentionally not trusted. */
+/**
+ * Abuse protection for auth endpoints. There is deliberately no network-independent per-account
+ * bucket: an attacker on one network must not be able to lock the account out for everyone else.
+ */
 @Component
 public class AuthRateLimiter {
-    private final Cache<String, Window> attempts;
-    private final Ticker ticker;
-    private final long windowNanos;
-    private final int loginLimit;
-    private final int registrationLimit;
+    private final RateLimiterStore store;
+    private final Duration window;
+    private final int loginIpLimit;
+    private final int registerIpLimit;
+    private final int loginPairLimit;
 
     @Autowired
-    public AuthRateLimiter(@Value("${stayfinder.security.login-attempts:10}") int loginLimit,
-                           @Value("${stayfinder.security.registration-attempts:10}") int registrationLimit,
+    public AuthRateLimiter(@Value("${stayfinder.security.login-ip-attempts:50}") int loginIpLimit,
+                           @Value("${stayfinder.security.registration-attempts:10}") int registerIpLimit,
+                           @Value("${stayfinder.security.login-attempts:10}") int loginPairLimit,
                            @Value("${stayfinder.security.rate-limit-window:PT15M}") Duration window,
                            @Value("${stayfinder.security.rate-limit-capacity:10000}") long capacity) {
-        this(loginLimit, registrationLimit, window, capacity, Ticker.systemTicker());
+        this(loginIpLimit, registerIpLimit, loginPairLimit, window, new CaffeineRateLimiterStore(window, capacity));
     }
 
-    AuthRateLimiter(int loginLimit, int registrationLimit, Duration window, long capacity, Ticker ticker) {
-        if (loginLimit < 1 || loginLimit > Integer.MAX_VALUE / 5 || registrationLimit < 1
-                || window.isZero() || window.isNegative() || capacity < 1) {
+    AuthRateLimiter(int loginIpLimit, int registerIpLimit, int loginPairLimit, Duration window,
+                    RateLimiterStore store) {
+        if (loginIpLimit < 1 || registerIpLimit < 1 || loginPairLimit < 1
+                || window.isZero() || window.isNegative()) {
             throw new IllegalArgumentException("Rate limit configuration must be positive");
         }
-        this.loginLimit = loginLimit;
-        this.registrationLimit = registrationLimit;
-        this.windowNanos = window.toNanos();
-        this.ticker = ticker;
-        this.attempts = Caffeine.newBuilder().maximumSize(capacity).expireAfterWrite(window)
-                .ticker(ticker).build();
+        this.loginIpLimit = loginIpLimit;
+        this.registerIpLimit = registerIpLimit;
+        this.loginPairLimit = loginPairLimit;
+        this.window = window;
+        this.store = store;
     }
 
-    public void checkLogin(String email, String remoteAddress) {
-        check("login-ip:" + remoteAddress, Math.multiplyExact(loginLimit, 5));
-        check("login-account:" + fingerprint(email), loginLimit);
+    /** Pre-bind: runs before the JSON body is parsed. */
+    public void checkLoginIp(String remoteAddress) {
+        check("login-ip:" + ClientIpKey.of(remoteAddress), loginIpLimit);
     }
 
-    public void checkRegistration(String remoteAddress) {
-        check("registration:" + remoteAddress, registrationLimit);
+    /** Pre-bind: runs before the JSON body is parsed. */
+    public void checkRegisterIp(String remoteAddress) {
+        check("register-ip:" + ClientIpKey.of(remoteAddress), registerIpLimit);
+    }
+
+    /** Post-validation: scoped to (network, account) so other networks are unaffected. */
+    public void checkLoginPair(String remoteAddress, String email) {
+        check("login-pair:" + ClientIpKey.of(remoteAddress) + ":" + fingerprint(email), loginPairLimit);
     }
 
     private void check(String key, int limit) {
-        AtomicBoolean allowed = new AtomicBoolean();
-        long now = ticker.read();
-        attempts.asMap().compute(key, (ignored, previous) -> {
-            Window current = previous == null || now - previous.startedAt() >= windowNanos
-                    ? new Window(now, 0) : previous;
-            allowed.set(current.count() < limit);
-            return new Window(current.startedAt(), Math.min(current.count() + 1, (long) limit));
-        });
-        if (!allowed.get()) throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS);
+        RateLimiterStore.Decision decision = store.consume(key, limit, window);
+        if (!decision.allowed()) throw new RateLimitExceededException(decision.retryAfter());
     }
 
     private static String fingerprint(String email) {
@@ -77,6 +75,4 @@ public class AuthRateLimiter {
             throw new IllegalStateException("SHA-256 unavailable", exception);
         }
     }
-
-    private record Window(long startedAt, long count) { }
 }
