@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { demoComparisonRoomIds, fetchMockRoomComparison } from '../services/roomPriceComparison.ts';
+
+const search = {
+  roomId: demoComparisonRoomIds['azure-deluxe'], checkIn: '2027-01-10', checkOut: '2027-01-12',
+  adults: 2, rooms: 1, currency: 'VND',
+};
+
+test('both providers quote the same Deluxe room, dates and rate conditions', async () => {
+  assert.equal(search.roomId, '7bc99018-65e4-4b22-aad6-ca067f209749');
+  const response = await fetchMockRoomComparison(search, 'bothAvailable');
+  const { dataMode, sources } = response.result;
+  assert.equal(response.code, 'SUCCESS');
+  assert.equal(dataMode, 'MOCK');
+  assert.deepEqual(response.result.search, search);
+  for (const [provider, expectedTotal] of [['BOOKING_COM', 2_400_000], ['AGODA', 2_250_000]]) {
+    const source = sources[provider];
+    assert.equal(source.status, 'AVAILABLE');
+    assert.equal(source.offers.length, 1);
+    const [offer] = source.offers;
+    assert.equal(offer.totalStayPrice, expectedTotal);
+    assert.equal(offer.mealPlan, 'ROOM_ONLY');
+    assert.equal(offer.cancellationPolicy, 'Không hoàn tiền');
+    assert.ok(Number.isFinite(Date.parse(offer.quotedAt)));
+    assert.ok(new URL(offer.bookingUrl).hostname.endsWith('.example'));
+  }
+});
+
+test('Agoda timeout preserves the Booking.com quote and a new request can return both', async () => {
+  const query = { ...search, checkOut: '2027-01-13' };
+  const partial = await fetchMockRoomComparison(query, 'agodaTimeout');
+  assert.deepEqual(partial.result.search, query);
+  assert.deepEqual(partial.result.sources.AGODA, { status: 'TIMEOUT', offers: [] });
+  assert.equal(partial.result.sources.BOOKING_COM.offers[0].totalStayPrice, 3_600_000);
+  const recovered = await fetchMockRoomComparison(query, 'bothAvailable');
+  assert.equal(recovered.result.sources.AGODA.offers[0].totalStayPrice, 3_375_000);
+  assert.equal(partial.result.sources.AGODA.status, 'TIMEOUT');
+});
+
+test('an unknown room gets a 404 and rooms without external IDs have no fixture mapping', async () => {
+  assert.equal(demoComparisonRoomIds['azure-suite'], undefined);
+  const unknown = { ...search, roomId: '00000000-1111-4222-8333-444444444444' };
+  await assert.rejects(fetchMockRoomComparison(unknown, 'bothAvailable'), { status: 404, code: 'RESOURCE_NOT_FOUND' });
+});
+
+test('a request is asynchronous and guests above capacity have no comparable rate', async () => {
+  const request = { ...search, adults: 4 };
+  const response = fetchMockRoomComparison(request, 'bothAvailable');
+  request.adults = 2;
+  assert.equal(await Promise.race([response, Promise.resolve('pending')]), 'pending');
+  const { result } = await response;
+  assert.equal(result.search.adults, 4);
+  for (const source of Object.values(result.sources)) {
+    assert.deepEqual(source, { status: 'NO_COMPARABLE_RATE', offers: [] });
+  }
+});
+
+test('invalid dates, room ID, currency, party and number of rooms fail validation', async () => {
+  for (const changes of [
+    { checkIn: '2027-02-30', checkOut: '2027-03-05' }, { checkIn: '10-01-2027' },
+    { checkOut: search.checkIn }, { checkOut: '2027-01-09' }, { adults: 0 }, { adults: 1.5 },
+    { rooms: 2 }, { currency: 'USD' }, { roomId: 'azure-deluxe' },
+  ]) {
+    await assert.rejects(fetchMockRoomComparison({ ...search, ...changes }, 'bothAvailable'), {
+      status: 400, code: 'VALIDATION_ERROR',
+    });
+  }
+});
+
+let configIndex = 0;
+async function loadComparisonService(priceBase, sharedBase) {
+  const originalPrice = process.env.EXPO_PUBLIC_PRICE_API_BASE_URL;
+  const originalShared = process.env.EXPO_PUBLIC_API_BASE_URL;
+  try {
+    process.env.EXPO_PUBLIC_PRICE_API_BASE_URL = priceBase;
+    process.env.EXPO_PUBLIC_API_BASE_URL = sharedBase;
+    return await import(`../services/roomPriceComparison.ts?http-test=${++configIndex}`);
+  } finally {
+    if (originalPrice === undefined) delete process.env.EXPO_PUBLIC_PRICE_API_BASE_URL;
+    else process.env.EXPO_PUBLIC_PRICE_API_BASE_URL = originalPrice;
+    if (originalShared === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+    else process.env.EXPO_PUBLIC_API_BASE_URL = originalShared;
+  }
+}
+
+function serverBody(mode = 'LIVE') {
+  return {
+    code: 'SUCCESS',
+    message: 'Success',
+    result: {
+      search: { ...search }, dataMode: mode,
+      sources: {
+        BOOKING_COM: {
+          status: 'AVAILABLE', offers: [{
+            totalStayPrice: 2_735_000, mealPlan: 'BREAKFAST_INCLUDED', cancellationPolicy: 'Không hoàn tiền',
+            quotedAt: '2027-01-05T15:00:01+07:00', bookingUrl: 'https://booking.example/room/210',
+          }],
+        },
+        AGODA: { status: 'TIMEOUT', offers: [] },
+      },
+    },
+  };
+}
+
+test('public GET prefers the price server, falls back to the shared base, and accepts server MOCK or LIVE', async (t) => {
+  let body;
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  for (const [dedicated, expectedBase, mode] of [
+    ['  https://prices.example/service/ ', 'https://prices.example/service', 'MOCK'],
+    [' ', 'http://shared.example', 'LIVE'],
+  ]) {
+    const service = await loadComparisonService(dedicated, 'http://shared.example/');
+    const controller = new AbortController();
+    body = serverBody(mode);
+    assert.equal(service.comparisonUsesHttp, true);
+    assert.deepEqual(await service.fetchRoomComparison(search, 'bothAvailable', controller.signal), body);
+    const [url, init] = transport.mock.calls.at(-1).arguments;
+    assert.equal(url, `${expectedBase}/api/rooms/${search.roomId}/offers?checkIn=2027-01-10&checkOut=2027-01-12&adults=2&rooms=1&currency=VND`);
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'omit');
+    assert.deepEqual(init.headers, { Accept: 'application/json' });
+    assert.equal(init.signal, controller.signal);
+  }
+});
+
+test('two empty base URLs use the local scenario and allow cancellation without network access', async (t) => {
+  const transport = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected HTTP request'));
+  const service = await loadComparisonService('', '  ');
+  assert.equal(service.comparisonUsesHttp, false);
+  const response = await service.fetchRoomComparison(search, 'agodaTimeout');
+  assert.equal(response.result.dataMode, 'MOCK');
+  assert.equal(response.result.sources.AGODA.status, 'TIMEOUT');
+  const controller = new AbortController();
+  const pending = service.fetchRoomComparison(search, 'bothAvailable', controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(transport.mock.callCount(), 0);
+});
+
+test('a Spring catalog can use local provider prices for the selected room, dates and capacity', async (t) => {
+  const transport = t.mock.method(globalThis, 'fetch', () => assert.fail('mock prices called the server'));
+  const service = await loadComparisonService(' mock ', 'http://spring.example');
+  assert.equal(service.comparisonUsesHttp, false);
+  const room = { id: '21810000-0000-4000-8000-000000000014', price: 800_000, capacity: 5 };
+  const trip = { ...search, roomId: room.id, adults: 4 };
+  const { result } = await service.fetchRoomComparison(trip, 'bothAvailable', undefined, room);
+  assert.deepEqual(result.search, trip);
+  assert.equal(result.dataMode, 'MOCK');
+  assert.equal(result.sources.BOOKING_COM.offers[0].totalStayPrice, 1_920_000);
+  assert.equal(result.sources.AGODA.offers[0].totalStayPrice, 1_800_000);
+  const partial = await service.fetchRoomComparison(trip, 'agodaTimeout', undefined, room);
+  assert.equal(partial.result.sources.BOOKING_COM.offers[0].totalStayPrice, 1_920_000);
+  assert.deepEqual(partial.result.sources.AGODA, { status: 'TIMEOUT', offers: [] });
+  const overCapacity = await service.fetchRoomComparison({ ...trip, adults: 6 }, 'bothAvailable', undefined, room);
+  assert.equal(overCapacity.result.sources.BOOKING_COM.status, 'NO_COMPARABLE_RATE');
+  await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable', undefined, room), { status: 404 });
+  await assert.rejects(service.fetchRoomComparison(trip, 'bothAvailable', undefined, { ...room, price: 0 }), /không hợp lệ/);
+  assert.equal(transport.mock.callCount(), 0);
+});
+
+test('HTTP retries issue a fresh GET, expose server and network errors, and honor cancellation', async (t) => {
+  const service = await loadComparisonService('https://prices.example', '');
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy phòng.', status: 404,
+  }, { status: 404 }));
+  await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable'), { status: 404, code: 'RESOURCE_NOT_FOUND' });
+  transport.mock.mockImplementation(async () => { throw new TypeError('network offline'); });
+  await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable'), /Không thể kết nối/);
+  transport.mock.mockImplementation(async () => Response.json(serverBody()));
+  assert.equal((await service.fetchRoomComparison(search, 'agodaTimeout')).result.sources.BOOKING_COM.offers[0].totalStayPrice, 2_735_000);
+  transport.mock.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  }));
+  const controller = new AbortController();
+  const pending = service.fetchRoomComparison(search, 'bothAvailable', controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable', controller.signal), { name: 'AbortError' });
+  assert.equal(transport.mock.callCount(), 4);
+});
+
+test('HTTP rejects malformed responses, mismatched trips, and incompatible quote fields', async (t) => {
+  const service = await loadComparisonService('https://prices.example', '');
+  let body;
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  for (const alter of [
+    (b) => { delete b.message; }, (b) => { b.code = 'FAILURE'; }, (b) => { b.result.dataMode = 'TEST'; },
+    (b) => { b.result.search.checkOut = '2027-02-01'; }, (b) => { b.result.search.roomId = 'other-room'; },
+    (b) => { b.result.search.adults = 4; }, (b) => { b.result.search.currency = 'USD'; },
+    (b) => { delete b.result.sources.AGODA; }, (b) => { b.result.sources.AGODA.status = 'FAILED'; },
+    (b) => { b.result.sources.AGODA.offers = b.result.sources.BOOKING_COM.offers; },
+    (b) => { b.result.sources.BOOKING_COM.offers = []; },
+    (_b, offer) => { offer.totalStayPrice = -1; }, (_b, offer) => { offer.totalStayPrice = 12.25; },
+    (_b, offer) => { offer.mealPlan = 'OTHER'; }, (_b, offer) => { offer.cancellationPolicy = ''; },
+    (_b, offer) => { offer.bookingUrl = 'http://booking.example/room'; }, (_b, offer) => { offer.quotedAt = 'yesterday'; },
+    (_b, offer) => { offer.quotedAt = '2027-02-30T09:00:00Z'; },
+  ]) {
+    body = serverBody();
+    alter(body, body.result.sources.BOOKING_COM.offers[0]);
+    await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable'), /sai định dạng/);
+  }
+  transport.mock.mockImplementation(async () => new Response('<html></html>'));
+  await assert.rejects(service.fetchRoomComparison(search, 'bothAvailable'), /sai định dạng/);
+});
