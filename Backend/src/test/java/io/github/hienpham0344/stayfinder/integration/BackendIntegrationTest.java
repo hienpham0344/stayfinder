@@ -46,6 +46,8 @@ class BackendIntegrationTest {
     @Autowired BookingLifecycleService lifecycle;
     @Autowired EntityManagerFactory emf;
     @Autowired MutableClock clock;
+    @Autowired io.github.hienpham0344.stayfinder.rewards.repository.BookingRewardOutboxRepository outboxRepository;
+    @Autowired io.github.hienpham0344.stayfinder.rewards.service.RewardsService rewardsService;
     @Autowired org.springframework.cache.CacheManager cacheManager;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired org.springframework.context.ApplicationEventPublisher events;
@@ -71,9 +73,9 @@ class BackendIntegrationTest {
     void fixture() {
         String database = jdbc.queryForObject("select current_database()", String.class);
         if (!"stayfinder_test".equals(database)) throw new IllegalStateException("Refusing fixture outside stayfinder_test");
-        jdbc.execute("truncate payment_anomalies,reward_ledger,reward_vouchers,reward_catalog,audit_logs,partner_applications,"
+        jdbc.execute("truncate payment_incoming_transfers,payment_transfer_observations,payment_transfer_reconciliation,payment_refunds,payment_case_events,payment_reconciliation_state,payment_reconciliation_runs,booking_reward_outbox,payment_anomalies,reward_ledger,reward_vouchers,reward_catalog,audit_logs,partner_applications,"
                 + "reviews,favorites,payments,booking_details,bookings,room_snapshot,accommodation_snapshot,"
-                + "accommodation_features,images,room,accommodations,room_type,accommodation_type,features,payments_method,users");
+                + "accommodation_features,images,room,accommodations,room_type,accommodation_type,features,payments_method,users cascade");
         clock.set(Instant.parse("2027-01-01T00:00:00Z"));
         for (UUID id : List.of(ADMIN, USER, OTHER, PARTNER, OTHER_PARTNER)) {
             String role = id.equals(ADMIN) ? "admin" : id.equals(PARTNER) || id.equals(OTHER_PARTNER) ? "partner" : "customer";
@@ -196,7 +198,10 @@ class BackendIntegrationTest {
         clock.set(Instant.parse("2027-01-04T05:00:00Z"));
         concurrent(3, () -> { lifecycle.complete(booking); return true; });
         assertEquals("completed", jdbc.queryForObject("select status from bookings where id=?", String.class, booking));
-        assertEquals(1190, jdbc.queryForObject("select loyalty_points from users where id=?", Integer.class, USER));
+        assertEquals(1000, jdbc.queryForObject("select loyalty_points from users where id=?", Integer.class, USER), "points are credited only by the outbox worker");
+        outboxWorker().tick();
+        outboxWorker().tick(); // idempotent
+        assertEquals(1190L, jdbc.queryForObject("select loyalty_points from users where id=?", Long.class, USER));
         assertEquals(1, jdbc.queryForObject("select count(*) from reward_ledger where idempotency_key=?", Integer.class, "COMPLETED:" + booking));
         String review = "{\"bookingId\":\"" + booking + "\",\"rating\":5,\"comment\":\"Good stay\"}";
         JsonNode posted = result(post("/api/accommodations/" + STAY + "/reviews").contentType("application/json").content(review), USER, 200);
@@ -215,9 +220,10 @@ class BackendIntegrationTest {
         clock.set(clock.instant().plusSeconds(900));
         result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, null)), OTHER, 200);
         String payload = webhook(payment.path("paymentCode").asText(), 190000, 1002);
-        assertEquals(409, signedWebhook(payload).getResponse().getStatus());
-        assertEquals(409, signedWebhook(payload).getResponse().getStatus());
+        assertEquals(200, signedWebhook(payload).getResponse().getStatus());
+        assertEquals(200, signedWebhook(payload).getResponse().getStatus());
         assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_incoming_transfers", Integer.class));
         lifecycle.expire(booking);
         assertEquals("EXPIRED", jdbc.queryForObject("select cancellation_reason from bookings where id=?", String.class, booking));
         assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
@@ -261,24 +267,24 @@ class BackendIntegrationTest {
                 } finally { release.countDown(); }
                 blocker.get(20, TimeUnit.SECONDS);
                 expiry.get(20, TimeUnit.SECONDS);
-                assertEquals(409, callback.get(20, TimeUnit.SECONDS).getResponse().getStatus());
+                assertEquals(200, callback.get(20, TimeUnit.SECONDS).getResponse().getStatus());
             } finally { release.countDown(); }
         }
         assertEquals("cancelled", jdbc.queryForObject("select status from bookings where id=?", String.class, booking));
         assertEquals("EXPIRED", jdbc.queryForObject("select cancellation_reason from bookings where id=?", String.class, booking));
-        assertEquals("pending", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
+        assertEquals("failed", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
         assertNull(jdbc.queryForObject("select transaction_id from payments where booking_id=?", String.class, booking));
         assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
-        assertEquals(409, signedWebhook(payload).getResponse().getStatus());
-        assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies where booking_id=? "
-                + "and reason='BOOKING_NOT_PAYABLE'", Integer.class, booking));
+        assertEquals(200, signedWebhook(payload).getResponse().getStatus());
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies where booking_id=?", Integer.class, booking));
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_incoming_transfers", Integer.class));
         assertEquals(1000, jdbc.queryForObject("select loyalty_points from users where id=?", Integer.class, USER));
     }
 
     @Test
     void signedUnknownTransfersDoNotExhaustTheConnectionPool() throws Exception {
         var replies = concurrent(20, () -> signedWebhook(webhook("invalid", 1000, 9001)));
-        assertTrue(replies.stream().allMatch(r -> r.getResponse().getStatus() == 400));
+        assertTrue(replies.stream().allMatch(r -> r.getResponse().getStatus() == 200), "signed unknown transfers are ledgered, never retried by the provider");
         assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies", Integer.class));
         result(get("/api/admin/payment-anomalies"), ADMIN, 200);
     }
@@ -292,11 +298,13 @@ class BackendIntegrationTest {
         var b = result(post("/api/bookings/" + second + "/payments"), OTHER, 200);
         java.util.concurrent.atomic.AtomicInteger index = new java.util.concurrent.atomic.AtomicInteger();
         var responses = concurrent(2, () -> signedWebhook(webhook((index.getAndIncrement() == 0 ? a : b).path("paymentCode").asText(), 200000, 1003)));
-        assertEquals(1, responses.stream().filter(r -> r.getResponse().getStatus() == 200).count());
-        assertTrue(responses.stream().allMatch(r -> List.of(200, 409).contains(r.getResponse().getStatus())));
+        assertTrue(responses.stream().allMatch(r -> r.getResponse().getStatus() == 200));
+        // The conflicting replay (same provider id, different payment code) is retained as an immutable observation flagged
+        // identity_conflict against the single ledger row; the transfer is applied to exactly one booking.
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_incoming_transfers", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from payment_transfer_observations where identity_conflict", Integer.class));
         assertEquals(1, jdbc.queryForObject("select count(*) from payments where status='success'", Integer.class));
         assertEquals(1, jdbc.queryForObject("select count(*) from bookings where status='confirmed'", Integer.class));
-        assertEquals(1, jdbc.queryForObject("select count(*) from payment_anomalies", Integer.class));
     }
 
     @Test
@@ -363,7 +371,7 @@ class BackendIntegrationTest {
         assertTrue(responses.stream().allMatch(r -> List.of(200, 409).contains(r.getResponse().getStatus())));
         String state = jdbc.queryForObject("select status from bookings where id=?", String.class, booking);
         assertTrue(List.of("confirmed", "cancelled").contains(state));
-        assertEquals(state.equals("confirmed") ? "success" : "pending", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
+        assertEquals(state.equals("confirmed") ? "success" : "failed", jdbc.queryForObject("select status from payments where booking_id=?", String.class, booking));
         assertEquals(state.equals("confirmed") ? "USED" : "AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
     }
 
@@ -572,7 +580,7 @@ class BackendIntegrationTest {
         }
         stats.clear();
         assertTrue(result(get("/api/accommodations/" + STAY + "/rooms").param("checkIn", "2027-02-02")
-                .param("checkOut", "2027-02-04").param("guests", "4"), null, 200).size() >= 20);
+                .param("checkOut", "2027-02-04").param("guests", "4"), null, 200).path("content").size() >= 20);
         assertTrue(stats.getPrepareStatementCount() <= smallAvailabilityCount, "Availability SQL count must not grow with rooms");
     }
 
@@ -590,7 +598,7 @@ class BackendIntegrationTest {
         // Legacy bookings can have several lines; a scope join must count the booking/payment once.
         jdbc.update("insert into booking_details(id,booking_id,accommodation_snapshot_id,room_snapshot_id,check_in_date,"
                 + "check_out_date,quantity,guests,subtotal) select ?,booking_id,accommodation_snapshot_id,room_snapshot_id,"
-                + "check_in_date,check_out_date,quantity,guests,subtotal from booking_details where booking_id=?",
+                + "check_in_date+400,check_out_date+400,quantity,guests,subtotal from booking_details where booking_id=?",
                 UUID.randomUUID(), first);
         String later = bookingBody(ROOM, 2, null).replace("2027-01-02", "2027-02-02").replace("2027-01-04", "2027-02-04");
         UUID cancelled = UUID.fromString(result(post("/api/bookings").contentType("application/json").content(later), USER, 200).path("id").asText());
@@ -725,5 +733,9 @@ class BackendIntegrationTest {
             for (var future : futures) results.add(future.get(30, TimeUnit.SECONDS));
             return results;
         }
+    }
+    /** Scheduling is disabled in tests; drive the (production) outbox worker explicitly. */
+    private io.github.hienpham0344.stayfinder.rewards.service.BookingRewardOutboxScheduler outboxWorker() {
+        return new io.github.hienpham0344.stayfinder.rewards.service.BookingRewardOutboxScheduler(outboxRepository, rewardsService, clock);
     }
 }
