@@ -18,6 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
+import java.util.Map;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import io.github.hienpham0344.stayfinder.common.validation.Paging;
 import java.time.Instant;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,8 +67,8 @@ public class PaymentServiceImpl implements PaymentService {
                 && !paymentMethodRepository.existsById(request.paymentMethodId())) {
             throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
         }
-        Payment existing = paymentRepository.findByBookingId(bookingId).stream()
-                .filter(item -> item.getStatus() == PaymentStatus.PENDING).findFirst().orElse(null);
+        Payment existing = paymentRepository.findByBookingIdAndStatus(bookingId, PaymentStatus.PENDING, PageRequest.of(0, 1))
+                .stream().findFirst().orElse(null);
         if (existing != null) return toResponse(existing);
         Payment payment = new Payment();
         payment.setBookingId(booking.id());
@@ -74,11 +79,23 @@ public class PaymentServiceImpl implements PaymentService {
         return toResponse(paymentRepository.save(payment));
     }
 
+    private static final Map<String, String> SORTS = Map.of("createdAt", "createdAt", "amount", "amount", "status", "status");
+
     @Override
     @Transactional(readOnly = true)
-    public List<PaymentResponse> list(UUID bookingId) {
+    public Page<PaymentResponse> list(UUID bookingId, int page, int size, List<String> sort) {
         ownedBooking(bookingId);
-        return paymentRepository.findByBookingId(bookingId).stream().map(this::toResponse).toList();
+        return paymentRepository.findByBookingId(bookingId, Paging.sorted(page, size, sort, SORTS,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")))).map(this::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaymentResponse pending(UUID bookingId) {
+        ownedBooking(bookingId);
+        return paymentRepository.findByBookingIdAndStatus(bookingId, PaymentStatus.PENDING, PageRequest.of(0, 1))
+                .stream().findFirst().map(this::toResponse)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
     }
 
     private PaymentResponse toResponse(Payment payment) {

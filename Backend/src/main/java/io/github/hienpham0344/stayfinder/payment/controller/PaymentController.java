@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.RequestParam;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,8 +37,16 @@ public class PaymentController {
     }
 
     @GetMapping("/api/bookings/{bookingId}/payments")
-    public ResponseEntity<ApiResponse<List<PaymentResponse>>> list(@PathVariable UUID bookingId) {
-        return ResponseEntity.ok(ApiResponse.success(service.list(bookingId)));
+    public ResponseEntity<ApiResponse<Page<PaymentResponse>>> list(@PathVariable UUID bookingId,
+                                                                   @RequestParam(defaultValue = "0") int page,
+                                                                   @RequestParam(defaultValue = "20") int size,
+                                                                   @RequestParam(required = false) List<String> sort) {
+        return ResponseEntity.ok(ApiResponse.success(service.list(bookingId, page, size, sort)));
+    }
+
+    @GetMapping("/api/bookings/{bookingId}/payments/pending")
+    public ResponseEntity<ApiResponse<PaymentResponse>> pending(@PathVariable UUID bookingId) {
+        return ResponseEntity.ok(ApiResponse.success(service.pending(bookingId)));
     }
 
     @PostMapping("/api/payments/webhook/sepay")

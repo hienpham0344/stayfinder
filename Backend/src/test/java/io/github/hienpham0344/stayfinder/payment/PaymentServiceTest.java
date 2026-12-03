@@ -73,7 +73,7 @@ class PaymentServiceTest {
         Payment failed = new Payment();
         failed.setId(UUID.randomUUID());
         failed.setStatus(PaymentStatus.FAILED);
-        when(payments.findByBookingId(bookingId)).thenReturn(List.of(failed));
+        when(payments.findByBookingIdAndStatus(eq(bookingId), eq(PaymentStatus.PENDING), any())).thenReturn(List.of());
         when(payments.save(any(Payment.class))).thenAnswer(invocation -> {
             Payment payment = invocation.getArgument(0);
             payment.setId(UUID.randomUUID());
@@ -93,5 +93,42 @@ class PaymentServiceTest {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new CurrentUser(userId, "user@example.com", UserRole.CUSTOMER), null, List.of()));
         return userId;
+    }
+
+    @Test
+    void listsPaymentsPagedNewestFirstWithAllowlistedSort() {
+        UUID bookingId = UUID.randomUUID();
+        UUID userId = authenticate();
+        when(bookings.findOwned(bookingId, userId)).thenReturn(Optional.of(
+                new BookingPaymentView(bookingId, userId, BigDecimal.TEN, BookingStatus.PENDING)));
+        Payment p = new Payment();
+        p.setId(UUID.randomUUID());
+        p.setStatus(PaymentStatus.PENDING);
+        when(payments.findByBookingId(eq(bookingId), any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(i -> new org.springframework.data.domain.PageImpl<>(List.of(p), i.getArgument(1), 1));
+
+        var page = service.list(bookingId, 0, 500, null);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        verify(payments).findByBookingId(eq(bookingId), captor.capture());
+        assertEquals(100, captor.getValue().getPageSize());
+        assertEquals("createdAt: DESC,id: DESC", captor.getValue().getSort().toString());
+        assertEquals(1, page.getTotalElements());
+        assertThrows(BusinessException.class, () -> service.list(bookingId, 0, 20, List.of("transactionId,asc")));
+    }
+
+    @Test
+    void pendingPaymentIsReturnedOr404() {
+        UUID bookingId = UUID.randomUUID();
+        UUID userId = authenticate();
+        when(bookings.findOwned(bookingId, userId)).thenReturn(Optional.of(
+                new BookingPaymentView(bookingId, userId, BigDecimal.TEN, BookingStatus.PENDING)));
+        when(payments.findByBookingIdAndStatus(eq(bookingId), eq(PaymentStatus.PENDING), any())).thenReturn(List.of());
+        assertThrows(BusinessException.class, () -> service.pending(bookingId));
+        Payment p = new Payment();
+        p.setId(UUID.randomUUID());
+        p.setStatus(PaymentStatus.PENDING);
+        when(payments.findByBookingIdAndStatus(eq(bookingId), eq(PaymentStatus.PENDING), any())).thenReturn(List.of(p));
+        assertEquals(p.getId(), service.pending(bookingId).id());
     }
 }

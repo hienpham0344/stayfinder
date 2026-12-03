@@ -11,29 +11,25 @@ public class SepayWebhookService {
     private final JsonMapper jsonMapper;
     private final SepayWebhookProcessor processor;
     private final PaymentAnomalyRecorder anomalies;
-    public SepayWebhookService(PaymentProvider paymentProvider,JsonMapper jsonMapper,
-                               SepayWebhookProcessor processor,PaymentAnomalyRecorder anomalies) {
-        this.paymentProvider=paymentProvider;this.jsonMapper=jsonMapper;this.processor=processor;this.anomalies=anomalies;
+    private final IncomingTransferApplicationCoordinator coordinator;
+    public SepayWebhookService(PaymentProvider paymentProvider,JsonMapper jsonMapper,SepayWebhookProcessor processor,
+                               PaymentAnomalyRecorder anomalies,IncomingTransferApplicationCoordinator coordinator) {
+        this.paymentProvider=paymentProvider;this.jsonMapper=jsonMapper;this.processor=processor;
+        this.anomalies=anomalies;this.coordinator=coordinator;
     }
+    /** Returns normally once Tx A committed (HTTP 200); intake failure -> PAYMENT_INTAKE_UNAVAILABLE (HTTP 503). */
     @Transactional(propagation=Propagation.NEVER)
     public void handle(byte[] rawBody,String timestamp,String signature) {
         if (!paymentProvider.verifySignedWebhook(rawBody,timestamp,signature)) throw new BusinessException(ErrorCode.UNAUTHORIZED);
         JsonNode event=parseEvent(rawBody);
+        IncomingTransferFacts facts;
         try {
-            processor.process(event);
+            facts=processor.toFacts(event,rawBody);
         } catch (SepayWebhookProcessor.Rejection rejection) {
-            // The processor proxy has already rolled back and released its connection before reconciliation starts.
             anomalies.record(rejection.paymentId(),rejection.bookingId(),rejection.transactionId(),rejection.amount(),rejection.reason());
             throw rejection;
-        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
-            // A concurrent transaction can win a provider transaction ID on another booking.
-            java.util.UUID paymentId = null;
-            try { paymentId = PaymentCode.toId(event.path("code").asText()); }
-            catch (IllegalArgumentException ignored) { /* Unknown reference is retained as null. */ }
-            anomalies.record(paymentId, null, Long.toString(event.path("id").longValue()),
-                    java.math.BigDecimal.valueOf(event.path("transferAmount").longValue()), "TRANSACTION_CONFLICT");
-            throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE);
         }
+        coordinator.handle(facts);
     }
 
     private JsonNode parseEvent(byte[] rawBody) {
