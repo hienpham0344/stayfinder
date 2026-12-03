@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/auth")
 public class AuthController {
     private final AuthService authService;
-    private final AuthRateLimiter rateLimiter;
+    private final AuthRateLimiter rateLimiter; // register/login IP limits run in AuthRateLimitWebConfig
     private final UserService userService;
 
     public AuthController(AuthService authService, AuthRateLimiter rateLimiter, UserService userService) {
@@ -25,9 +25,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody RegisterRequest request,
-                                                             HttpServletRequest httpRequest) {
-        rateLimiter.checkRegistration(httpRequest.getRemoteAddr());
+    public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
                 authService.register(request.fullName(), request.email(), request.password())));
     }
@@ -35,7 +33,7 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                           HttpServletRequest httpRequest) {
-        rateLimiter.checkLogin(request.email(), httpRequest.getRemoteAddr());
+        rateLimiter.checkLoginPair(httpRequest.getRemoteAddr(), request.email());
         return ResponseEntity.ok(ApiResponse.success(authService.login(request.email(), request.password())));
     }
 

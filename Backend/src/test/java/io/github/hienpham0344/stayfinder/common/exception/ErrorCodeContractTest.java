@@ -33,6 +33,10 @@ class ErrorCodeContractTest {
                 Arguments.of(ErrorCode.BOOKING_SNAPSHOT_REQUIRED, "BOOKING_SNAPSHOT_REQUIRED", "Booking snapshot schema is required", HttpStatus.CONFLICT),
                 Arguments.of(ErrorCode.PAYMENT_NOT_FOUND, "PAYMENT_NOT_FOUND", "Payment not found", HttpStatus.NOT_FOUND),
                 Arguments.of(ErrorCode.DUPLICATE_RESOURCE, "DUPLICATE_RESOURCE", "Resource already exists", HttpStatus.CONFLICT),
+                Arguments.of(ErrorCode.RESOURCE_CONFLICT, "RESOURCE_CONFLICT", "Resource conflicts with current state", HttpStatus.CONFLICT),
+                Arguments.of(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE, "PAYMENT_INTAKE_UNAVAILABLE", "Payment intake is temporarily unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+                Arguments.of(ErrorCode.PAYMENT_CASE_INVALID_STATE, "PAYMENT_CASE_INVALID_STATE", "Invalid payment case state", HttpStatus.CONFLICT),
+                Arguments.of(ErrorCode.PAYMENT_RECONCILIATION_DISABLED, "PAYMENT_RECONCILIATION_DISABLED", "Payment reconciliation is disabled", HttpStatus.SERVICE_UNAVAILABLE),
                 Arguments.of(ErrorCode.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", "Internal server error", HttpStatus.INTERNAL_SERVER_ERROR));
     }
 }
