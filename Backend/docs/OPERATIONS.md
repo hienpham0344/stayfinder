@@ -17,17 +17,38 @@ For integration tests, create a **disposable local database named `stayfinder_te
 bash scripts/test-database.sh
 ```
 
-The script accepts local hosts only and applies `000`–`003` only when the schema is empty. It then runs `verify -Dstayfinder.integration=true`. Integration fixtures check `current_database()` before truncating their explicit table set. Never give this database name to a database containing valuable data. The GitHub workflow checks the generated API contract and provisions a fresh PostgreSQL service on each job; hosted run [44536539225](https://github.com/hienpham0344/stayfinder/actions/runs/44536539225) succeeded on commit4fadfcc with141 Maven tests and6 migration tests. `docs/evidence/ci-hosted.json` records the exact commit and artifact counts.
+The script accepts local hosts only and applies `000`–`008` through `migrate-database.py` only when the schema is empty (or already has a migration ledger). It then runs `verify -Dstayfinder.integration=true`. Integration fixtures check `current_database()` before truncating their explicit table set. Never give this database name to a database containing valuable data. The GitHub workflow checks the generated API contract and provisions a fresh PostgreSQL service on each job; hosted run [44536539225](https://github.com/hienpham0344/stayfinder/actions/runs/44536539225) succeeded on commit4fadfcc with141 Maven tests and6 migration tests. `docs/evidence/ci-hosted.json` records the exact commit and artifact counts.
 
 ## Schema migration
 
-- **Fresh database:** apply `000_baseline.sql`, `001_public_local_auth_integrity.sql`, `002_backend_capabilities.sql`, then `003_operations_pagination.sql` in that order, with `ON_ERROR_STOP=1`.
-- **Existing database:** never run `000`. Back up and inspect schema/duplicates first; review `001` (including its removal of the Supabase Auth FK), then apply missing migrations explicitly. No migration runs at application startup.
-- `002` preserves existing reward balances using opening ledger entries. It refuses negative balances and pending bookings with unknown creation time. Existing pending bookings receive `created_at + 15 minutes`; existing room capacity defaults conservatively to one and must be reviewed by the owner.
-- Test-only roles/accounts are fixtures, not seed data for real deployments. The initial administrator must be provisioned by a database operator for an explicitly identified registered account. There is no public admin creation endpoint.
-- Back up before changing a real database. Once new ledger/voucher/audit data exists, restoration requires the reviewed backup or a forward migration; dropping new tables/columns would lose history. No destructive down migration is shipped.
+- **Runner:** `python3 Backend/scripts/migrate-database.py` (zero dependencies; needs `psql` and the `PG*` variables). One psql session takes advisory lock `7368279453`, creates `stayfinder_meta.schema_migrations(version, filename, sha256, applied_at)`, aborts on checksum drift of any applied file, then applies pending `000`–`008` in order. Files are also checked against `src/main/resources/db/migrations.sha256`; after editing a migration regenerate it with `cd Backend/db/migrations && sha256sum 0*.sql > ../../src/main/resources/db/migrations.sha256`. Applied migrations must never be edited; add a new file. `--dry-run` prints the SQL; `--record-only` records a database already migrated by hand (verify first!).
+- **Startup verifier:** `SchemaMigrationVerifier` (`VERIFY_MIGRATIONS`, default `true`; PostgreSQL only) refuses to start if a shipped migration is unrecorded or has a different checksum. Databases migrated by hand need `--record-only` once, or `VERIFY_MIGRATIONS=false` temporarily. Tests set it to `false`.
+- **Fresh database:** run the runner. **Existing database:** never run `000`; back up, review `001` (removes the Supabase Auth FK), then run the runner (`--record-only` for already applied files).
+- **Pre-migration audit (004–008):** run `psql -v ON_ERROR_STOP=1 -f Backend/db/audits/booking_hardening.sql` against a post-003 schema; every summary row must show `offending_rows = 0` before `004` (and `006`). It is read-only.
+- **Write freeze:** `004` adds overlap/uniqueness constraints and `006` rewrites reward columns to `bigint`; stop the application (or block writes to `bookings`, `booking_details`, `reward_*`) for the duration, then deploy the new build. Rolling back needs the pre-migration backup; no destructive down migrations ship.
+- `002` preserves existing reward balances using opening ledger entries. It refuses negative balances and pending bookings with unknown creation time. Existing pending bookings receive `created_at + 15 minutes`; room capacity defaults conservatively to one and must be reviewed.
+- Test-only roles/accounts are fixtures, not seed data. The initial administrator is provisioned by a database operator; there is no public admin creation endpoint.
 
-Run `python3 scripts/test-migrations.py` separately for legacy balance preservation, replay, pending backfill, and transactional failure cases. It creates/resets only the local `stayfinder_migration_test` database with its own opt-in marker, refuses an existing unmarked database, and needs permission to create a disposable database. The CI workflow runs both suites.
+`python3 scripts/test-migrations.py` exercises legacy balance preservation, replay, rollback, the full `000`–`008` chain via the runner, idempotent re-run, SHA-256 tamper detection and the read-only audit. It resets only the local `stayfinder_migration_test` database (opt-in marker). CI runs both suites.
+
+## Configuration, proxies and multi-instance operation
+
+| Property / env | Default | Purpose |
+|---|---|---|
+| `AUTH_FORWARD_HEADERS_STRATEGY`, `AUTH_TRUSTED_PROXY_REGEX`, `AUTH_REMOTE_IP_HEADER`, `AUTH_PROTOCOL_HEADER` | `none`, empty | **H2 trusted proxy.** By default `X-Forwarded-For` is ignored, so a direct client cannot spoof its rate-limit key. Behind a reverse proxy set e.g. `AUTH_TRUSTED_PROXY_REGEX=10\.0\.0\.\d+`, `AUTH_REMOTE_IP_HEADER=X-Forwarded-For`, `AUTH_PROTOCOL_HEADER=X-Forwarded-Proto`; the proxy must overwrite (not append to) client-supplied values and the app port must not be reachable except through it. |
+| `AUTH_LOGIN_IP_ATTEMPTS` / `AUTH_REGISTRATION_ATTEMPTS` / `AUTH_LOGIN_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW` / `AUTH_RATE_LIMIT_CAPACITY` | 50 / 10 / 10 / `PT15M` / 10000 | Auth rate limits (in-memory per instance; N instances multiply the effective limit). |
+| `CACHE_DETAIL_TTL_SECONDS`, `CACHE_METADATA_TTL_SECONDS` | 30, 60 | L2 caches are per instance; staleness is bounded by the TTL. |
+| `REWARDS_OUTBOX_DELAY_MS` | 30000 | **M2** reward outbox poll interval. |
+| `PAYMENT_RECONCILIATION_ENABLED`, `..._POLL_DELAY_MS`, `PAYMENT_TRANSFER_RETRY_DELAY_MS` | `false`, 60000, 30000 | **H1** reconciliation. Also needs `SEPAY_API_TOKEN`, `SEPAY_API_BASE_URL`, `SEPAY_BANK_ACCOUNT_NUMBER`. |
+| `VERIFY_MIGRATIONS` | `true` | Startup migration ledger check. |
+
+`hibernate.jdbc.log.errors=false` keeps raw SQL error dumps out of logs; clients get a sanitized error body.
+
+**H1 reconciliation cutover.** Keep it disabled while `008` is applied and webhooks are verified. Then set the bank account and token, enable it, and request a bounded run through the admin API first without advancing the watermark; review cases and refunds (`/api/admin/payment-*`) and only then allow runs that advance the watermark. Disabling the flag stops polling; webhook intake keeps working. Every payment case needs a note, evidence reference and the current `version` (stale writes get 409).
+
+**M1/M2 quarantine.** Bookings whose lifecycle job and rewards whose outbox row failed 8 attempts are `QUARANTINED` with a sanitized `last_error`. Inspect via the admin APIs backed by `listQuarantined`, fix the cause (e.g. `POINTS_CAP_EXCEEDED`), then `requeueQuarantined`. Never edit balances by hand.
+
+**Multiple instances.** Schedulers claim rows with `FOR UPDATE SKIP LOCKED` plus a 2-minute lease, so several instances can run without double processing; leases expire if an instance dies. Migrations are serialized by the PostgreSQL advisory lock, so concurrent deploys of the runner are safe. Rate limiter and caches stay per instance.
 
 ## Authentication and roles
 
