@@ -85,4 +85,13 @@ class PagingTest {
         assertValidation(() -> Paging.sorted(Integer.MAX_VALUE, 100, null, ALLOWED, DEFAULT));
         assertEquals(100, Paging.sorted(0, 500, null, ALLOWED, DEFAULT).getPageSize());
     }
+
+    @Test
+    void commaSplitDirectionIsRejoinedToItsProperty() {
+        // Spring binds ?sort=price,desc&sort=id,asc into [price, desc, id, asc]
+        assertEquals(Sort.by(Sort.Order.desc("basePrice"), Sort.Order.asc("id")),
+                Paging.sorted(0, 10, List.of("price", "desc", "id", "asc"), ALLOWED, DEFAULT).getSort());
+        assertValidation(() -> Paging.sorted(0, 10, List.of("nonExistentProp", "desc"), ALLOWED, DEFAULT));
+        assertValidation(() -> Paging.sorted(0, 10, List.of("desc"), ALLOWED, DEFAULT));
+    }
 }

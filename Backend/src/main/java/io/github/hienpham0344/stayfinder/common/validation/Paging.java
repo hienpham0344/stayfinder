@@ -48,7 +48,7 @@ public final class Paging {
                                      Map<String, String> allowed, Sort defaultSort) {
         List<Sort.Order> orders = new ArrayList<>();
         if (sort != null) {
-            for (String token : sort) {
+            for (String token : rejoinDirections(sort)) {
                 if (token == null || token.isBlank()) {
                     continue;
                 }
@@ -74,6 +74,25 @@ public final class Paging {
         }
         Sort base = orders.isEmpty() ? defaultSort : Sort.by(orders);
         return of(page, size, withIdTieBreaker(base));
+    }
+
+    /**
+     * Spring splits a single {@code ?sort=price,desc} parameter on commas when binding a List, so a bare
+     * asc/desc token directly after a property token is re-attached to it.
+     */
+    private static List<String> rejoinDirections(List<String> tokens) {
+        List<String> merged = new ArrayList<>();
+        for (String token : tokens) {
+            String t = token == null ? "" : token.trim();
+            boolean direction = t.equalsIgnoreCase("asc") || t.equalsIgnoreCase("desc");
+            if (direction && !merged.isEmpty() && !merged.get(merged.size() - 1).contains(",")
+                    && !merged.get(merged.size() - 1).isBlank()) {
+                merged.set(merged.size() - 1, merged.get(merged.size() - 1) + "," + t);
+            } else {
+                merged.add(token);
+            }
+        }
+        return merged;
     }
 
     public static Sort withIdTieBreaker(Sort sort) {
