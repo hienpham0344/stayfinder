@@ -34,7 +34,7 @@ class UserServiceTest {
         user.setId(UUID.randomUUID());
         user.setEmail("user@example.com");
         user.setRole(UserRole.CUSTOMER);
-        user.setLoyaltyPoints(500);
+        user.setLoyaltyPoints(500L);
         user.setPasswordHash("old-hash");
         when(users.lockById(user.getId())).thenReturn(Optional.of(user));
         when(users.save(user)).thenReturn(user);

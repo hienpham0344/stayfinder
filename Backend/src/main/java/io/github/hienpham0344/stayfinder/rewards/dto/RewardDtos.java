@@ -8,7 +8,7 @@ import java.util.UUID;
 
 public final class RewardDtos {
     private RewardDtos() { }
-    public record Account(int points, String currency, long earnVndPerPoint) { }
+    public record Account(long points, String currency, long earnVndPerPoint) { }
     public record Redeem(@NotNull UUID catalogId, @NotNull UUID idempotencyKey) { }
     public record CatalogRequest(@NotBlank @Size(max = 120) String name, @Min(1) int pointsCost,
                                  @NotNull @DecimalMin("1") @Digits(integer = 18, fraction = 0) BigDecimal discountAmount,
@@ -24,7 +24,7 @@ public final class RewardDtos {
         public static Voucher from(RewardVoucher v) { return new Voucher(v.getId(), v.getCatalogId(), v.getPointsCost(),
                 v.getDiscountAmount(), v.getMinSpend(), v.getExpiresAt(), v.getStatus().name(), v.getBookingId(), v.getReservedUntil()); }
     }
-    public record Ledger(UUID id, long delta, int balanceAfter, String sourceType, UUID sourceId, Instant createdAt) {
+    public record Ledger(UUID id, long delta, long balanceAfter, String sourceType, UUID sourceId, Instant createdAt) {
         public static Ledger from(RewardLedger l) { return new Ledger(l.getId(), l.getDelta(), l.getBalanceAfter(),
                 l.getSourceType(), l.getSourceId(), l.getCreatedAt()); }
     }

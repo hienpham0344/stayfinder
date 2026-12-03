@@ -6,6 +6,7 @@ import io.github.hienpham0344.stayfinder.rewards.dto.RewardDtos;
 import io.github.hienpham0344.stayfinder.rewards.entity.*;
 import io.github.hienpham0344.stayfinder.rewards.repository.*;
 import io.github.hienpham0344.stayfinder.rewards.service.RewardsService;
+import io.github.hienpham0344.stayfinder.rewards.service.RewardsService.NonRetryableRewardException;
 import io.github.hienpham0344.stayfinder.security.CurrentUser;
 import io.github.hienpham0344.stayfinder.user.entity.User;
 import io.github.hienpham0344.stayfinder.user.repository.UserRepository;
@@ -24,15 +25,16 @@ class RewardsServiceTest {
     private final RewardCatalogRepository catalog=mock(RewardCatalogRepository.class);
     private final RewardVoucherRepository vouchers=mock(RewardVoucherRepository.class);
     private final RewardLedgerRepository ledger=mock(RewardLedgerRepository.class);
+    private final BookingRewardOutboxRepository outbox=mock(BookingRewardOutboxRepository.class);
     private final Instant now=Instant.parse("2030-06-01T00:00:00Z");
-    private final RewardsService service=new RewardsService(users,catalog,vouchers,ledger,Clock.fixed(now,ZoneOffset.UTC),1000);
+    private final RewardsService service=new RewardsService(users,catalog,vouchers,ledger,outbox,Clock.fixed(now,ZoneOffset.UTC),1000);
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
     @Test void redemptionDebitsPointsAndSnapshotsVoucherTerms() {
         User user=user(1000); RewardCatalog item=item();
         when(catalog.findById(item.getId())).thenReturn(Optional.of(item));
         when(vouchers.save(any())).thenAnswer(i -> { RewardVoucher v=i.getArgument(0);v.setId(UUID.randomUUID());return v; });
         var voucher=service.redeem(new RewardDtos.Redeem(item.getId(),UUID.randomUUID()));
-        assertEquals(0,user.getLoyaltyPoints()); assertEquals(new BigDecimal("10000"),voucher.discountAmount());
+        assertEquals(0L,user.getLoyaltyPoints()); assertEquals(new BigDecimal("10000"),voucher.discountAmount());
         assertEquals(now.plus(Duration.ofDays(30)),voucher.expiresAt());
         var capture=ArgumentCaptor.forClass(RewardLedger.class);verify(ledger).save(capture.capture());
         assertEquals(-1000,capture.getValue().getDelta());assertEquals(0,capture.getValue().getBalanceAfter());
@@ -40,7 +42,7 @@ class RewardsServiceTest {
     @Test void insufficientBalanceNeverIssuesVoucherOrChangesBalance() {
         User user=user(999);RewardCatalog item=item();when(catalog.findById(item.getId())).thenReturn(Optional.of(item));
         assertThrows(BusinessException.class,() -> service.redeem(new RewardDtos.Redeem(item.getId(),UUID.randomUUID())));
-        assertEquals(999,user.getLoyaltyPoints());verifyNoInteractions(vouchers);verify(ledger,never()).save(any());
+        assertEquals(999L,user.getLoyaltyPoints());verifyNoInteractions(vouchers);verify(ledger,never()).save(any());
     }
     @Test void retryReturnsSameVoucherWithoutSecondDebit() {
         User user=user(1000);UUID key=UUID.randomUUID();RewardVoucher voucher=voucher(user.getId());
@@ -48,15 +50,15 @@ class RewardsServiceTest {
         when(ledger.findByUserIdAndIdempotencyKey(user.getId(),"REDEEM:"+key)).thenReturn(Optional.of(previous));
         when(vouchers.findByIdAndUserId(voucher.getId(),user.getId())).thenReturn(Optional.of(voucher));
         assertEquals(voucher.getId(),service.redeem(new RewardDtos.Redeem(voucher.getCatalogId(),key)).id());
-        assertEquals(1000,user.getLoyaltyPoints());verify(users,never()).save(any());verify(ledger,never()).save(any());
+        assertEquals(1000L,user.getLoyaltyPoints());verify(users,never()).save(any());verify(ledger,never()).save(any());
     }
     @Test void completionEarnsFromActualPaidAmountAndRetryIsIdempotent() {
         User user=user(10);UUID bookingId=UUID.randomUUID();
         service.earnCompleted(user.getId(),bookingId,new BigDecimal("19999"));
-        assertEquals(29,user.getLoyaltyPoints());
+        assertEquals(29L,user.getLoyaltyPoints());
         when(ledger.findByUserIdAndIdempotencyKey(user.getId(),"COMPLETED:"+bookingId)).thenReturn(Optional.of(new RewardLedger()));
         service.earnCompleted(user.getId(),bookingId,new BigDecimal("19999"));
-        assertEquals(29,user.getLoyaltyPoints());verify(ledger,times(1)).save(any());
+        assertEquals(29L,user.getLoyaltyPoints());verify(ledger,times(1)).save(any());
     }
     @Test void reservedVoucherCannotBeUsedBySecondBooking() {
         UUID userId=UUID.randomUUID();RewardVoucher v=voucher(userId);v.setStatus(RewardVoucher.Status.RESERVED);v.setReservedUntil(now.plusSeconds(600));
@@ -88,7 +90,7 @@ class RewardsServiceTest {
         when(vouchers.lockByBooking(bookingId)).thenReturn(Optional.of(v));service.release(bookingId);
         assertEquals(RewardVoucher.Status.USED,v.getStatus());verify(vouchers,never()).save(any());
     }
-    private User user(int points) {
+    private User user(long points) {
         User u=new User();u.setId(UUID.randomUUID());u.setLoyaltyPoints(points);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(new CurrentUser(u.getId(),"test@example.com",UserRole.CUSTOMER),null,List.of()));
         when(users.lockById(u.getId())).thenReturn(Optional.of(u));return u;
@@ -100,5 +102,39 @@ class RewardsServiceTest {
     private RewardVoucher voucher(UUID userId) {
         RewardVoucher v=new RewardVoucher();v.setId(UUID.randomUUID());v.setUserId(userId);v.setCatalogId(UUID.randomUUID());v.setPointsCost(1000);
         v.setDiscountAmount(new BigDecimal("10000"));v.setMinSpend(new BigDecimal("100000"));v.setExpiresAt(now.plus(Duration.ofDays(30)));return v;
+    }
+    @Test void completionOutboxIsEnqueuedWithConfiguredRate() {
+        UUID u=UUID.randomUUID(),b=UUID.randomUUID();service.enqueueCompleted(u,b,new BigDecimal("5000"));
+        verify(outbox).insertIfAbsent(b,u,new BigDecimal("5000"),1000L,now);
+    }
+    private BookingRewardOutbox row(UUID bookingId,UUID userId,String paid) {
+        BookingRewardOutbox o=new BookingRewardOutbox();o.setBookingId(bookingId);o.setUserId(userId);o.setPaidAmount(new BigDecimal(paid));o.setEarnVndPerPoint(1000);o.setCreatedAt(now);
+        return o;
+    }
+    @Test void outboxCreditAboveIntRangeUsesBigintAndMarksDone() {
+        User user=user(Integer.MAX_VALUE);UUID b=UUID.randomUUID(),t=UUID.randomUUID();BookingRewardOutbox o=row(b,user.getId(),"5000000");
+        when(outbox.lockClaimed(b,t)).thenReturn(Optional.of(o));
+        assertTrue(service.creditOutbox(b,t));
+        assertEquals(Integer.MAX_VALUE+5000L,user.getLoyaltyPoints());
+        ArgumentCaptor<RewardLedger> c=ArgumentCaptor.forClass(RewardLedger.class);verify(ledger).save(c.capture());
+        assertEquals(Integer.MAX_VALUE+5000L,c.getValue().getBalanceAfter());
+        assertEquals(BookingRewardOutbox.Status.DONE,o.getStatus());assertEquals(now,o.getProcessedAt());
+    }
+    @Test void outboxCreditIsIdempotentWhenLedgerAlreadyExists() {
+        User user=user(10);UUID b=UUID.randomUUID(),t=UUID.randomUUID();BookingRewardOutbox o=row(b,user.getId(),"5000");
+        when(outbox.lockClaimed(b,t)).thenReturn(Optional.of(o));
+        when(ledger.findByUserIdAndIdempotencyKey(user.getId(),"COMPLETED:"+b)).thenReturn(Optional.of(new RewardLedger()));
+        assertTrue(service.creditOutbox(b,t));assertEquals(10L,user.getLoyaltyPoints());verify(ledger,never()).save(any());
+        assertEquals(BookingRewardOutbox.Status.DONE,o.getStatus());
+    }
+    @Test void outboxCreditExceedingMaxSafePointsIsNonRetryableAndLeavesBalanceUntouched() {
+        User user=user(RewardsService.MAX_SAFE_POINTS-1);UUID b=UUID.randomUUID(),t=UUID.randomUUID();BookingRewardOutbox o=row(b,user.getId(),"2000");
+        when(outbox.lockClaimed(b,t)).thenReturn(Optional.of(o));
+        NonRetryableRewardException e=assertThrows(NonRetryableRewardException.class,()->service.creditOutbox(b,t));
+        assertEquals("POINTS_CAP_EXCEEDED",e.code());assertEquals(RewardsService.MAX_SAFE_POINTS-1,user.getLoyaltyPoints());verify(ledger,never()).save(any());
+    }
+    @Test void outboxCreditWithLostLeaseDoesNothing() {
+        UUID b=UUID.randomUUID(),t=UUID.randomUUID();when(outbox.lockClaimed(b,t)).thenReturn(Optional.empty());
+        assertFalse(service.creditOutbox(b,t));verifyNoInteractions(ledger);
     }
 }

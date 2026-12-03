@@ -16,6 +16,10 @@ public class BookingPolicy {
         if (holdMinutes < 1 || holdMinutes > 1440) throw new IllegalArgumentException("Booking hold must be 1..1440 minutes");
         this.clock=clock; this.holdDuration=Duration.ofMinutes(holdMinutes); this.zone=ZoneId.of(zone); this.checkoutTime=LocalTime.parse(checkoutTime);
     }
+    public ZoneId zone() { return zone; }
+    public boolean completionDeferred(Booking booking) {
+        return booking.getCompletionDeferredUntil() != null && booking.getCompletionDeferredUntil().isAfter(now());
+    }
     public Instant now() { return clock.instant(); }
     public LocalDate today() { return LocalDate.now(clock.withZone(zone)); }
     public Instant legacyActiveSince() { return now().minus(holdDuration); }

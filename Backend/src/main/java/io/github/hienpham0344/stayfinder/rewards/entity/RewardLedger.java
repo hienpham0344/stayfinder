@@ -14,7 +14,7 @@ public class RewardLedger {
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
     @Column(name = "user_id", nullable = false) private UUID userId;
     private long delta;
-    @Column(name = "balance_after", nullable = false) private int balanceAfter;
+    @Column(name = "balance_after", nullable = false) private long balanceAfter;
     @Column(name = "source_type", length = 24, nullable = false) private String sourceType;
     @Column(name = "source_id", nullable = false) private UUID sourceId;
     @Column(name = "idempotency_key", length = 128, nullable = false) private String idempotencyKey;

@@ -17,12 +17,12 @@ import java.util.UUID;
 @Entity @Table(name = "booking_details") @Getter @Setter @NoArgsConstructor
 public class BookingDetail {
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
-    @Column(name = "booking_id") private UUID bookingId;
-    @Column(name = "room_snapshot_id") private UUID roomSnapshotId;
-    @Column(name = "accommodation_snapshot_id") private UUID accommodationSnapshotId;
-    @Column(name = "check_in_date") private LocalDate checkInDate;
-    @Column(name = "check_out_date") private LocalDate checkOutDate;
-    private Integer quantity;
-    private Integer guests;
-    private BigDecimal subtotal;
+    @Column(name = "booking_id", nullable = false) private UUID bookingId;
+    @Column(name = "room_snapshot_id", nullable = false) private UUID roomSnapshotId;
+    @Column(name = "accommodation_snapshot_id", nullable = false) private UUID accommodationSnapshotId;
+    @Column(name = "check_in_date", nullable = false) private LocalDate checkInDate;
+    @Column(name = "check_out_date", nullable = false) private LocalDate checkOutDate;
+    @Column(nullable = false) private Integer quantity;
+    @Column(nullable = false) private Integer guests;
+    @Column(nullable = false, precision = 19, scale = 0) private BigDecimal subtotal;
 }

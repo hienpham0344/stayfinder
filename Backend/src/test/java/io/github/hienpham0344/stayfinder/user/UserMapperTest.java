@@ -23,7 +23,7 @@ class UserMapperTest {
         user.setFullName("Hien Pham");
         user.setEmail("hien@example.com");
         user.setRole(UserRole.CUSTOMER);
-        user.setLoyaltyPoints(10);
+        user.setLoyaltyPoints(10L);
 
         UserResponse response = mapper.toResponse(user);
 

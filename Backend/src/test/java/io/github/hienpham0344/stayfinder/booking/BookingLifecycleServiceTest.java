@@ -28,13 +28,37 @@ class BookingLifecycleServiceTest {
         Booking b=booking(BookingStatus.CONFIRMED);BookingDetail d=new BookingDetail();d.setCheckOutDate(LocalDate.of(2030,6,1));
         when(details.findByBookingId(b.getId())).thenReturn(List.of(d));Payment p=new Payment();p.setStatus(PaymentStatus.SUCCESS);p.setAmount(b.getTotalPrice());
         when(payments.findByBookingId(b.getId())).thenReturn(List.of(p));service.complete(b.getId());service.complete(b.getId());
-        assertEquals(BookingStatus.COMPLETED,b.getStatus());verify(rewards,times(1)).earnCompleted(b.getUserId(),b.getId(),b.getTotalPrice());
+        assertEquals(BookingStatus.COMPLETED,b.getStatus());verify(rewards,times(1)).enqueueCompleted(b.getUserId(),b.getId(),b.getTotalPrice());verify(rewards,never()).earnCompleted(any(),any(),any());
     }
     @Test void confirmedBookingWithoutMatchingSuccessfulPaymentCannotMintPoints() {
         Booking b=booking(BookingStatus.CONFIRMED);BookingDetail d=new BookingDetail();d.setCheckOutDate(LocalDate.of(2030,6,1));
         when(details.findByBookingId(b.getId())).thenReturn(List.of(d));service.complete(b.getId());
         assertEquals(BookingStatus.CONFIRMED,b.getStatus());verifyNoInteractions(rewards);
     }
+    @Test void cancellingFailsOnlyPendingPaymentsInIdOrder() {
+        Booking b=booking(BookingStatus.PENDING);b.setExpiresAt(now);
+        Payment p1=pay(PaymentStatus.PENDING,new UUID(0,2)),p2=pay(PaymentStatus.PENDING,new UUID(0,1)),ok=pay(PaymentStatus.SUCCESS,new UUID(0,3));
+        when(payments.findByBookingId(b.getId())).thenReturn(List.of(p1,ok,p2));
+        assertTrue(service.expire(b.getId()));
+        assertEquals(PaymentStatus.FAILED,p1.getStatus());assertEquals(PaymentStatus.FAILED,p2.getStatus());assertEquals(PaymentStatus.SUCCESS,ok.getStatus());
+        org.mockito.ArgumentCaptor<List<Payment>> c=org.mockito.ArgumentCaptor.forClass(List.class);verify(payments).saveAll(c.capture());
+        assertEquals(List.of(p2,p1),c.getValue());
+    }
+    @Test void deferredBookingIsNotCompletedUntilDeferralPasses() {
+        Booking b=booking(BookingStatus.CONFIRMED);b.setCompletionDeferredUntil(now.plusSeconds(3600));
+        BookingDetail d=new BookingDetail();d.setCheckOutDate(LocalDate.of(2030,6,1));when(details.findByBookingId(b.getId())).thenReturn(List.of(d));
+        Payment p=pay(PaymentStatus.SUCCESS,UUID.randomUUID());p.setAmount(b.getTotalPrice());when(payments.findByBookingId(b.getId())).thenReturn(List.of(p));
+        assertFalse(service.complete(b.getId()));assertEquals(BookingStatus.CONFIRMED,b.getStatus());verifyNoInteractions(rewards);
+        b.setCompletionDeferredUntil(now);assertTrue(service.complete(b.getId()));
+    }
+    @Test void deferralIsBoundedTo24Hours() {
+        Booking b=booking(BookingStatus.CONFIRMED);UUID actor=UUID.randomUUID();
+        assertThrows(RuntimeException.class,()->service.deferCompletion(b.getId(),actor,now.plus(Duration.ofHours(25)),"late"));
+        when(bookings.save(b)).thenReturn(b);
+        service.deferCompletion(b.getId(),actor,now.plus(Duration.ofHours(2)),"guest extended");
+        assertEquals(now.plus(Duration.ofHours(2)),b.getCompletionDeferredUntil());assertEquals(actor,b.getCompletionDeferredBy());
+    }
+    private Payment pay(PaymentStatus s,UUID id) { Payment p=new Payment();p.setId(id);p.setStatus(s);p.setAmount(BigDecimal.TEN);return p; }
     private Booking booking(BookingStatus status) {
         Booking b=new Booking();b.setId(UUID.randomUUID());b.setUserId(UUID.randomUUID());b.setStatus(status);b.setTotalPrice(new BigDecimal("990000"));
         when(bookings.findForPaymentUpdate(b.getId())).thenReturn(Optional.of(b));return b;
