@@ -9,7 +9,7 @@ StayFinder is a travel/accommodation app with:
 - Database target: PostgreSQL/Supabase.
 - Payment target: SePay sandbox for the academic demo.
 
-Core user flows: search stays, compare prices, view stay details, save wishlist items, book rooms, pay online, rate/comment, and receive suggestions. Main roles are `USER`, `PARTNER`, and `ADMIN`.
+Core user flows: search stays, compare prices, view stay details, save wishlist items, book rooms, pay online, rate/comment, and receive suggestions. Main roles are `CUSTOMER`, `PARTNER`, and `ADMIN`.
 
 ## Working Rules
 

@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: stayfinder_test
           POSTGRES_DB: stayfinder_test
@@ -28,13 +28,15 @@ jobs:
           cache: maven
       - name: Check API contract is current
         run: |
-          python3 Backend/scripts/generate-openapi.py
-          git diff --exit-code -- Backend/docs/openapi.yaml
+          python3 Backend/scripts/generate-openapi.py --check
+      - name: Unit and HTTP tests
+        working-directory: Backend
+        run: ./mvnw -B test
       - name: Migrate disposable database and verify
         env:
           PGPORT: '5432'
         run: bash Backend/scripts/test-database.sh
-      - name: Verify legacy migrations and rollback
+      - name: Verify migration chain, tamper detection and rollback
         env:
           PGPORT: '5432'
         run: python3 Backend/scripts/test-migrations.py

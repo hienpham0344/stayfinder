@@ -13,6 +13,9 @@ spring:
     properties:
       hibernate:
         generate_statistics: true
+        jdbc:
+          log:
+            errors: false
   security:
     jwt:
       # Public fixture key; never use outside tests.
@@ -20,12 +23,34 @@ spring:
   web:
     cors:
       allowed-origins: http://localhost:8081
+server:
+  forward-headers-strategy: none
+  tomcat:
+    remoteip:
+      internal-proxies: ''
+      remote-ip-header: ''
+      protocol-header: ''
 stayfinder:
   scheduling:
     enabled: false
-  auth:
-    rate-limit:
+  db:
+    verify-migrations: false
+  security:
+    login-ip-attempts: 50
+    registration-attempts: 10
+    login-attempts: 10
+    rate-limit-window: PT15M
+    rate-limit-capacity: 10000
+  cache:
+    detail-ttl-seconds: 30
+    metadata-ttl-seconds: 60
+  rewards:
+    outbox-delay-ms: 30000
+  payment:
+    reconciliation:
       enabled: false
+      poll-delay-ms: 60000
+      transfer-retry-delay-ms: 30000
 SEPAY_BANK_ACCOUNT_NUMBER: '00000000'
 SEPAY_WEBHOOK_SECRET: test-only-webhook-fixture
 logging:

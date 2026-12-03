@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -21,6 +22,7 @@ BOOKING = "00000000-0000-0000-0000-000000000003"
 
 class Postgres:
     def __init__(self, directory):
+        self.psql_dir_given = bool(directory)
         self.psql = str(Path(directory) / "psql") if directory else shutil.which("psql")
         if not self.psql or not Path(self.psql).is_file():
             raise RuntimeError("psql is required; set --psql-dir or PATH")
@@ -69,6 +71,15 @@ class Postgres:
 
     def migrate(self, filename, expect_success=True):
         return self.sql((ROOT / "db" / "migrations" / filename).read_text(), expect_success=expect_success)
+
+
+def run_runner(pg, env_extra=None, *flags):
+    env = dict(pg.env, PGHOST=pg.host, PGPORT=pg.port, PGUSER=pg.user, PGDATABASE=DATABASE)
+    if pg.psql_dir_given:
+        env["PSQL_CMD"] = pg.psql
+    env.update(env_extra or {})
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / "migrate-database.py"), *flags],
+                          text=True, capture_output=True, env=env, timeout=300)
 
 
 class MigrationTests(unittest.TestCase):
@@ -142,6 +153,50 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual("250|1", self.pg.scalar("SELECT sum(delta),count(*) FROM reward_ledger WHERE user_id='" + EARNED + "';"))
         self.assertEqual("500", self.pg.scalar("SELECT loyalty_points FROM users WHERE id='" + EARNED + "';"))
         self.assertEqual("1", self.pg.scalar("SELECT count(*) FROM bookings WHERE subtotal IS NULL;"))
+
+    # --- full chain, runner, checksum tamper detection, audit ---
+    def test_runner_applies_000_to_008_and_is_idempotent(self):
+        self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        first = run_runner(self.pg)
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertEqual("9", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+        self.assertEqual("payment_incoming_transfers", self.pg.scalar("SELECT to_regclass('public.payment_incoming_transfers');"))
+        second = run_runner(self.pg)
+        self.assertEqual(0, second.returncode, second.stderr)
+        self.assertNotIn("Applying", second.stdout + second.stderr)
+        self.assertEqual("9", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+
+    def test_runner_detects_tampered_migration(self):
+        self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        with tempfile.TemporaryDirectory() as tmp:
+            migrations = Path(tmp) / "migrations"
+            shutil.copytree(ROOT / "db" / "migrations", migrations)
+            manifest = Path(tmp) / "migrations.sha256"
+            shutil.copy(ROOT / "src/main/resources/db/migrations.sha256", manifest)
+            env = {"MIGRATIONS_DIR": str(migrations), "MIGRATIONS_MANIFEST": str(manifest)}
+            self.assertEqual(0, run_runner(self.pg, env).returncode)
+            target = migrations / "003_operations_pagination.sql"
+            target.write_text(target.read_text() + "\n-- tampered\n")
+            # 1) file no longer matches the manifest
+            result = run_runner(self.pg, env)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Checksum drift", result.stderr + result.stdout)
+            # 2) manifest rewritten to match, but the database recorded the original checksum
+            import hashlib
+            lines = [(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name) if l.endswith(target.name) else l
+                     for l in manifest.read_text().splitlines()]
+            manifest.write_text("\n".join(lines) + "\n")
+            result = run_runner(self.pg, env)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Checksum drift in applied migration 003", result.stderr + result.stdout)
+
+    def test_booking_hardening_audit_is_read_only_on_post_003_schema(self):
+        self.pg.migrate("002_backend_capabilities.sql")
+        self.pg.migrate("003_operations_pagination.sql")
+        before = self.pg.scalar("SELECT count(*) FROM users;")
+        result = self.pg.sql((ROOT / "db" / "audits" / "booking_hardening.sql").read_text())
+        self.assertEqual(0, result.returncode)
+        self.assertEqual(before, self.pg.scalar("SELECT count(*) FROM users;"))
 
 
 def main():

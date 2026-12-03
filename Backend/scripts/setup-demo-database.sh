@@ -22,9 +22,8 @@ if [[ "$is_empty" != t ]]; then
   exit 1
 fi
 
-for migration in "$backend_root"/db/migrations/*.sql; do
-  psql "${psql_args[@]}" -f "$migration"
-done
+PGHOST="$host" PGPORT="$port" PGUSER="$role" PGDATABASE="$database" \
+  python3 "$backend_root/scripts/migrate-database.py"
 
 psql "${psql_args[@]}" <<'SQL'
 BEGIN;

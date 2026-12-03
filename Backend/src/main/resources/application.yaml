@@ -19,6 +19,9 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        jdbc:
+          log:
+            errors: false
 
   security:
     jwt:
@@ -29,5 +32,35 @@ spring:
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:}
 
+server:
+  # Fail-safe: never trust X-Forwarded-* unless a deployment opts in with a trusted-proxy regex.
+  forward-headers-strategy: ${AUTH_FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      internal-proxies: ${AUTH_TRUSTED_PROXY_REGEX:}
+      remote-ip-header: ${AUTH_REMOTE_IP_HEADER:}
+      protocol-header: ${AUTH_PROTOCOL_HEADER:}
 
-
+stayfinder:
+  db:
+    verify-migrations: ${VERIFY_MIGRATIONS:true}
+  security:
+    login-ip-attempts: ${AUTH_LOGIN_IP_ATTEMPTS:50}
+    registration-attempts: ${AUTH_REGISTRATION_ATTEMPTS:10}
+    login-attempts: ${AUTH_LOGIN_ATTEMPTS:10}
+    rate-limit-window: ${AUTH_RATE_LIMIT_WINDOW:PT15M}
+    rate-limit-capacity: ${AUTH_RATE_LIMIT_CAPACITY:10000}
+  cache:
+    detail-ttl-seconds: ${CACHE_DETAIL_TTL_SECONDS:30}
+    metadata-ttl-seconds: ${CACHE_METADATA_TTL_SECONDS:60}
+  rewards:
+    outbox-delay-ms: ${REWARDS_OUTBOX_DELAY_MS:30000}
+  payment:
+    reconciliation:
+      enabled: ${PAYMENT_RECONCILIATION_ENABLED:false}
+      poll-delay-ms: ${PAYMENT_RECONCILIATION_POLL_DELAY_MS:60000}
+      transfer-retry-delay-ms: ${PAYMENT_TRANSFER_RETRY_DELAY_MS:30000}
+    sepay:
+      api-base-url: ${SEPAY_API_BASE_URL:https://my.sepay.vn}
+      api-token: ${SEPAY_API_TOKEN:}
+      bank-account-number: ${SEPAY_BANK_ACCOUNT_NUMBER:}
