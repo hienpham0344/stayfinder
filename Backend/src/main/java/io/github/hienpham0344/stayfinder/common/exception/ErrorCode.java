@@ -22,7 +22,7 @@ public enum ErrorCode {
     RESOURCE_CONFLICT("RESOURCE_CONFLICT", "Resource conflicts with current state", HttpStatus.CONFLICT),
     PAYMENT_INTAKE_UNAVAILABLE("PAYMENT_INTAKE_UNAVAILABLE", "Payment intake is temporarily unavailable", HttpStatus.SERVICE_UNAVAILABLE),
     PAYMENT_CASE_INVALID_STATE("PAYMENT_CASE_INVALID_STATE", "Invalid payment case state", HttpStatus.CONFLICT),
-    PAYMENT_RECONCILIATION_DISABLED("PAYMENT_RECONCILIATION_DISABLED", "Payment reconciliation is disabled", HttpStatus.SERVICE_UNAVAILABLE),
+    PAYMENT_RECONCILIATION_DISABLED("PAYMENT_RECONCILIATION_DISABLED", "Payment reconciliation is disabled", HttpStatus.CONFLICT),
     RESOURCE_NOT_FOUND("RESOURCE_NOT_FOUND", "Resource not found", HttpStatus.NOT_FOUND),
     METHOD_NOT_ALLOWED("METHOD_NOT_ALLOWED", "Method not allowed", HttpStatus.METHOD_NOT_ALLOWED),
     UNSUPPORTED_MEDIA_TYPE("UNSUPPORTED_MEDIA_TYPE", "Unsupported media type", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
