@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * NON-transactional coordinator: Tx A (intake) -> Tx B (apply) -> on failure Tx C (case / retry).
+ * Non-transactional coordinator. Intake audits identity conflicts in Tx A. Other transfers proceed to
+ * Tx B (apply) and, on failure, Tx C (case or retry).
  * Never throws after Tx A commits so the webhook can answer 200.
  */
 @Service
@@ -33,9 +34,9 @@ public class IncomingTransferApplicationCoordinator {
 
     /** @throws io.github.hienpham0344.stayfinder.common.exception.BusinessException PAYMENT_INTAKE_UNAVAILABLE if Tx A fails. */
     public UUID handle(IncomingTransferFacts facts) {
-        UUID transferId = intake.record(facts);
-        process(transferId);
-        return transferId;
+        IncomingTransferIntakeService.IntakeResult result = intake.record(facts);
+        if (!result.identityConflict()) process(result.transferId());
+        return result.transferId();
     }
 
     /** Runs Tx B (+ Tx C on failure) for an already recorded transfer. */

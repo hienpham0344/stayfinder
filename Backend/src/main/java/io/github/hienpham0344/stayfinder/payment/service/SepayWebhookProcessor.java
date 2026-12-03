@@ -38,7 +38,7 @@ public class SepayWebhookProcessor {
         }
         String id = Long.toString(event.path("id").longValue());
         BigDecimal amount = BigDecimal.valueOf(event.path("transferAmount").longValue());
-        String code = event.path("code").asText();
+        String code = text(event, "code", 255);
         String reference = text(event, "referenceCode", 255);
         String brand = text(event, "gateway", 80);
         String sub = text(event, "subAccount", 255);
@@ -53,7 +53,7 @@ public class SepayWebhookProcessor {
         if (sub != null) facts.put("subAccount", sub);
         if (occurredAt != null) facts.put("occurredAt", occurredAt.toString());
         return new IncomingTransferFacts(IncomingTransferFacts.PROVIDER, receivingAccountNumber, id, id,
-                code.length() > 255 ? code.substring(0, 255) : code, reference, brand, receivingAccountNumber, sub, amount,
+                code, reference, brand, receivingAccountNumber, sub, amount,
                 occurredAt, IncomingTransferFacts.WEBHOOK, sha256(rawBody), jsonMapper.writeValueAsString(facts));
     }
 

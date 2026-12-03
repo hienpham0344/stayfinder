@@ -21,6 +21,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,11 +38,13 @@ public class PaymentReconciliationService {
     static final Duration MAX_WINDOW = Duration.ofDays(7);
     static final Duration LOOKBACK = Duration.ofMinutes(10);
     static final int HEARTBEAT_EVERY = 25;
+    private static final int MAX_FETCH_WINDOWS = 64;
 
     private final PaymentReconciliationStateRepository states;
     private final PaymentReconciliationRunRepository runs;
     private final SepayTransactionsClient client;
     private final IncomingTransferApplicationCoordinator coordinator;
+    private final IncomingTransferIntakeService intake;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final boolean enabled;
@@ -50,13 +55,14 @@ public class PaymentReconciliationService {
 
     public PaymentReconciliationService(PaymentReconciliationStateRepository states, PaymentReconciliationRunRepository runs,
                                         SepayTransactionsClient client, IncomingTransferApplicationCoordinator coordinator,
-                                        PlatformTransactionManager txManager, Clock clock,
+                                        IncomingTransferIntakeService intake, PlatformTransactionManager txManager, Clock clock,
                                         @Value("${stayfinder.payment.reconciliation.enabled:false}") boolean enabled,
                                         @Value("${stayfinder.payment.reconciliation.mode:WEBHOOK_NATIVE}") String mode,
                                         @Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String scope,
                                         @Value("${stayfinder.payment.reconciliation.lease:PT2M}") Duration lease,
                                         @Value("${stayfinder.payment.reconciliation.interval:PT5M}") Duration interval) {
         this.states = states; this.runs = runs; this.client = client; this.coordinator = coordinator;
+        this.intake = intake;
         this.tx = new TransactionTemplate(txManager); this.clock = clock; this.enabled = enabled; this.mode = mode;
         this.scope = scope; this.lease = lease; this.interval = interval;
     }
@@ -81,7 +87,10 @@ public class PaymentReconciliationService {
         }
         return tx.execute(s -> {
             ensureState();
-            states.findForUpdate(scope).orElseThrow();
+            Instant watermark = states.findForUpdate(scope).orElseThrow().getWatermarkAt();
+            if (advancesWatermark && watermark != null && from.isAfter(watermark)) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            }
             if (runs.findFirstByProviderScopeAndStatusIn(scope, List.of(PaymentReconciliationRun.QUEUED, PaymentReconciliationRun.RUNNING)).isPresent()) {
                 throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
             }
@@ -105,13 +114,45 @@ public class PaymentReconciliationService {
         UUID owner = UUID.randomUUID();
         Claim claim = tx.execute(s -> claim(owner));
         if (claim == null) return Optional.empty();
+        boolean applyTransfers = "VERIFIED_SHARED".equals(mode);
+        Deque<Window> pending = new ArrayDeque<>();
+        pending.push(new Window(claim.from(), claim.to()));
+        int windowCount = 1;
         int seen = 0;
         try {
-            List<IncomingTransferFacts> facts = client.fetch(scope, claim.from(), claim.to());
-            for (IncomingTransferFacts f : facts) {
-                if (seen > 0 && seen % HEARTBEAT_EVERY == 0 && !heartbeat(claim, owner)) return Optional.empty();
-                coordinator.handle(f);
-                seen++;
+            while (!pending.isEmpty()) {
+                if (!heartbeat(claim, owner)) return Optional.empty();
+                Window window = pending.pop();
+                List<IncomingTransferFacts> facts;
+                try {
+                    facts = client.fetch(scope, window.from(), window.to());
+                } catch (SepayClientException exception) {
+                    long seconds = Duration.between(window.from(), window.to()).getSeconds();
+                    if (!SepayTransactionsClient.WINDOW_TOO_LARGE.equals(exception.code())
+                            || seconds <= 1 || windowCount + 2 > MAX_FETCH_WINDOWS) {
+                        throw exception;
+                    }
+                    // SePay date filters use inclusive boundaries at second precision.
+                    Instant midpoint = window.from().plusSeconds(seconds / 2).truncatedTo(ChronoUnit.SECONDS);
+                    pending.push(new Window(midpoint.plusSeconds(1), window.to()));
+                    pending.push(new Window(window.from(), midpoint));
+                    windowCount += 2;
+                    continue;
+                }
+                int sinceHeartbeat = HEARTBEAT_EVERY;
+                for (IncomingTransferFacts transfer : facts) {
+                    if (sinceHeartbeat == HEARTBEAT_EVERY) {
+                        if (!heartbeat(claim, owner)) return Optional.empty();
+                        sinceHeartbeat = 0;
+                    }
+                    if (applyTransfers) {
+                        coordinator.handle(transfer);
+                    } else {
+                        intake.record(transfer, true);
+                    }
+                    seen++;
+                    sinceHeartbeat++;
+                }
             }
             return finish(claim, owner, seen, null, null);
         } catch (SepayClientException exception) {
@@ -125,6 +166,7 @@ public class PaymentReconciliationService {
     }
 
     private record Claim(UUID runId, long fence, Instant from, Instant to) { }
+    private record Window(Instant from, Instant to) { }
 
     private Claim claim(UUID owner) {
         Instant now = clock.instant();
@@ -165,7 +207,11 @@ public class PaymentReconciliationService {
             st.setLeaseOwner(null); st.setLeaseUntil(null);
             if (errorCode == null) {
                 run.setStatus(PaymentReconciliationRun.SUCCEEDED);
-                if (run.isAdvancesWatermark() && run.getWindowTo().isAfter(st.getWatermarkAt())) st.setWatermarkAt(run.getWindowTo());
+                Instant watermark = st.getWatermarkAt();
+                if (run.isAdvancesWatermark() && (watermark == null
+                        || (!run.getWindowFrom().isAfter(watermark) && run.getWindowTo().isAfter(watermark)))) {
+                    st.setWatermarkAt(run.getWindowTo());
+                }
                 st.setFailureCount(0);
                 st.setNextAttemptAt(now.plus(interval));
             } else {

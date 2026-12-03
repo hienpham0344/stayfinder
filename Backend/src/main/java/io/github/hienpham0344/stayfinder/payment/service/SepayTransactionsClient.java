@@ -27,6 +27,7 @@ import java.util.List;
 @Component
 public class SepayTransactionsClient {
     static final int LIMIT = 5000;
+    static final String WINDOW_TOO_LARGE = "SEPAY_WINDOW_TOO_LARGE";
     private static final ZoneOffset VN = ZoneOffset.ofHours(7);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final HttpClient http;
@@ -47,7 +48,7 @@ public class SepayTransactionsClient {
         this.http = http; this.jsonMapper = jsonMapper; this.baseUrl = baseUrl; this.token = token; this.timeout = timeout;
     }
 
-    /** Incoming transfers for the account in [from, to]. A full page means the window is too large and fails the run. */
+    /** Incoming transfers for the account in [from, to]. A full page signals that the caller must split the window. */
     public List<IncomingTransferFacts> fetch(String accountNumber, Instant from, Instant to) {
         if (token == null || token.isBlank()) throw new SepayClientException("SEPAY_API_TOKEN_MISSING", null, null);
         String query = "account_number=" + enc(accountNumber)
@@ -75,7 +76,7 @@ public class SepayTransactionsClient {
             throw new SepayClientException("SEPAY_BAD_RESPONSE", null, exception);
         }
         if (!transactions.isArray()) throw new SepayClientException("SEPAY_BAD_RESPONSE", null, null);
-        if (transactions.size() >= LIMIT) throw new SepayClientException("SEPAY_WINDOW_TOO_LARGE", null, null);
+        if (transactions.size() >= LIMIT) throw new SepayClientException(WINDOW_TOO_LARGE, null, null);
         List<IncomingTransferFacts> result = new ArrayList<>();
         for (JsonNode tx : transactions) {
             IncomingTransferFacts facts = toFacts(accountNumber, tx);

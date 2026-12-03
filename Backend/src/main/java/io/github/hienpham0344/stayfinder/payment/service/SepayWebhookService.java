@@ -42,7 +42,7 @@ public class SepayWebhookService {
         if (event == null || !event.isObject()
                 || !positiveLong(event.path("id"))
                 || !positiveLong(event.path("transferAmount"))
-                || !event.path("code").isTextual()
+                || (event.hasNonNull("code") && !event.path("code").isTextual())
                 || !event.path("accountNumber").isTextual()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
