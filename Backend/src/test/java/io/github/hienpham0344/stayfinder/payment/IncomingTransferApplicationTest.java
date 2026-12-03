@@ -10,8 +10,16 @@ import io.github.hienpham0344.stayfinder.payment.entity.*;
 import io.github.hienpham0344.stayfinder.payment.repository.*;
 import io.github.hienpham0344.stayfinder.payment.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -175,12 +183,41 @@ class IncomingTransferApplicationTest {
     private final IncomingTransferCaseService cases = mock(IncomingTransferCaseService.class);
     private final IncomingTransferApplicationCoordinator coordinator = new IncomingTransferApplicationCoordinator(
             intake, application, cases, projections, clock);
-    private final IncomingTransferFacts facts = new IncomingTransferFacts("SEPAY", "123", "77", "77", "SF", null, null, "123",
-            null, BigDecimal.valueOf(500000), null, "WEBHOOK", "a".repeat(64), "{}");
+    private final IncomingTransferFacts facts = facts("SF");
+    private final PaymentTransferObservationRepository observations = mock(PaymentTransferObservationRepository.class);
+    private final PaymentAnomalyRepository anomalies = mock(PaymentAnomalyRepository.class);
+    private final PaymentCaseEventRepository events = mock(PaymentCaseEventRepository.class);
+    private final IncomingTransferCaseService caseService = new IncomingTransferCaseService(
+            projections, transfers, payments, new PaymentCaseWriter(anomalies, events, clock), clock);
+    private final IncomingTransferIntakeService intakeService = new IncomingTransferIntakeService(
+            transfers, observations, projections, caseService, clock);
+
+    private IncomingTransferFacts facts(String code) {
+        return new IncomingTransferFacts("SEPAY", "123", "77", "77", code, null, null, "123",
+                null, BigDecimal.valueOf(500000), null, "WEBHOOK", "a".repeat(64), "{}");
+    }
+
+    private void arrangeLedgerTransfer(BigDecimal amount, String code) {
+        PaymentIncomingTransfer transfer = new PaymentIncomingTransfer();
+        transfer.setId(transferId);
+        transfer.setProviderScope("123");
+        transfer.setProviderTxId("77");
+        transfer.setAccountNumber("123");
+        transfer.setAmount(amount);
+        transfer.setPaymentCode(code);
+        when(transfers.findByProviderAndProviderScopeAndProviderTxId("SEPAY", "123", "77")).thenReturn(Optional.of(transfer));
+        when(transfers.findById(transferId)).thenReturn(Optional.of(transfer));
+        when(projections.findForUpdate(transferId)).thenReturn(Optional.of(projection));
+        when(anomalies.saveAndFlush(any())).thenAnswer(call -> {
+            PaymentAnomaly anomaly = call.getArgument(0);
+            anomaly.setId(UUID.randomUUID());
+            return anomaly;
+        });
+    }
 
     @Test
     void failedTxBRunsTxCAfterwardsAndWebhookStillSucceeds() {
-        when(intake.record(facts)).thenReturn(transferId);
+        when(intake.record(facts)).thenReturn(new IncomingTransferIntakeService.IntakeResult(transferId, false));
         TransferCaseException failure = new TransferCaseException(PaymentCaseReason.LATE_PAYMENT, null, null, BigDecimal.TEN);
         when(application.apply(transferId)).thenThrow(failure);
 
@@ -194,7 +231,7 @@ class IncomingTransferApplicationTest {
 
     @Test
     void unexpectedTxBFailureSchedulesRetryAndNeverFailsWebhook() {
-        when(intake.record(facts)).thenReturn(transferId);
+        when(intake.record(facts)).thenReturn(new IncomingTransferIntakeService.IntakeResult(transferId, false));
         when(application.apply(transferId)).thenThrow(new IllegalStateException("deadlock"));
 
         assertEquals(transferId, coordinator.handle(facts));
@@ -205,7 +242,7 @@ class IncomingTransferApplicationTest {
 
     @Test
     void txCFailureFallsBackToRetryAndIntakeFailureSkipsApplication() {
-        when(intake.record(facts)).thenReturn(transferId);
+        when(intake.record(facts)).thenReturn(new IncomingTransferIntakeService.IntakeResult(transferId, false));
         when(application.apply(transferId)).thenThrow(new TransferCaseException(PaymentCaseReason.UNMATCHED, null, null, null));
         doThrow(new IllegalStateException("db down")).when(cases).recordCase(eq(transferId), any());
         coordinator.handle(facts);
@@ -229,29 +266,105 @@ class IncomingTransferApplicationTest {
     }
 
     @Test
-    void intakeServiceMapsAnyDatabaseFailureTo503() {
-        PaymentIncomingTransferRepository repo = mock(PaymentIncomingTransferRepository.class);
-        when(repo.insertOnce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
-        var svc = new IncomingTransferIntakeService(repo, mock(PaymentTransferObservationRepository.class), projections, clock);
-        assertEquals(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE, assertThrows(BusinessException.class, () -> svc.record(facts)).getErrorCode());
+    void transferWithoutCodePersistsNullAndOpensUnmatchedCase() {
+        IncomingTransferFacts missingCode = facts(null);
+        arrangeLedgerTransfer(missingCode.amount(), null);
+        var flow = new IncomingTransferApplicationCoordinator(intakeService, tx, caseService, projections, clock);
+
+        assertEquals(transferId, flow.handle(missingCode));
+
+        verify(transfers).insertOnce(any(), eq("SEPAY"), eq("123"), eq("77"), eq("77"), isNull(),
+                isNull(), isNull(), eq("123"), isNull(), eq(missingCode.amount()), isNull(), eq("WEBHOOK"),
+                eq(missingCode.payloadHash()), eq(now));
+        ArgumentCaptor<PaymentAnomaly> opened = ArgumentCaptor.forClass(PaymentAnomaly.class);
+        verify(anomalies).saveAndFlush(opened.capture());
+        assertEquals(PaymentCaseReason.UNMATCHED, opened.getValue().getCaseReason());
+        assertEquals(missingCode.amount(), opened.getValue().getRefundDueAmount());
+        assertEquals(PaymentTransferReconciliation.EXCEPTION, projection.getDisposition());
+        verifyNoInteractions(payments, bookings);
     }
 
     @Test
-    void intakeServiceRecordsLedgerObservationAndProjectionAndFlagsConflicts() {
-        PaymentIncomingTransferRepository repo = mock(PaymentIncomingTransferRepository.class);
-        PaymentTransferObservationRepository obs = mock(PaymentTransferObservationRepository.class);
-        PaymentIncomingTransfer existing = new PaymentIncomingTransfer();
-        existing.setId(transferId); existing.setAmount(BigDecimal.valueOf(1)); existing.setPaymentCode("SF"); existing.setAccountNumber("123");
-        when(repo.findByProviderAndProviderScopeAndProviderTxId("SEPAY", "123", "77")).thenReturn(Optional.of(existing));
-        when(projections.findForUpdate(transferId)).thenReturn(Optional.of(projection));
-        var svc = new IncomingTransferIntakeService(repo, obs, projections, clock);
+    void settledTransferWithConflictingObservationOpensAuditedCaseWithoutRefundOrReapplication() {
+        arrangeLedgerTransfer(BigDecimal.ONE, "SF");
+        projection.setDisposition(PaymentTransferReconciliation.APPLIED);
+        projection.setMatchedPaymentId(payment.getId());
+        projection.setAppliedAmount(BigDecimal.ONE);
+        var flow = new IncomingTransferApplicationCoordinator(intakeService, application, caseService, projections, clock);
 
-        assertEquals(transferId, svc.record(facts)); // same provider id, different amount => identity conflict
+        assertEquals(transferId, flow.handle(facts));
 
-        verify(obs).insertOnce(any(), eq(transferId), eq("SEPAY"), eq("123"), eq("WEBHOOK"), eq("77"), eq(facts.payloadHash()),
+        verify(observations).insertOnce(any(), eq(transferId), eq("SEPAY"), eq("123"), eq("WEBHOOK"), eq("77"), eq(facts.payloadHash()),
                 eq("{}"), eq(true), eq(now));
         verify(projections).insertRecorded(transferId, true, now);
+        ArgumentCaptor<PaymentAnomaly> opened = ArgumentCaptor.forClass(PaymentAnomaly.class);
+        verify(anomalies).saveAndFlush(opened.capture());
+        PaymentAnomaly anomaly = opened.getValue();
+        assertEquals(PaymentCaseReason.IDENTITY_CONFLICT, anomaly.getCaseReason());
+        assertEquals(PaymentAnomaly.OPEN, anomaly.getCaseStatus());
+        assertNull(anomaly.getRefundDueAmount());
+        assertEquals(payment.getId(), anomaly.getPaymentId());
+        assertEquals(PaymentTransferReconciliation.APPLIED, projection.getDisposition());
+        assertEquals(BigDecimal.ONE, projection.getAppliedAmount());
         assertTrue(projection.isIdentityConflict());
+        verify(events).save(argThat(event -> "IDENTITY_CONFLICT_DETECTED".equals(event.getAction())
+                && anomaly.getId().equals(event.getAnomalyId())));
+        verifyNoInteractions(application, payments, bookings);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {PaymentAnomaly.DISMISSED, PaymentAnomaly.RESOLVED_MANUAL,
+            PaymentAnomaly.REFUND_PENDING, PaymentAnomaly.REFUNDED})
+    void identityConflictAuditsExistingCaseOncePerPayloadAndPreservesCaseAndRefund(String status) {
+        arrangeLedgerTransfer(facts.amount(), "other-code");
+        projection.setDisposition(PaymentTransferReconciliation.EXCEPTION);
+        PaymentAnomaly existing = new PaymentAnomaly();
+        existing.setId(UUID.randomUUID());
+        existing.setCaseStatus(status);
+        existing.setRefundDueAmount(BigDecimal.TEN);
+        when(anomalies.findByTransferId(transferId)).thenReturn(Optional.of(existing));
+        String evidence = "WEBHOOK:77:" + facts.payloadHash();
+        when(events.existsByTransferIdAndActionAndEvidenceReference(transferId, "IDENTITY_CONFLICT_DETECTED", evidence))
+                .thenReturn(false, true);
+
+        assertTrue(intakeService.record(facts).identityConflict());
+        assertTrue(intakeService.record(facts).identityConflict());
+
+        verify(events).save(argThat(event -> "IDENTITY_CONFLICT_DETECTED".equals(event.getAction())
+                && evidence.equals(event.getEvidenceReference()) && existing.getId().equals(event.getAnomalyId())));
+        verify(anomalies).findByTransferId(transferId);
+        verifyNoMoreInteractions(anomalies);
+        assertEquals(status, existing.getCaseStatus());
+        assertEquals(BigDecimal.TEN, existing.getRefundDueAmount());
+        assertEquals(PaymentTransferReconciliation.EXCEPTION, projection.getDisposition());
+    }
+
+    @Test
+    void observationOnlyIntakeDoesNotQueueApplicationOrOpenACaseEvenOnConflict() {
+        arrangeLedgerTransfer(BigDecimal.ONE, "SF");
+
+        assertTrue(intakeService.record(facts, true).identityConflict());
+
+        verify(transfers).insertOnce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(observations).insertOnce(any(), eq(transferId), eq("SEPAY"), eq("123"), eq("WEBHOOK"), eq("77"), eq(facts.payloadHash()),
+                eq("{}"), eq(true), eq(now));
+        verifyNoInteractions(projections, anomalies, events, payments, bookings);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void intakeFailureReturns503AndLogsOnlySanitizedDiagnostic(CapturedOutput output) {
+        String sensitiveDetail = "detail contains test bank account 0001234567";
+        PSQLException cause = new PSQLException(sensitiveDetail, PSQLState.CHECK_VIOLATION);
+        when(transfers.insertOnce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new DataAccessResourceFailureException("database rejected transfer payload", cause));
+
+        assertEquals(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE,
+                assertThrows(BusinessException.class, () -> intakeService.record(facts)).getErrorCode());
+        assertTrue(output.getAll().contains("diagnosticId="));
+        assertTrue(output.getAll().contains("sqlState=23514"));
+        assertTrue(output.getAll().contains("org.postgresql.util.PSQLException"));
+        assertFalse(output.getAll().contains(sensitiveDetail));
+        assertFalse(output.getAll().contains("database rejected transfer payload"));
     }
 }

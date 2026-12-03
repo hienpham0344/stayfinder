@@ -16,6 +16,8 @@ import java.util.UUID;
 /** Opens an exception/refund case for a transfer inside the caller's transaction (one case per transfer). */
 @Component
 public class PaymentCaseWriter {
+    private static final String IDENTITY_CONFLICT_DETECTED = "IDENTITY_CONFLICT_DETECTED";
+
     private final PaymentAnomalyRepository anomalies;
     private final PaymentCaseEventRepository events;
     private final Clock clock;
@@ -50,5 +52,23 @@ public class PaymentCaseWriter {
         e.setCreatedAt(clock.instant());
         events.save(e);
         return a;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordIdentityConflict(PaymentIncomingTransfer transfer, UUID paymentId, String evidenceReference) {
+        if (events.existsByTransferIdAndActionAndEvidenceReference(transfer.getId(), IDENTITY_CONFLICT_DETECTED,
+                evidenceReference)) {
+            return;
+        }
+        PaymentAnomaly a = open(transfer, PaymentCaseReason.IDENTITY_CONFLICT, paymentId, null, null);
+        PaymentCaseEvent event = new PaymentCaseEvent();
+        event.setTransferId(transfer.getId());
+        event.setAnomalyId(a.getId());
+        event.setAction(IDENTITY_CONFLICT_DETECTED);
+        event.setPaymentId(paymentId);
+        event.setEvidenceReference(evidenceReference);
+        event.setResolutionNote("Observation conflicts with the original transfer details.");
+        event.setCreatedAt(clock.instant());
+        events.save(event);
     }
 }

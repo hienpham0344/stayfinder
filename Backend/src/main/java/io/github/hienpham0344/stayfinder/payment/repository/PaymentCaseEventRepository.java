@@ -11,6 +11,7 @@ import java.util.*;
 
 public interface PaymentCaseEventRepository extends JpaRepository<PaymentCaseEvent,UUID> {
     Optional<PaymentCaseEvent> findByRequestId(UUID requestId);
+    boolean existsByTransferIdAndActionAndEvidenceReference(UUID transferId, String action, String evidenceReference);
     List<PaymentCaseEvent> findByAnomalyIdOrderByCreatedAtDescIdDesc(UUID anomalyId);
     List<PaymentCaseEvent> findByTransferIdOrderByCreatedAtDescIdDesc(UUID transferId);
 }

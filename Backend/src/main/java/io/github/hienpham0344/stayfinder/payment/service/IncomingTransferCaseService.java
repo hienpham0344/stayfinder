@@ -14,7 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Tx C: records failure outcomes after Tx B has rolled back. */
+/** Records rolled-back Tx B outcomes and audits conflicts detected during intake. */
 @Service
 public class IncomingTransferCaseService {
     private final PaymentTransferReconciliationRepository projections;
@@ -41,6 +41,23 @@ public class IncomingTransferCaseService {
         r.setAttemptCount(r.getAttemptCount() + 1);
         r.setUpdatedAt(clock.instant());
         projections.save(r);
+    }
+
+    /** Commit the conflict audit with its observation, under the same lock used to apply a transfer. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordIdentityConflict(PaymentIncomingTransfer transfer, String evidenceReference) {
+        PaymentTransferReconciliation r = projections.findForUpdate(transfer.getId()).orElseThrow();
+        boolean pending = PaymentTransferReconciliation.RECORDED.equals(r.getDisposition());
+        if (pending || !r.isIdentityConflict()) {
+            r.setIdentityConflict(true);
+            if (pending) {
+                r.setDisposition(PaymentTransferReconciliation.EXCEPTION);
+                r.setAttemptCount(r.getAttemptCount() + 1);
+            }
+            r.setUpdatedAt(clock.instant());
+            projections.save(r);
+        }
+        caseWriter.recordIdentityConflict(transfer, r.getMatchedPaymentId(), evidenceReference);
     }
 
     /** Unexpected failure: keep RECORDED, back off exponentially (30s .. 1h) for the retry poller. */

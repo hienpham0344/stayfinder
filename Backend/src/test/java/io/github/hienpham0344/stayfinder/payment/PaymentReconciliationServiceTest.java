@@ -39,6 +39,7 @@ class PaymentReconciliationServiceTest {
     private final PaymentReconciliationRunRepository runs = mock(PaymentReconciliationRunRepository.class);
     private final SepayTransactionsClient client = mock(SepayTransactionsClient.class);
     private final IncomingTransferApplicationCoordinator coordinator = mock(IncomingTransferApplicationCoordinator.class);
+    private final IncomingTransferIntakeService intake = mock(IncomingTransferIntakeService.class);
     private final PlatformTransactionManager txm = mock(PlatformTransactionManager.class);
     private final PaymentReconciliationState state = state();
     private final Map<UUID, PaymentReconciliationRun> store = new HashMap<>();
@@ -69,7 +70,11 @@ class PaymentReconciliationServiceTest {
     }
 
     private PaymentReconciliationService service(boolean enabled) {
-        return new PaymentReconciliationService(states, runs, client, coordinator, txm, clock, enabled, "WEBHOOK_NATIVE", "123",
+        return service(enabled, "WEBHOOK_NATIVE");
+    }
+
+    private PaymentReconciliationService service(boolean enabled, String mode) {
+        return new PaymentReconciliationService(states, runs, client, coordinator, intake, txm, clock, enabled, mode, "123",
                 Duration.ofMinutes(2), Duration.ofMinutes(5));
     }
 
@@ -86,24 +91,41 @@ class PaymentReconciliationServiceTest {
                 () -> off.requestRun(UUID.randomUUID(), now.minusSeconds(60), now, false)).getErrorCode());
         assertEquals("WEBHOOK_NATIVE", off.state().mode());
         off.scheduledPoll();
-        verifyNoInteractions(client, coordinator);
+        verifyNoInteractions(client, coordinator, intake);
         assertEquals(409, ErrorCode.PAYMENT_RECONCILIATION_DISABLED.getStatus().value());
     }
 
     @Test
-    void successfulRunLeasesFencesIngestsAndAdvancesWatermark() {
-        when(client.fetch(eq("123"), any(), eq(now))).thenReturn(List.of(facts("1"), facts("2")));
+    void webhookNativeRecordsObservationsAndAdvancesWatermark() {
+        IncomingTransferFacts first = facts("1");
+        IncomingTransferFacts second = facts("2");
+        when(client.fetch(eq("123"), any(), eq(now))).thenReturn(List.of(first, second));
 
         RunView run = service(true).runNext().orElseThrow();
 
         assertEquals("SUCCEEDED", run.status());
         assertEquals(1L, run.runFence());
         assertEquals(2, run.seenCount());
-        verify(coordinator, times(2)).handle(any());
+        verify(intake).record(first, true);
+        verify(intake).record(second, true);
+        verifyNoInteractions(coordinator);
         assertEquals(now, state.getWatermarkAt());
         assertNull(state.getLeaseOwner());
         assertEquals(now.plus(Duration.ofMinutes(5)), state.getNextAttemptAt());
         verify(client).fetch("123", now.minus(Duration.ofHours(1)).minus(Duration.ofMinutes(10)), now); // lookback overlap
+    }
+
+    @Test
+    void verifiedSharedAppliesTransfers() {
+        IncomingTransferFacts transfer = facts("1");
+        when(client.fetch(eq("123"), any(), eq(now))).thenReturn(List.of(transfer));
+
+        RunView run = service(true, "VERIFIED_SHARED").runNext().orElseThrow();
+
+        assertEquals("SUCCEEDED", run.status());
+        assertEquals(1, run.seenCount());
+        verify(coordinator).handle(transfer);
+        verifyNoInteractions(intake);
     }
 
     @Test
@@ -155,6 +177,97 @@ class PaymentReconciliationServiceTest {
 
         assertEquals(watermark, state.getWatermarkAt());
         assertEquals("RUNNING", store.values().iterator().next().getStatus());
+        verifyNoInteractions(intake, coordinator);
+    }
+
+    @Test
+    void contiguousManualRunCanAdvanceWatermark() {
+        Instant watermark = state.getWatermarkAt();
+        PaymentReconciliationService svc = service(true);
+        assertEquals("QUEUED", svc.requestRun(UUID.randomUUID(), watermark, now, true).status());
+        when(client.fetch("123", watermark, now)).thenReturn(List.of());
+
+        assertEquals("SUCCEEDED", svc.runNext().orElseThrow().status());
+        assertEquals(now, state.getWatermarkAt());
+    }
+
+    @Test
+    void gappedManualRunIsAllowedOnlyWithoutWatermarkAdvancement() {
+        Instant watermark = state.getWatermarkAt();
+        Instant from = watermark.plusSeconds(1);
+        PaymentReconciliationService svc = service(true);
+        UUID actor = UUID.randomUUID();
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                () -> svc.requestRun(actor, from, now, true)).getErrorCode());
+        verify(runs, never()).saveAndFlush(any());
+
+        svc.requestRun(actor, from, now, false);
+        assertEquals("SUCCEEDED", svc.runNext().orElseThrow().status());
+        assertEquals(watermark, state.getWatermarkAt());
+    }
+
+    @Test
+    void completionDoesNotAdvanceWatermarkForPreviouslyQueuedGappedRun() {
+        Instant watermark = state.getWatermarkAt();
+        PaymentReconciliationService svc = service(true);
+        RunView queued = svc.requestRun(UUID.randomUUID(), watermark.plusSeconds(1), now, false);
+        store.get(queued.id()).setAdvancesWatermark(true);
+
+        assertEquals("SUCCEEDED", svc.runNext().orElseThrow().status());
+        assertEquals(watermark, state.getWatermarkAt());
+    }
+
+    @Test
+    void bisectsFullWindowAndDrainsBothSubWindowsBeforeAdvancing() {
+        Instant from = now.minusSeconds(60);
+        state.setWatermarkAt(from);
+        Instant midpoint = now.minusSeconds(30);
+        Instant rightFrom = midpoint.plusSeconds(1);
+        IncomingTransferFacts first = facts("1");
+        IncomingTransferFacts second = facts("2");
+        PaymentReconciliationService svc = service(true);
+        svc.requestRun(UUID.randomUUID(), from, now, true);
+        when(client.fetch("123", from, now)).thenThrow(new SepayClientException("SEPAY_WINDOW_TOO_LARGE", null, null));
+        when(client.fetch("123", from, midpoint)).thenReturn(List.of(first));
+        when(client.fetch("123", rightFrom, now)).thenAnswer(call -> {
+            assertEquals(from, state.getWatermarkAt());
+            return List.of(second);
+        });
+
+        RunView run = svc.runNext().orElseThrow();
+
+        assertEquals("SUCCEEDED", run.status());
+        assertEquals(2, run.seenCount());
+        assertEquals(now, state.getWatermarkAt());
+        var order = inOrder(client, intake);
+        order.verify(client).fetch("123", from, now);
+        order.verify(client).fetch("123", from, midpoint);
+        order.verify(intake).record(first, true);
+        order.verify(client).fetch("123", rightFrom, now);
+        order.verify(intake).record(second, true);
+        verifyNoMoreInteractions(client, intake);
+    }
+
+    @Test
+    void saturatedOneSecondWindowFailsWithoutAdvancingWatermark() {
+        state.setWatermarkAt(now.minusSeconds(3));
+        Instant watermark = state.getWatermarkAt();
+        Instant midpoint = now.minusSeconds(2);
+        PaymentReconciliationService svc = service(true);
+        svc.requestRun(UUID.randomUUID(), watermark, now, true);
+        when(client.fetch("123", watermark, now)).thenThrow(new SepayClientException("SEPAY_WINDOW_TOO_LARGE", null, null));
+        when(client.fetch("123", watermark, midpoint)).thenReturn(List.of(facts("1")));
+        when(client.fetch("123", midpoint.plusSeconds(1), now))
+                .thenThrow(new SepayClientException("SEPAY_WINDOW_TOO_LARGE", null, null));
+
+        RunView run = svc.runNext().orElseThrow();
+
+        assertEquals("FAILED", run.status());
+        assertEquals("SEPAY_WINDOW_TOO_LARGE", run.lastErrorCode());
+        assertEquals(1, run.seenCount());
+        assertEquals(watermark, state.getWatermarkAt());
+        verify(client, times(3)).fetch(any(), any(), any());
     }
 
     @Test
@@ -202,5 +315,12 @@ class PaymentReconciliationServiceTest {
                 () -> httpClient(500, "", Map.of()).fetch("123", now.minusSeconds(60), now)).code());
         assertEquals("SEPAY_BAD_RESPONSE", assertThrows(SepayClientException.class,
                 () -> httpClient(200, "{}", Map.of()).fetch("123", now.minusSeconds(60), now)).code());
+    }
+
+    @Test
+    void fullProviderPageSignalsTruncationBeforeFiltering() throws Exception {
+        String body = "{\"transactions\":[" + "{},".repeat(4999) + "{}]}";
+        assertEquals("SEPAY_WINDOW_TOO_LARGE", assertThrows(SepayClientException.class,
+                () -> httpClient(200, body, Map.of()).fetch("123", now.minusSeconds(60), now)).code());
     }
 }

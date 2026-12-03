@@ -2,8 +2,8 @@ package io.github.hienpham0344.stayfinder.payment.service;
 
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
+import io.github.hienpham0344.stayfinder.common.exception.ErrorDiagnosticLogger;
 import io.github.hienpham0344.stayfinder.payment.entity.PaymentIncomingTransfer;
-import io.github.hienpham0344.stayfinder.payment.entity.PaymentTransferReconciliation;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentIncomingTransferRepository;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentTransferObservationRepository;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentTransferReconciliationRepository;
@@ -18,23 +18,33 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Tx A: durable, append-only intake of provider facts. Commit means the webhook may be acknowledged. */
+/** Tx A: durable intake of immutable provider facts. Commit means the webhook may be acknowledged. */
 @Service
 public class IncomingTransferIntakeService {
     private static final Logger log = LoggerFactory.getLogger(IncomingTransferIntakeService.class);
     private final PaymentIncomingTransferRepository transfers;
     private final PaymentTransferObservationRepository observations;
     private final PaymentTransferReconciliationRepository projections;
+    private final IncomingTransferCaseService cases;
     private final Clock clock;
 
     public IncomingTransferIntakeService(PaymentIncomingTransferRepository transfers,
                                          PaymentTransferObservationRepository observations,
-                                         PaymentTransferReconciliationRepository projections, Clock clock) {
-        this.transfers = transfers; this.observations = observations; this.projections = projections; this.clock = clock;
+                                         PaymentTransferReconciliationRepository projections,
+                                         IncomingTransferCaseService cases, Clock clock) {
+        this.transfers = transfers; this.observations = observations; this.projections = projections;
+        this.cases = cases; this.clock = clock;
+    }
+
+    public record IntakeResult(UUID transferId, boolean identityConflict) { }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public IntakeResult record(IncomingTransferFacts f) {
+        return record(f, false);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public UUID record(IncomingTransferFacts f) {
+    public IntakeResult record(IncomingTransferFacts f, boolean observationOnly) {
         try {
             Instant now = clock.instant();
             transfers.insertOnce(UUID.randomUUID(), f.provider(), f.providerScope(), f.providerTxId(), f.sourceTxId(),
@@ -47,18 +57,16 @@ public class IncomingTransferIntakeService {
                     || !Objects.equals(t.getAccountNumber(), f.accountNumber());
             observations.insertOnce(UUID.randomUUID(), t.getId(), f.provider(), f.providerScope(), f.source(),
                     f.sourceTxId(), f.payloadHash(), f.factsJson(), conflict, now);
-            projections.insertRecorded(t.getId(), true, now);
-            if (conflict) {
-                PaymentTransferReconciliation r = projections.findForUpdate(t.getId()).orElseThrow();
-                if (!r.isIdentityConflict()) {
-                    r.setIdentityConflict(true);
-                    r.setUpdatedAt(now);
-                    projections.save(r);
+            if (!observationOnly) {
+                projections.insertRecorded(t.getId(), true, now);
+                if (conflict) {
+                    cases.recordIdentityConflict(t, f.source() + ":" + f.sourceTxId() + ":" + f.payloadHash());
                 }
             }
-            return t.getId();
+            return new IntakeResult(t.getId(), conflict);
         } catch (RuntimeException exception) {
-            log.error("Incoming transfer intake failed", exception);
+            String diagnosticId = ErrorDiagnosticLogger.log(exception);
+            log.error("Incoming transfer intake failed, diagnosticId={}", diagnosticId);
             throw new BusinessException(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE);
         }
     }

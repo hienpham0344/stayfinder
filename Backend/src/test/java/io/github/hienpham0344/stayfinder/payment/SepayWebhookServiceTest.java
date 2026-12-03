@@ -2,8 +2,11 @@ package io.github.hienpham0344.stayfinder.payment;
 
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
+import io.github.hienpham0344.stayfinder.payment.controller.PaymentController;
 import io.github.hienpham0344.stayfinder.payment.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,6 +42,22 @@ class SepayWebhookServiceTest {
         assertEquals(IncomingTransferFacts.WEBHOOK, facts.source());
         assertTrue(facts.payloadHash().matches("^[0-9a-f]{64}$"));
         assertEquals(facts.payloadHash(), SepayWebhookProcessor.sha256(body));
+        verifyNoInteractions(anomalies);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"code\":null", ",\"code\":\"\"", ",\"code\":\"  \""})
+    void signedTransferWithoutPaymentCodeIsAcknowledgedAndHandedToIntake(String codeField) {
+        byte[] body = ("{\"id\":92704,\"transferType\":\"in\",\"transferAmount\":500000,"
+                + "\"accountNumber\":\"1234567890\"" + codeField + "}").getBytes(StandardCharsets.UTF_8);
+        when(provider.verifySignedWebhook(body, "123", "sha256=valid")).thenReturn(true);
+        PaymentController controller = new PaymentController(mock(PaymentService.class), service);
+
+        assertEquals(200, controller.webhook(body, "123", "sha256=valid").getStatusCode().value());
+
+        ArgumentCaptor<IncomingTransferFacts> captor = ArgumentCaptor.forClass(IncomingTransferFacts.class);
+        verify(coordinator).handle(captor.capture());
+        assertNull(captor.getValue().paymentCode());
         verifyNoInteractions(anomalies);
     }
 
