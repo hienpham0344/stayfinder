@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { ApiAccommodationDetail, ApiReview, ApiRoom, stayApi } from '../../services/api';
@@ -62,9 +62,10 @@ export function LiveSearchScreen() {
 
 export function LiveStayDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { favoriteIds, token, toggleFavorite, setTrip } = useLiveState();
+  const { favoriteIds, token, toggleFavorite, setTrip, checkFavoriteStatus } = useLiveState();
   const [detail, setDetail] = useState<ApiAccommodationDetail | null>(null);
   const [reviews, setReviews] = useState<ApiReview[]>([]);
+  const [reviewPage, setReviewPage] = useState({ number: 0, hasMore: false, total: 0, loading: false });
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -74,11 +75,23 @@ export function LiveStayDetailScreen() {
     setLoading(true); setError('');
     void stayApi.accommodation(id).then((nextDetail) => {
       if (active) { setDetail(nextDetail); setLoading(false); }
-      void stayApi.reviews(id).then((nextReviews) => { if (active) setReviews(nextReviews); })
-        .catch(() => { if (active) setReviews([]); });
+      void stayApi.reviews(id).then((page) => {
+        if (!active) return;
+        setReviews(page.content);
+        setReviewPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, total: page.totalElements, loading: false });
+      }).catch(() => { if (active) { setReviews([]); setReviewPage({ number: 0, hasMore: false, total: 0, loading: false }); } });
+      if (token) void checkFavoriteStatus([id]).catch(() => undefined);
     }).catch((failure) => { if (active) { setError(failure instanceof Error ? failure.message : 'Không thể tải chỗ ở.'); setLoading(false); } });
     return () => { active = false; };
-  }, [id]);
+  }, [id, token, checkFavoriteStatus]);
+  const loadMoreReviews = () => {
+    if (reviewPage.loading || !reviewPage.hasMore) return;
+    setReviewPage((current) => ({ ...current, loading: true }));
+    void stayApi.reviews(id, { page: reviewPage.number + 1 }).then((page) => {
+      setReviews((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
+      setReviewPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, total: page.totalElements, loading: false });
+    }).catch(() => setReviewPage((current) => ({ ...current, loading: false })));
+  };
   return <LiveScreen title={detail?.accommodation.name || 'Chi tiết chỗ ở'} back>
     {loading ? <LiveMessage text="Đang tải chi tiết…" loading /> : error ? <LiveMessage text={error} /> : detail && <>
       {!!actionError && <LiveMessage text={actionError} />}
@@ -95,9 +108,10 @@ export function LiveStayDetailScreen() {
         if (!token) { router.push('/auth/demo?mode=login' as never); return; }
         void toggleFavorite(detail.accommodation.id).catch((failure) => setActionError(failure instanceof Error ? failure.message : 'Không thể cập nhật wishlist.'));
       }} />
-      <Text style={styles.sectionTitle}>Đánh giá ({reviews.length})</Text>
+      <Text style={styles.sectionTitle}>Đánh giá ({reviewPage.total || reviews.length})</Text>
       {reviews.length === 0 ? <Text style={styles.hint}>Chưa có đánh giá.</Text> : reviews.map((review) =>
         <View key={review.id} style={styles.review}><Text style={styles.reviewRating}>{'★'.repeat(review.rating)}</Text><Text style={styles.description}>{review.comment}</Text></View>)}
+      {reviewPage.hasMore && <LiveButton secondary title={reviewPage.loading ? 'Đang tải…' : 'Xem thêm đánh giá'} disabled={reviewPage.loading} onPress={loadMoreReviews} />}
     </>}
   </LiveScreen>;
 }
@@ -109,17 +123,39 @@ export function LiveRoomSelectionScreen() {
   const [rooms, setRooms] = useState<ApiRoom[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [roomPage, setRoomPage] = useState({ number: 0, hasMore: false, loadingMore: false });
+  const roomsGen = useRef(0);
   const valid = validTravelDates(trip.checkIn, trip.checkOut) && trip.guests >= 1;
   useEffect(() => {
-    if (!accommodationId || !valid) { setRooms([]); return; }
+    const gen = ++roomsGen.current;
+    if (!accommodationId || !valid) { setRooms([]); setRoomPage({ number: 0, hasMore: false, loadingMore: false }); return; }
     let active = true;
     setLoading(true); setError('');
+    setRoomPage({ number: 0, hasMore: false, loadingMore: false });
     void stayApi.rooms(accommodationId, trip.checkIn, trip.checkOut, trip.guests)
-      .then((items) => { if (active) setRooms(items); })
-      .catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải phòng.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .then((page) => {
+        if (!active || roomsGen.current !== gen) return;
+        setRooms(page.content);
+        setRoomPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, loadingMore: false });
+      })
+      .catch((failure) => { if (active && roomsGen.current === gen) setError(failure instanceof Error ? failure.message : 'Không thể tải phòng.'); })
+      .finally(() => { if (active && roomsGen.current === gen) setLoading(false); });
+    return () => { active = false; if (roomsGen.current === gen) roomsGen.current += 1; };
   }, [accommodationId, trip.checkIn, trip.checkOut, trip.guests, valid]);
+  const loadMoreRooms = () => {
+    if (roomPage.loadingMore || !roomPage.hasMore) return;
+    const gen = roomsGen.current;
+    setRoomPage((current) => ({ ...current, loadingMore: true }));
+    void stayApi.rooms(accommodationId, trip.checkIn, trip.checkOut, trip.guests, { page: roomPage.number + 1 }).then((page) => {
+      if (roomsGen.current !== gen) return;
+      setRooms((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
+      setRoomPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, loadingMore: false });
+    }).catch((failure) => {
+      if (roomsGen.current !== gen) return;
+      setError(failure instanceof Error ? failure.message : 'Không thể tải thêm phòng.');
+      setRoomPage((current) => ({ ...current, loadingMore: false }));
+    });
+  };
   return <LiveScreen title="Chọn phòng" back>
     <View style={styles.row}>
       <View style={styles.flex}><LiveField label="Nhận phòng" value={trip.checkIn} onChangeText={(checkIn) => setTrip((current) => ({ ...current, checkIn }))} /></View>
@@ -138,6 +174,7 @@ export function LiveRoomSelectionScreen() {
               router.push('/booking/checkout');
             }} />
           </View>)}
+    {valid && !loading && !error && roomPage.hasMore && <LiveButton secondary title={roomPage.loadingMore ? 'Đang tải…' : 'Xem thêm phòng'} disabled={roomPage.loadingMore} onPress={loadMoreRooms} />}
   </LiveScreen>;
 }
 

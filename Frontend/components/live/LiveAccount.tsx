@@ -65,7 +65,7 @@ export function LiveAuthScreen() {
 }
 
 export function LiveWishlistScreen() {
-  const { token, favoriteIds, toggleFavorite, privateLoading, privateError, refreshPrivate } = useLiveState();
+  const { token, favoriteIds, removeFavorite, privateLoading, privateError, refreshPrivate } = useLiveState();
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<ApiAccommodation[]>([]);
   const [page, setPage] = useState(0);
@@ -110,7 +110,9 @@ export function LiveWishlistScreen() {
     {!!error && <LiveMessage text={error} />}
     {!privateLoading && !privateError && (saved.length === 0 ? <LiveMessage text="Chưa có chỗ ở đã lưu." /> : saved.map((item) =>
       <LiveStayCard key={item.id} stay={item} saved onPress={() => router.push(`/room/${item.id}` as never)}
-        onSave={() => void toggleFavorite(item.id).catch((failure) => setError(failure instanceof Error ? failure.message : 'Không thể bỏ lưu.'))} />))}
+        onSave={() => void removeFavorite(item.id)
+          .then(() => setSaved((current) => current.filter((savedItem) => savedItem.id !== item.id)))
+          .catch((failure) => setError(failure instanceof Error ? failure.message : 'Không thể bỏ lưu.'))} />))}
     {loading && <LiveMessage text="Đang tải…" loading />}
     {hasMore && <LiveButton secondary title="Tải thêm wishlist" disabled={loading} onPress={() => void more()} />}
   </LiveScreen>;
@@ -213,19 +215,35 @@ export function LiveRewardsScreen() {
   const { token } = useLiveState();
   const [account, setAccount] = useState<ApiRewardAccount | null>(null);
   const [catalog, setCatalog] = useState<ApiRewardCatalog[]>([]);
+  const [catalogPage, setCatalogPage] = useState({ number: 0, hasMore: false, loading: false });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const retryKeys = useRef<Record<string, string>>({});
 
   useEffect(() => {
-    if (!token) { setAccount(null); setCatalog([]); return; }
+    if (!token) { setAccount(null); setCatalog([]); setCatalogPage({ number: 0, hasMore: false, loading: false }); return; }
     let active = true;
     void Promise.all([stayApi.rewardAccount(token), stayApi.rewardCatalog(token)]).then(([balance, rewards]) => {
-      if (active) { setAccount(balance); setCatalog(rewards.content); }
+      if (active) {
+        setAccount(balance); setCatalog(rewards.content);
+        setCatalogPage({ number: rewards.number, hasMore: !rewards.last && rewards.number + 1 < rewards.totalPages, loading: false });
+      }
     }).catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải điểm thưởng.'); });
     return () => { active = false; };
   }, [token]);
+
+  const loadMoreCatalog = () => {
+    if (!token || catalogPage.loading || !catalogPage.hasMore) return;
+    setCatalogPage((current) => ({ ...current, loading: true }));
+    void stayApi.rewardCatalog(token, catalogPage.number + 1).then((page) => {
+      setCatalog((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
+      setCatalogPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, loading: false });
+    }).catch((failure) => {
+      setError(failure instanceof Error ? failure.message : 'Không thể tải thêm phần thưởng.');
+      setCatalogPage((current) => ({ ...current, loading: false }));
+    });
+  };
 
   const redeem = async (item: ApiRewardCatalog) => {
     if (!token || busy) return;
@@ -257,6 +275,7 @@ export function LiveRewardsScreen() {
         <Text style={styles.meta}>{item.pointsCost} điểm · đơn tối thiểu {item.minSpend.toLocaleString('vi-VN')} VND · {item.validityDays} ngày</Text>
         <LiveButton title="Đổi voucher" disabled={busy || !account || account.points < item.pointsCost} onPress={() => void redeem(item)} />
       </View>)}
+      {catalogPage.hasMore && <LiveButton secondary title={catalogPage.loading ? 'Đang tải…' : 'Xem thêm phần thưởng'} disabled={catalogPage.loading} onPress={loadMoreCatalog} />}
     </>}
   </LiveScreen>;
 }
