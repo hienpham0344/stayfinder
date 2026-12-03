@@ -9,6 +9,13 @@ import io.github.hienpham0344.stayfinder.management.dto.ManagementViews;
 import io.github.hienpham0344.stayfinder.management.service.OperationsQueryService;
 import io.github.hienpham0344.stayfinder.partner.entity.PartnerApplication;
 import io.github.hienpham0344.stayfinder.partner.service.PartnerApplicationService;
+import io.github.hienpham0344.stayfinder.management.dto.ManagementJobDtos.*;
+import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseCommands.*;
+import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseViews.*;
+import io.github.hienpham0344.stayfinder.payment.service.PaymentExceptionService;
+import io.github.hienpham0344.stayfinder.payment.service.PaymentReconciliationService;
+import io.github.hienpham0344.stayfinder.security.CurrentUser;
+import io.github.hienpham0344.stayfinder.admin.service.AdminJobService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,9 +31,17 @@ public class AdminController {
     private final AdminModerationService moderation;
     private final PartnerApplicationService applications;
     private final OperationsQueryService operations;
+    private final PaymentExceptionService paymentCases;
+    private final PaymentReconciliationService reconciliation;
+    private final AdminJobService jobs;
 
     public AdminController(AdminAccountService accounts, AdminModerationService moderation,
-                            PartnerApplicationService applications, OperationsQueryService operations) {
+                            PartnerApplicationService applications, OperationsQueryService operations,
+                            PaymentExceptionService paymentCases, PaymentReconciliationService reconciliation,
+                            AdminJobService jobs) {
+        this.paymentCases = paymentCases;
+        this.reconciliation = reconciliation;
+        this.jobs = jobs;
         this.accounts = accounts;
         this.moderation = moderation;
         this.applications = applications;
@@ -126,15 +141,85 @@ public class AdminController {
     }
 
     @GetMapping("/payment-anomalies")
-    public ApiResponse<Page<ManagementViews.PaymentAnomaly>> paymentAnomalies(
-            @RequestParam(required = false) UUID bookingId, @RequestParam(required = false) String reason,
+    public ApiResponse<Page<CaseView>> paymentAnomalies(@RequestParam(required = false) String status,
+            @RequestParam(required = false) String reason, @RequestParam(required = false) UUID bookingId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(operations.paymentAnomalies(bookingId, reason, page, size));
+        return ApiResponse.success(paymentCases.cases(status, reason, bookingId, page, size));
     }
 
     @GetMapping("/payment-anomalies/{id}")
-    public ApiResponse<ManagementViews.PaymentAnomaly> paymentAnomaly(@PathVariable UUID id) {
-        return ApiResponse.success(operations.paymentAnomaly(id));
+    public ApiResponse<CaseDetail> paymentAnomaly(@PathVariable UUID id) {
+        return ApiResponse.success(paymentCases.caseDetail(id));
+    }
+
+    @PostMapping("/payment-anomalies/{id}/actions")
+    public ApiResponse<CaseView> paymentAnomalyAction(@PathVariable UUID id,
+            @Valid @RequestBody CaseActionCommand request) {
+        return ApiResponse.success(paymentCases.act(id, CurrentUser.require().id(), request));
+    }
+
+    @PostMapping("/payment-anomalies/{id}/refunds")
+    public ApiResponse<RefundView> createRefund(@PathVariable UUID id,
+            @Valid @RequestBody CreateRefundCommand request) {
+        return ApiResponse.success(paymentCases.createRefund(id, CurrentUser.require().id(), request));
+    }
+
+    @GetMapping("/payment-transfers")
+    public ApiResponse<Page<TransferView>> paymentTransfers(@RequestParam(required = false) String disposition,
+            @RequestParam(required = false) String paymentCode, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(paymentCases.transfers(disposition, paymentCode, page, size));
+    }
+
+    @GetMapping("/payment-refunds")
+    public ApiResponse<Page<RefundView>> paymentRefunds(@RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(paymentCases.refunds(status, page, size));
+    }
+
+    @PostMapping("/payment-refunds/{id}/complete")
+    public ApiResponse<RefundView> completeRefund(@PathVariable UUID id,
+            @Valid @RequestBody CompleteRefundCommand request) {
+        return ApiResponse.success(paymentCases.completeRefund(id, CurrentUser.require().id(), request));
+    }
+
+    @GetMapping("/payment-reconciliation/state")
+    public ApiResponse<ReconciliationState> reconciliationState() {
+        return ApiResponse.success(reconciliation.state());
+    }
+
+    @GetMapping("/payment-reconciliation/runs")
+    public ApiResponse<Page<RunView>> reconciliationRuns(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(reconciliation.runs(page, size));
+    }
+
+    @PostMapping("/payment-reconciliation/runs")
+    public ApiResponse<RunView> requestReconciliationRun(@Valid @RequestBody ReconciliationRunRequest request) {
+        return ApiResponse.success(reconciliation.requestRun(CurrentUser.require().id(), request.from(),
+                request.to(), request.advancesWatermark()));
+    }
+
+    @GetMapping("/jobs/bookings/quarantined")
+    public ApiResponse<Page<QuarantinedBookingView>> quarantinedBookings(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(jobs.quarantinedBookings(page, size));
+    }
+
+    @PostMapping("/jobs/bookings/{bookingId}/requeue")
+    public ApiResponse<RequeueResult> requeueBooking(@PathVariable UUID bookingId) {
+        return ApiResponse.success(jobs.requeueBooking(bookingId));
+    }
+
+    @GetMapping("/jobs/rewards-outbox/quarantined")
+    public ApiResponse<Page<QuarantinedRewardOutboxView>> quarantinedRewards(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(jobs.quarantinedRewards(page, size));
+    }
+
+    @PostMapping("/jobs/rewards-outbox/{bookingId}/requeue")
+    public ApiResponse<RequeueResult> requeueReward(@PathVariable UUID bookingId) {
+        return ApiResponse.success(jobs.requeueReward(bookingId));
     }
 
     @GetMapping("/statistics")

@@ -5,6 +5,9 @@ import io.github.hienpham0344.stayfinder.common.enums.PaymentStatus;
 import io.github.hienpham0344.stayfinder.common.response.ApiResponse;
 import io.github.hienpham0344.stayfinder.management.dto.ManagementViews;
 import io.github.hienpham0344.stayfinder.management.service.OperationsQueryService;
+import io.github.hienpham0344.stayfinder.management.dto.ManagementJobDtos;
+import io.github.hienpham0344.stayfinder.partner.service.PartnerBookingLifecycleService;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -16,8 +19,18 @@ import java.util.UUID;
 @PreAuthorize("hasRole('PARTNER')")
 public class PartnerOperationsController {
     private final OperationsQueryService service;
+    private final PartnerBookingLifecycleService lifecycle;
 
-    public PartnerOperationsController(OperationsQueryService service) { this.service = service; }
+    public PartnerOperationsController(OperationsQueryService service, PartnerBookingLifecycleService lifecycle) {
+        this.service = service;
+        this.lifecycle = lifecycle;
+    }
+
+    @PostMapping("/bookings/{bookingId}/defer-completion")
+    public ApiResponse<ManagementJobDtos.DeferredCompletionView> deferCompletion(@PathVariable UUID bookingId,
+            @Valid @RequestBody ManagementJobDtos.DeferCompletionRequest request) {
+        return ApiResponse.success(lifecycle.defer(bookingId, request));
+    }
 
     @GetMapping("/bookings")
     public ApiResponse<Page<ManagementViews.Booking>> bookings(@RequestParam(required = false) BookingStatus status,
