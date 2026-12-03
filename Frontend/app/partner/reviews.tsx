@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
 import {
   PARTNER_THEME,
@@ -6,13 +6,20 @@ import {
   PartnerBadge,
   PartnerChoices,
   PartnerNotice,
+  PartnerLoadState,
+  PartnerPageControls,
+  PartnerEmptyState,
+  partnerError,
+  usePartnerPage,
+  usePartnerResource,
   PartnerPanel,
   PartnerScreen,
   PartnerStatCard,
 } from '../../components/dashboard/PartnerWorkspace';
 import { Building2, CheckCircle2, MessageSquare, Sparkles, Star, Users } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
-import { apiEnabled } from '../../services/api';
+import { apiEnabled, ApiError, stayApi } from '../../services/api';
+import { useLiveState } from '../../state/LiveState';
 
 type PartnerReviewItem = {
   id: string;
@@ -21,8 +28,10 @@ type PartnerReviewItem = {
   roomName: string;
   rating: number;
   createdAt: string;
-  comment: string;
-  reply?: string;
+  comment: string | null;
+  reply?: string | null;
+  hidden?: boolean;
+  version?: number;
 };
 
 const INITIAL_REVIEWS: PartnerReviewItem[] = [
@@ -60,6 +69,9 @@ const FILTERS = [
   ['ALL', 'Tất cả đánh giá'],
   ['5', '5 sao'],
   ['4', '4 sao'],
+  ['3', '3 sao'],
+  ['2', '2 sao'],
+  ['1', '1 sao'],
   ['UNREPLIED', 'Chưa phản hồi'],
 ] as const;
 type ReviewFilter = typeof FILTERS[number][0];
@@ -80,60 +92,67 @@ function StarRow({ rating }: { rating: number }) {
 }
 
 export default function PartnerReviewsScreen() {
-  const [items, setItems] = useState<PartnerReviewItem[]>(INITIAL_REVIEWS);
+  const { token } = useLiveState();
+  const [items, setItems] = useState<PartnerReviewItem[]>(apiEnabled ? [] : INITIAL_REVIEWS);
   const [filter, setFilter] = useState<ReviewFilter>('ALL');
+  const [page, setPage] = useState(0);
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [draftReply, setDraftReply] = useState('');
   const [notice, setNotice] = useState('');
-
-  const avgRating = useMemo(() => {
-    if (items.length === 0) return '0.0';
-    const total = items.reduce((sum, item) => sum + item.rating, 0);
-    return (total / items.length).toFixed(1);
-  }, [items]);
-
-  const repliedCount = items.filter((item) => Boolean(item.reply)).length;
-
-  const visible = items.filter((item) => {
-    if (filter === '5') return item.rating === 5;
-    if (filter === '4') return item.rating === 4;
-    if (filter === 'UNREPLIED') return !item.reply;
-    return true;
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback((currentToken: string, currentPage: number) => stayApi.partnerReviews(currentToken, currentPage, {
+    rating: /^[1-5]$/.test(filter) ? Number(filter) : undefined,
+    replied: filter === 'UNREPLIED' ? false : undefined,
+  }), [filter]);
+  const reviews = usePartnerPage(apiEnabled ? token : null, page, load);
+  const stats = usePartnerResource(apiEnabled ? token : null, stayApi.partnerReviewStatistics);
+  const total = apiEnabled ? stats.data?.totalReviews : items.length;
+  const repliedCount = apiEnabled ? stats.data?.repliedCount : items.filter((item) => Boolean(item.reply)).length;
+  const average = apiEnabled ? stats.data?.averageRating : items.reduce((sum, item) => sum + item.rating, 0) / Math.max(1, items.length);
+  const satisfied = apiEnabled ? stats.data?.satisfiedCount : items.filter((item) => item.rating >= 4).length;
+  const visible: PartnerReviewItem[] = apiEnabled ? reviews.data?.content ?? [] : items.filter((item) => {
+    if (/^[1-5]$/.test(filter)) return item.rating === Number(filter);
+    return filter !== 'UNREPLIED' || !item.reply;
   });
 
-  const submitReply = (id: string) => {
-    if (!draftReply.trim()) return;
-    setItems((current) => current.map((item) => (item.id === id ? { ...item, reply: draftReply.trim() } : item)));
-    setReplyingId(null);
-    setDraftReply('');
-    setNotice('Đã gửi phản hồi công khai đến khách hàng.');
+  const submitReply = async (item: PartnerReviewItem) => {
+    if (!draftReply.trim() || busy || item.hidden || (apiEnabled && !token)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (apiEnabled && token) {
+        await stayApi.replyPartnerReview(item.id, { reply: draftReply.trim(), version: item.version! }, token);
+        reviews.refresh(); stats.refresh();
+      } else setItems((current) => current.map((row) => row.id === item.id ? { ...row, reply: draftReply.trim() } : row));
+      setReplyingId(null); setDraftReply(''); setNotice('Đã lưu phản hồi công khai đến khách hàng.');
+    } catch (failure) {
+      setError(partnerError(failure, 'Không thể lưu phản hồi.'));
+      if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') {
+        reviews.refresh(); stats.refresh(); setReplyingId(null);
+        setError('Đánh giá đã được cập nhật. Kiểm tra nội dung mới trước khi gửi lại phản hồi.');
+      }
+    } finally { setBusy(false); }
   };
 
   return (
-    <PartnerScreen
-      title="Đánh giá từ khách"
-      description="Theo dõi trải nghiệm lưu trú và phản hồi nhanh để nâng cao điểm uy tín chỗ nghỉ."
-    >
-      {apiEnabled ? (
-        <PartnerNotice
-          text="API phản hồi đánh giá cho đối tác đang hiển thị ở chế độ xem trước. Khách hàng vẫn có thể gửi đánh giá sau khi hoàn thành đơn."
-          tone="info"
-        />
-      ) : null}
-
+    <PartnerScreen title="Đánh giá từ khách" description="Theo dõi trải nghiệm lưu trú và phản hồi nhanh để nâng cao điểm uy tín chỗ nghỉ."
+      action={<PartnerActionButton title="Làm mới" variant="secondary" disabled={busy} onPress={() => { reviews.refresh(); stats.refresh(); setReplyingId(null); }} />}>
+      {apiEnabled && <PartnerLoadState {...stats} retry={stats.refresh} />}
       <View style={styles.kpiGrid}>
-        <PartnerStatCard label="Điểm đánh giá trung bình" value={`${avgRating} / 5.0`} hint="Xuất sắc" icon={Star} tone="warning" />
-        <PartnerStatCard label="Tổng lượt đánh giá" value={String(items.length)} hint="Đã xác thực" icon={MessageSquare} tone="info" />
-        <PartnerStatCard label="Đã phản hồi" value={`${repliedCount}/${items.length}`} hint={`${Math.round((repliedCount / Math.max(1, items.length)) * 100)}%`} icon={CheckCircle2} tone="success" />
-        <PartnerStatCard label="Khách hài lòng (≥ 4★)" value="100%" hint="Tích cực" icon={Sparkles} tone="success" />
+        <PartnerStatCard label="Điểm đánh giá trung bình" value={average == null ? '—' : `${average.toFixed(1)} / 5.0`} icon={Star} tone="warning" />
+        <PartnerStatCard label="Đánh giá công khai" value={total == null ? '—' : String(total)} icon={MessageSquare} tone="info" />
+        <PartnerStatCard label="Đã phản hồi" value={repliedCount == null || total == null ? '—' : `${repliedCount}/${total}`} icon={CheckCircle2} tone="success" />
+        <PartnerStatCard label="Khách hài lòng (≥ 4★)" value={satisfied == null || total == null ? '—' : `${Math.round(satisfied / Math.max(1, total) * 100)}%`} icon={Sparkles} tone="success" />
       </View>
-
       {notice ? <PartnerNotice text={notice} tone="success" /> : null}
-
-      <PartnerPanel>
-        <PartnerChoices options={FILTERS} selected={filter} onSelect={setFilter} />
-      </PartnerPanel>
-
+      {error ? <PartnerNotice text={error} tone="danger" /> : null}
+      <PartnerPanel><PartnerChoices options={FILTERS} selected={filter} onSelect={(next) => {
+        if (busy) return;
+        setFilter(next); setPage(0); setReplyingId(null); setError('');
+      }} /></PartnerPanel>
+      {apiEnabled && <PartnerLoadState {...reviews} retry={reviews.refresh} />}
+      {!reviews.loading && !reviews.error && visible.length === 0 && <PartnerEmptyState icon={MessageSquare}
+        title="Chưa có đánh giá phù hợp" description="Đánh giá của khách sau khi hoàn tất lưu trú sẽ xuất hiện tại đây." />}
       <View style={styles.list}>
         {visible.map((item) => {
           const initials = item.guestName.split(' ').slice(-2).map((part) => part[0]).join('').toUpperCase();
@@ -142,65 +161,44 @@ export default function PartnerReviewsScreen() {
             <PartnerPanel key={item.id} style={styles.reviewCard}>
               <View style={styles.reviewTop}>
                 <View style={styles.guestRow}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{initials}</Text>
-                  </View>
+                  <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
                   <View style={styles.guestMeta}>
                     <Text style={styles.guestName}>{item.guestName}</Text>
-                    <View style={styles.stayRow}>
-                      <Building2 size={12} color={PARTNER_THEME.muted} />
-                      <Text style={styles.stayText}>{item.stayName} · {item.roomName}</Text>
-                    </View>
+                    <View style={styles.stayRow}><Building2 size={12} color={PARTNER_THEME.muted} />
+                      <Text style={styles.stayText}>{item.stayName} · {item.roomName}</Text></View>
                   </View>
                 </View>
-                <View style={styles.ratingBox}>
-                  <StarRow rating={item.rating} />
-                  <Text style={styles.dateText}>{item.createdAt}</Text>
+                <View style={styles.ratingBox}><StarRow rating={item.rating} />
+                  <Text style={styles.dateText}>{apiEnabled ? new Date(item.createdAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : item.createdAt}</Text>
                 </View>
               </View>
-
+              {item.hidden && <PartnerNotice text="Đánh giá đang được quản trị viên ẩn. Phản hồi chỉ được chỉnh sửa sau khi đánh giá hiển thị lại." tone="warning" />}
               <Text style={styles.comment}>{item.comment}</Text>
-
-              {item.reply ? (
-                <View style={styles.replyBox}>
-                  <View style={styles.replyHeader}>
-                    <Users size={13} color={PARTNER_THEME.primary} />
-                    <Text style={styles.replyLabel}>Phản hồi của đối tác</Text>
-                    <PartnerBadge label="Đã phản hồi" tone="success" />
-                  </View>
-                  <Text style={styles.replyText}>{item.reply}</Text>
+              {item.reply && !isReplying && <View style={styles.replyBox}>
+                <View style={styles.replyHeader}><Users size={13} color={PARTNER_THEME.primary} />
+                  <Text style={styles.replyLabel}>Phản hồi của đối tác</Text><PartnerBadge label="Đã phản hồi" tone="success" />
+                </View><Text style={styles.replyText}>{item.reply}</Text>
+              </View>}
+              {isReplying ? <View style={styles.replyForm}>
+                <TextInput accessibilityLabel="Nhập phản hồi cho khách" multiline maxLength={2000} editable={!busy}
+                  placeholder="Nhập phản hồi đến khách hàng…" placeholderTextColor={PARTNER_THEME.muted}
+                  value={draftReply} onChangeText={setDraftReply} style={styles.replyInput} />
+                <View style={styles.replyActions}>
+                  <PartnerActionButton title={busy ? 'Đang lưu…' : 'Lưu phản hồi'} disabled={busy || !draftReply.trim() || !!item.hidden} onPress={() => void submitReply(item)} />
+                  <PartnerActionButton title="Hủy" variant="secondary" disabled={busy} onPress={() => { setReplyingId(null); setDraftReply(''); }} />
                 </View>
-              ) : isReplying ? (
-                <View style={styles.replyForm}>
-                  <TextInput
-                    accessibilityLabel="Nhập phản hồi cho khách"
-                    multiline
-                    placeholder="Nhập lời cảm ơn hoặc phản hồi lịch sự đến khách hàng…"
-                    placeholderTextColor={PARTNER_THEME.muted}
-                    value={draftReply}
-                    onChangeText={setDraftReply}
-                    style={styles.replyInput}
-                  />
-                  <View style={styles.replyActions}>
-                    <PartnerActionButton title="Gửi phản hồi" disabled={!draftReply.trim()} onPress={() => submitReply(item.id)} />
-                    <PartnerActionButton title="Hủy" variant="secondary" onPress={() => { setReplyingId(null); setDraftReply(''); }} />
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.footerAction}>
-                  <PartnerBadge label="Chưa phản hồi" tone="warning" />
-                  <PartnerActionButton
-                    title="Viết phản hồi"
-                    variant="soft"
-                    icon={<MessageSquare size={14} color={PARTNER_THEME.primary} />}
-                    onPress={() => { setReplyingId(item.id); setDraftReply(''); setNotice(''); }}
-                  />
-                </View>
-              )}
+              </View> : !item.hidden && <View style={styles.footerAction}>
+                {!item.reply && <PartnerBadge label="Chưa phản hồi" tone="warning" />}
+                <PartnerActionButton title={item.reply ? 'Chỉnh sửa phản hồi' : 'Viết phản hồi'} variant="soft" disabled={busy}
+                  icon={<MessageSquare size={14} color={PARTNER_THEME.primary} />}
+                  onPress={() => { setReplyingId(item.id); setDraftReply(item.reply ?? ''); setNotice(''); setError(''); }} />
+              </View>}
             </PartnerPanel>
           );
         })}
       </View>
+      {apiEnabled && <PartnerPageControls page={page} totalPages={reviews.data?.totalPages ?? 0}
+        onPage={(next) => { if (!busy) { setPage(next); setReplyingId(null); } }} />}
     </PartnerScreen>
   );
 }

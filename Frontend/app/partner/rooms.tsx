@@ -20,7 +20,7 @@ import {
 import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { BedDouble, Building2, Plus, SlidersHorizontal, Users, X } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
-import { ManagementRoom, stayApi } from '../../services/api';
+import { ApiError, apiEnabled, ManagementRoom, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 
 const STATUSES = [
@@ -58,6 +58,8 @@ export default function PartnerRoomsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [confirmDeactivate, setConfirmDeactivate] = useState('');
 
   const properties = usePartnerPage(token, propertyPage, stayApi.partnerAccommodations);
   const visibleProperties = properties.data?.content ?? [];
@@ -71,11 +73,13 @@ export default function PartnerRoomsScreen() {
   const roomTypes = catalog.data?.roomTypes ?? [];
 
   const selectProperty = (nextId: string) => {
+    if (submitting) return;
     setPropertyId(nextId);
     setRoomPage(0);
     setForm(null);
     setFormError('');
     setNotice('');
+    setActionError(''); setConfirmDeactivate('');
   };
 
   const startEdit = (room: ManagementRoom) => {
@@ -128,10 +132,27 @@ export default function PartnerRoomsScreen() {
       rooms.refresh();
     } catch (error) {
       setFormError(partnerError(error, 'Không thể lưu phòng.'));
+      if (error instanceof ApiError && error.code === 'CONCURRENT_UPDATE') {
+        setForm(null);
+        setActionError('Phòng đã được cập nhật ở phiên khác. Danh sách đã làm mới; mở Chỉnh sửa để kiểm tra thông tin mới.');
+      }
       rooms.refresh();
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const deactivate = async (room: ManagementRoom) => {
+    if (!token || submitting) return;
+    setSubmitting(true); setActionError(''); setNotice('');
+    try {
+      await stayApi.partnerDeactivateRoom(room.accommodationId, room.id, { version: room.version }, token);
+      setConfirmDeactivate(''); setForm(null); rooms.refresh();
+      setNotice('Đã tạm đóng phòng. Các đơn đã đặt được giữ nguyên.');
+    } catch (error) {
+      setActionError(partnerError(error, 'Không thể tạm đóng phòng.'));
+      if (error instanceof ApiError && error.code === 'CONCURRENT_UPDATE') { setConfirmDeactivate(''); rooms.refresh(); }
+    } finally { setSubmitting(false); }
   };
 
   const roomList = rooms.data?.content ?? [];
@@ -148,6 +169,7 @@ export default function PartnerRoomsScreen() {
               title="Đóng biểu mẫu"
               variant="secondary"
               icon={<X size={15} color={PARTNER_THEME.ink} />}
+              disabled={submitting}
               onPress={() => setForm(null)}
             />
           ) : (
@@ -206,6 +228,7 @@ export default function PartnerRoomsScreen() {
       )}
 
       {notice ? <PartnerNotice text={notice} tone="success" /> : null}
+      {actionError ? <PartnerNotice text={actionError} tone="danger" /> : null}
 
       {form && (
         <PartnerPanel
@@ -306,6 +329,13 @@ export default function PartnerRoomsScreen() {
                     onPress={() => startEdit(room)}
                   />
                 </View>
+                {apiEnabled && room.status !== 'UNAVAILABLE' && <PartnerActionButton title="Tạm đóng phòng" variant="secondary"
+                  disabled={submitting} onPress={() => setConfirmDeactivate(room.id)} />}
+                {confirmDeactivate === room.id && <View style={styles.formActions}>
+                  <Text style={styles.roomDesc}>Ngừng nhận đơn mới cho phòng này?</Text>
+                  <PartnerActionButton title="Xác nhận tạm đóng" disabled={submitting} onPress={() => void deactivate(room)} />
+                  <PartnerActionButton title="Hủy" variant="secondary" disabled={submitting} onPress={() => setConfirmDeactivate('')} />
+                </View>}
               </PartnerPanel>
             );
           })}

@@ -70,7 +70,7 @@ export default function ModerationQueueScreen() {
             id: item.id,
             title: `Đánh giá ${item.rating} sao`,
             detail: `Chỗ nghỉ ${item.accommodationId}`,
-            description: item.comment,
+            description: item.reply ? `${item.comment || ''}\n\nPhản hồi từ chỗ ở: ${item.reply}` : item.comment,
             createdAt: item.createdAt,
             version: item.version,
             hidden: item.hidden,
