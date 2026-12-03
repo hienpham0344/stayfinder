@@ -9,7 +9,10 @@ import io.github.hienpham0344.stayfinder.room.entity.Room;
 import io.github.hienpham0344.stayfinder.room.mapper.RoomMapper;
 import io.github.hienpham0344.stayfinder.room.repository.RoomRepository;
 import io.github.hienpham0344.stayfinder.room.service.RoomServiceImpl;
-import io.github.hienpham0344.stayfinder.booking.service.RoomBookingAvailability;
+import io.github.hienpham0344.stayfinder.room.repository.RoomSearchRepository;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -23,59 +26,76 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class RoomAvailabilityServiceTest {
     private final RoomRepository roomRepository = mock(RoomRepository.class);
     private final AccommodationLookup accommodationLookup = mock(AccommodationLookup.class);
-    private final RoomBookingAvailability roomBookingAvailability = mock(RoomBookingAvailability.class);
-    private final RoomServiceImpl service = new RoomServiceImpl(roomRepository, accommodationLookup, roomBookingAvailability,
+    private final RoomSearchRepository search = mock(RoomSearchRepository.class);
+    private final RoomServiceImpl service = new RoomServiceImpl(roomRepository, accommodationLookup, search,
             Mappers.getMapper(RoomMapper.class), java.time.Clock.fixed(java.time.Instant.parse("2026-09-01T00:00:00Z"), java.time.ZoneOffset.UTC));
+    private final UUID acc = UUID.randomUUID();
 
-    @Test
-    void inactiveAccommodationDoesNotExposeItsRooms() {
-        UUID accommodationId = UUID.randomUUID();
-when(roomRepository.findByAccommodationIdAndStatusAndCapacityGreaterThanEqual(accommodationId, RoomStatus.AVAILABLE, 1))
-                .thenReturn(List.of(room(UUID.randomUUID(), accommodationId, "Hidden")));
-
-        assertThrows(BusinessException.class, () -> service.listAvailable(accommodationId,
-                LocalDate.now().plusDays(1), LocalDate.now().plusDays(2), 1));
+    private void accommodationExists() {
+        when(accommodationLookup.findBookingView(acc)).thenReturn(Optional.of(new AccommodationBookingView(acc, null)));
     }
 
     @Test
-    void rejectsAClosedDateRangeBeforeQueryingRepositories() {
-        assertThrows(BusinessException.class, () -> service.listAvailable(UUID.randomUUID(),
-                LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 2), 1));
+    void missingAccommodationIsNotFound() {
+        assertThrows(BusinessException.class, () -> service.listAvailable(acc,
+                LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2), 1, 0, 20, null));
+        verify(search, never()).searchAvailable(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any());
     }
 
     @Test
-    void excludesRoomsWithPendingOrConfirmedOverlaps() {
-        UUID accommodationId = UUID.randomUUID();
-        Room free = room(UUID.randomUUID(), accommodationId, "Free");
-        Room occupied = room(UUID.randomUUID(), accommodationId, "Occupied");
-        when(accommodationLookup.findBookingView(accommodationId))
-                .thenReturn(Optional.of(new AccommodationBookingView(accommodationId, null)));
-when(roomRepository.findByAccommodationIdAndStatusAndCapacityGreaterThanEqual(accommodationId, RoomStatus.AVAILABLE, 2))
-                .thenReturn(List.of(free, occupied));
-        when(roomBookingAvailability.overlappingRoomIds(eq(List.of(free.getId(), occupied.getId())), any(), any()))
-                .thenReturn(Set.of(occupied.getId()));
-
-        List<RoomResponse> result = service.listAvailable(accommodationId,
-                LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 4), 2);
-
-        assertEquals(List.of("Free"), result.stream().map(RoomResponse::name).toList());
-        org.mockito.Mockito.verify(roomBookingAvailability).overlappingRoomIds(eq(List.of(free.getId(), occupied.getId())), any(), any());
-        org.mockito.Mockito.verify(roomBookingAvailability, org.mockito.Mockito.never()).hasOverlap(any(), any(), any());
+    void rejectsAClosedDateRangeBeforeQuerying() {
+        assertThrows(BusinessException.class, () -> service.listAvailable(acc,
+                LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 2), 1, 0, 20, null));
     }
 
-    private Room room(UUID id, UUID accommodationId, String name) {
-        Room room = new Room();
-        room.setId(id);
-        room.setAccommodationId(accommodationId);
-        room.setName(name);
-        room.setStatus(RoomStatus.AVAILABLE);
-        room.setCapacity(2);
-        return room;
+    @Test
+    void delegatesFilteringAndPaginationToDatabaseWithDefaultSort() {
+        accommodationExists();
+        when(search.searchAvailable(eq(acc), any(), any(), eq(2), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 20), 0));
+        service.listAvailable(acc, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 4), 2, 0, 500, null);
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(search).searchAvailable(eq(acc), eq(LocalDate.of(2026, 10, 1)), eq(LocalDate.of(2026, 10, 4)), eq(2),
+                eq(java.time.Instant.parse("2026-09-01T00:00:00Z")), captor.capture());
+        assertEquals(100, captor.getValue().getPageSize());
+        assertEquals("price: ASC,id: DESC", captor.getValue().getSort().toString());
+    }
+
+    @Test
+    void sortAllowlistRejectsUnknownKeys() {
+        accommodationExists();
+        assertThrows(BusinessException.class, () -> service.listAvailable(acc,
+                LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 4), 1, 0, 20, List.of("status")));
+        service.getClass();
+    }
+
+    @Test
+    void allowedSortKeepsIdTieBreaker() {
+        accommodationExists();
+        when(search.searchAvailable(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+        service.listAvailable(acc, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 4), 1, 1, 5, List.of("capacity,desc"));
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(search).searchAvailable(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), captor.capture());
+        assertEquals("capacity: DESC,id: DESC", captor.getValue().getSort().toString());
+        assertEquals(1, captor.getValue().getPageNumber());
+    }
+
+    @Test
+    void singleRoomLookupIsScopedToAccommodation() {
+        accommodationExists();
+        UUID roomId = UUID.randomUUID();
+        RoomResponse found = new RoomResponse(roomId, acc, null, "A", null, null, RoomStatus.AVAILABLE, 2);
+        when(search.findInAccommodation(acc, roomId)).thenReturn(Optional.of(found));
+        assertEquals(found, service.get(acc, roomId));
+        assertThrows(BusinessException.class, () -> service.get(acc, UUID.randomUUID()));
     }
 }

@@ -66,11 +66,11 @@ public class PartnerPropertyService {
 
     @Transactional(readOnly = true)
     public ManagementViews.CatalogOptions catalogOptions() {
-        Sort sort = Sort.by("name", "id");
+        org.springframework.data.domain.Pageable sort = org.springframework.data.domain.PageRequest.of(0, 1000, Sort.by("name", "id"));
         return new ManagementViews.CatalogOptions(
-                accommodationTypes.findAll(sort).stream()
+                accommodationTypes.findAll(sort).getContent().stream()
                         .map(type -> new ManagementViews.CatalogOption(type.getId(), type.getName())).toList(),
-                roomTypes.findAll(sort).stream()
+                roomTypes.findAll(sort).getContent().stream()
                         .map(type -> new ManagementViews.CatalogOption(type.getId(), type.getName())).toList());
     }
 

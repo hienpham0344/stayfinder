@@ -1,0 +1,71 @@
+package io.github.hienpham0344.stayfinder.room.repository;
+
+import io.github.hienpham0344.stayfinder.common.enums.RoomStatus;
+import io.github.hienpham0344.stayfinder.room.dto.RoomResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Room availability search; overlap filtering happens in SQL before LIMIT/OFFSET. */
+@Repository
+public class RoomSearchRepository {
+    private static final Map<String, String> COLUMNS = Map.of("price", "r.price", "capacity", "r.capacity",
+            "name", "r.name", "id", "r.id");
+    private static final String OVERLAP = " and not exists (select 1 from booking_details d "
+            + "join room_snapshot s on s.id=d.room_snapshot_id join bookings b on b.id=d.booking_id "
+            + "where s.room_id=r.id and d.check_in_date<:checkOut and d.check_out_date>:checkIn "
+            + "and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))";
+    private static final String COLS = "r.id,r.accommodation_id,r.room_type_id,r.name,r.price,r.description,r.status,r.capacity";
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public RoomSearchRepository(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    public Page<RoomResponse> searchAvailable(UUID accommodationId, LocalDate checkIn, LocalDate checkOut,
+                                              int guests, Instant now, Pageable page) {
+        MapSqlParameterSource params = new MapSqlParameterSource("acc", accommodationId).addValue("guests", guests)
+                .addValue("checkIn", checkIn).addValue("checkOut", checkOut).addValue("now", Timestamp.from(now));
+        String from = " from room r where r.accommodation_id=:acc and r.status='available' and r.capacity>=:guests" + OVERLAP;
+        Long total = jdbc.queryForObject("select count(*)" + from, params, Long.class);
+        params.addValue("limit", page.getPageSize()).addValue("offset", page.getOffset());
+        List<RoomResponse> rows = jdbc.query("select " + COLS + from + orderBy(page.getSort())
+                + " limit :limit offset :offset", params, ROW);
+        return new PageImpl<>(rows, page, total == null ? 0 : total);
+    }
+
+    public Optional<RoomResponse> findInAccommodation(UUID accommodationId, UUID roomId) {
+        return jdbc.query("select " + COLS + " from room r where r.id=:id and r.accommodation_id=:acc",
+                new MapSqlParameterSource("id", roomId).addValue("acc", accommodationId), ROW).stream().findFirst();
+    }
+
+    static String orderBy(Sort sort) {
+        StringBuilder sql = new StringBuilder(" order by ");
+        boolean idSeen = false;
+        for (Sort.Order o : sort) {
+            String col = COLUMNS.get(o.getProperty());
+            if (col == null) throw new IllegalArgumentException("Unsupported sort " + o.getProperty());
+            idSeen |= o.getProperty().equals("id");
+            sql.append(col).append(o.isAscending() ? " asc, " : " desc, ");
+        }
+        return idSeen ? sql.substring(0, sql.length() - 2) : sql.append("r.id desc").toString();
+    }
+
+    private static final RowMapper<RoomResponse> ROW = (rs, i) -> new RoomResponse(rs.getObject("id", UUID.class),
+            rs.getObject("accommodation_id", UUID.class), rs.getObject("room_type_id", UUID.class),
+            rs.getString("name"), rs.getBigDecimal("price"), rs.getString("description"),
+            RoomStatus.valueOf(rs.getString("status").toUpperCase()),
+            rs.getObject("capacity") == null ? 1 : rs.getInt("capacity"));
+}
