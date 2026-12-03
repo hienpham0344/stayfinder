@@ -16,11 +16,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.github.hienpham0344.stayfinder.common.validation.Paging;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
+import org.springframework.web.bind.annotation.RequestParam;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
 public class ReviewController {
+    private static final Map<String, String> SORTS = Map.of("createdAt", "createdAt", "rating", "rating", "id", "id");
+    private static final Sort DEFAULT_SORT = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
     private final ReviewService service;
 
     public ReviewController(ReviewService service) {
@@ -28,8 +35,17 @@ public class ReviewController {
     }
 
     @GetMapping("/api/accommodations/{accommodationId}/reviews")
-    public ResponseEntity<ApiResponse<List<ReviewResponse>>> list(@PathVariable UUID accommodationId) {
-        return ResponseEntity.ok(ApiResponse.success(service.list(accommodationId)));
+    public ResponseEntity<ApiResponse<Page<ReviewResponse>>> list(@PathVariable UUID accommodationId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) List<String> sort) {
+        return ResponseEntity.ok(ApiResponse.success(service.page(accommodationId,
+                Paging.sorted(page, size, sort, SORTS, DEFAULT_SORT))));
+    }
+
+    @GetMapping("/api/bookings/{bookingId}/review")
+    public ResponseEntity<ApiResponse<ReviewResponse>> forBooking(@PathVariable UUID bookingId) {
+        return ResponseEntity.ok(ApiResponse.success(service.findForBooking(bookingId)));
     }
 
     @PostMapping("/api/accommodations/{accommodationId}/reviews")
@@ -39,11 +55,11 @@ public class ReviewController {
     }
 
     @GetMapping("/api/accommodations/{accommodationId}/reviews/page")
-    public ApiResponse<org.springframework.data.domain.Page<ReviewResponse>> page(@PathVariable UUID accommodationId,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(service.page(accommodationId,
-                io.github.hienpham0344.stayfinder.common.validation.Paging.newest(page, size)));
+    public ResponseEntity<ApiResponse<Page<ReviewResponse>>> pageAlias(@PathVariable UUID accommodationId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) List<String> sort) {
+        return list(accommodationId, page, size, sort);
     }
 
     @PatchMapping("/api/reviews/{reviewId}")
