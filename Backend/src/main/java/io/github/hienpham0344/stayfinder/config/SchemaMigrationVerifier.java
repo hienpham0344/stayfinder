@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -28,6 +29,7 @@ public class SchemaMigrationVerifier implements ApplicationRunner {
     private final DataSource dataSource;
     private final Resource manifest;
 
+    @Autowired
     public SchemaMigrationVerifier(DataSource dataSource) {
         this(dataSource, new ClassPathResource(MANIFEST));
     }
