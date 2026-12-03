@@ -1,0 +1,172 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CalendarDays, Check, Home, Wallet, X } from '../../constants/icons';
+import { COLORS, SIZES } from '../../constants/tokens';
+import { stayApi, type ApiBooking } from '../../services/api';
+import { useLiveState } from '../../state/LiveState';
+import { bookingPath, reservationStatus, transferForBooking } from '../../utils/liveCheckout';
+import { formatVnd } from '../live/LiveUi';
+import { MotionScreen } from '../ui/MotionScreen';
+import { bookingTab } from '../bookings/bookingList';
+import { ReceiptDates, receiptStyles as receipt } from './BookingConfirmationExperience';
+import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from './PaymentExperience';
+import { useBookingStatus } from './useBookingStatus';
+
+const titles = {
+  CONFIRMED: 'Đặt phòng thành công!', COMPLETED: 'Đã hoàn thành kỳ nghỉ', CANCELLED: 'Đơn đã hủy',
+  EXPIRED: 'Đã hết thời gian giữ phòng', PENDING: 'Đang chờ thanh toán',
+};
+const descriptions = {
+  CONFIRMED: 'Đơn đặt phòng của bạn đã được xác nhận.', COMPLETED: 'Bạn có thể xem lại kỳ nghỉ trong danh sách đơn.',
+  CANCELLED: 'Đơn đã bị hủy. Vui lòng không chuyển khoản.', EXPIRED: 'Giữ phòng đã hết hạn. Vui lòng không chuyển khoản.',
+  PENDING: 'Đơn sẽ được xác nhận sau khi SePay ghi nhận khoản thanh toán.',
+};
+
+function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: number; refresh: () => void }) {
+  const { catalog } = useLiveState();
+  const insets = useSafeAreaInsets();
+  const status = reservationStatus(booking, now);
+  const success = status === 'CONFIRMED' || status === 'COMPLETED';
+  const StatusIcon = success ? Check : status === 'PENDING' ? Wallet : X;
+  const first = booking.details[0];
+  const property = catalog.find((item) => item.id === first?.accommodationId);
+  return <MotionScreen style={[receipt.screen, { paddingTop: insets.top }]}>
+    <ScrollView contentContainerStyle={[receipt.content, { paddingBottom: insets.bottom + 24 }]}>
+      <View style={receipt.successCircle}><StatusIcon color={COLORS.onPrimary} size={40} /></View>
+      <Text accessibilityRole="header" style={receipt.title}>{titles[status]}</Text>
+      <Text accessibilityLiveRegion="polite" style={receipt.subtitle}>{descriptions[status]}</Text>
+      <View style={receipt.card}>
+        {first && <View style={[receipt.heroImage, !property?.thumbnailUrl && { height: 'auto', minHeight: 100 }]}>
+          {!!property?.thumbnailUrl && <><Image style={receipt.heroPhoto} source={{ uri: property.thumbnailUrl }} /><View style={receipt.heroShade} /></>}
+          <View style={receipt.heroCopy}>{!!first.roomName && <Text style={receipt.roomBadge}>{first.roomName}</Text>}
+            <Text style={receipt.heroTitle}>{first.accommodationName || property?.name || 'Chỗ ở đã đặt'}</Text></View>
+        </View>}
+        <View style={receipt.cardDetails}>
+          {booking.details.map((detail) => <View key={detail.id}>
+            {booking.details.length > 1 && <Text style={receipt.dateText}>{detail.roomName}</Text>}
+            <ReceiptDates checkIn={detail.checkInDate} checkOut={detail.checkOutDate} />
+            <Text style={receipt.detailMeta}>{detail.quantity} phòng{detail.guests ? ' · ' + detail.guests + ' khách' : ''}</Text>
+            <View style={receipt.separator} />
+          </View>)}
+          <Text style={receipt.detailLabel}>Mã đặt phòng</Text><Text selectable style={receipt.demoCode}>{booking.id}</Text>
+          <View style={receipt.separator} /><View style={receipt.totalRow}>
+            <Text style={receipt.totalTitle}>Tổng tiền</Text><Text style={receipt.total}>{formatVnd(booking.totalPrice)}</Text>
+          </View>
+        </View>
+      </View>
+      {status === 'PENDING' && <Pressable style={receipt.primaryButton} accessibilityRole="button" onPress={() => router.replace(bookingPath('checkout', booking.id) as never)}>
+        <Text style={receipt.primaryText}>Xem hướng dẫn thanh toán</Text></Pressable>}
+      {booking.status === 'PENDING' && <Pressable style={receipt.secondaryButton} accessibilityRole="button" onPress={refresh}>
+        <Text style={receipt.secondaryText}>Kiểm tra trạng thái</Text></Pressable>}
+      <Pressable accessibilityRole="button" style={receipt.primaryButton}
+        onPress={() => router.dismissTo({ pathname: '/(tabs)/bookings', params: { tab: bookingTab(booking.status) } })}>
+        <CalendarDays size={18} color={COLORS.onPrimary} /><Text style={receipt.primaryText}>Đơn đặt phòng của tôi</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" style={receipt.secondaryButton} onPress={() => router.dismissTo('/')}>
+        <Home size={18} color={COLORS.primary} /><Text style={receipt.secondaryText}>Về trang chủ</Text>
+      </Pressable>
+    </ScrollView>
+  </MotionScreen>;
+}
+
+export function LiveReservationExperience({ bookingId, token, confirmation = false }: { bookingId: string; token: string; confirmation?: boolean }) {
+  const insets = useSafeAreaInsets();
+  const { refreshBookings } = useLiveState();
+  const { booking, payment, checkedPayment, error, refresh, now } = useBookingStatus(bookingId, token, !confirmation);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const locked = useRef(false);
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => { focused.current = false; };
+  }, []));
+  const status = booking && reservationStatus(booking, now);
+  const settled = status === 'CONFIRMED' || status === 'COMPLETED';
+  useEffect(() => {
+    if (!confirmation && settled && focused.current) {
+      void refreshBookings().catch(() => {});
+      router.replace(bookingPath('confirmation', bookingId) as never);
+    }
+  }, [confirmation, settled, bookingId, refreshBookings]);
+
+  async function requestPayment() {
+    if (!focused.current || locked.current || !booking || !checkedPayment || payment || reservationStatus(booking, Date.now()) !== 'PENDING') return;
+    locked.current = true;
+    setSubmitting(true);
+    setActionError('');
+    try {
+      await stayApi.createPayment(bookingId, token);
+    } catch (failure) {
+      if (focused.current) setActionError(failure instanceof Error ? failure.message : 'Không thể tạo mã thanh toán.');
+    } finally {
+      locked.current = false;
+      setSubmitting(false);
+      if (focused.current) refresh();
+    }
+  }
+
+  if (confirmation && booking && !error) return <BookingReceipt booking={booking} now={now} refresh={refresh} />;
+  const transfer = booking && payment && checkedPayment && transferForBooking(booking, payment, now) ? payment : null;
+  const canCreate = !!booking && status === 'PENDING' && checkedPayment && !payment;
+  const action = !booking || error ? 'Kiểm tra trạng thái' : status !== 'PENDING' ? 'Xem trạng thái đơn'
+    : canCreate ? 'Tạo mã thanh toán SePay' : 'Kiểm tra trạng thái';
+
+  return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
+    <CheckoutHeader />
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SIZES.stickyCta + insets.bottom + 32 }]}>
+      <View style={styles.summaryCard}>
+        <Text style={styles.summaryTitle}>Đơn đặt phòng</Text>
+        <Text selectable style={styles.methodSubtitle}>Mã đặt phòng · {bookingId}</Text>
+        {!booking && !error && <ActivityIndicator color={COLORS.primary} accessibilityLabel="Đang tải đơn" />}
+        {!!error && <Text accessibilityRole="alert" style={styles.failedText}>{error}</Text>}
+        {booking && <>
+          {booking.details.map((detail) => <View style={styles.stayInfo} key={detail.id}>
+            <Text style={styles.stayName}>{detail.accommodationName || 'Chỗ ở đã đặt'}</Text>
+            <Text style={styles.stayMeta}>{detail.roomName || 'Phòng đã đặt'} · {detail.quantity} phòng{detail.guests ? ' · ' + detail.guests + ' khách' : ''}</Text>
+            <Text style={styles.stayDateText}>{detail.checkInDate} → {detail.checkOutDate}</Text>
+          </View>)}
+          {!!booking.discountAmount && booking.discountAmount > 0 && <View style={styles.priceBreakdown}>
+            {booking.subtotal != null && <View style={styles.line}><Text style={styles.lineLabel}>Tiền phòng</Text><Text style={styles.lineValue}>{formatVnd(booking.subtotal)}</Text></View>}
+            {(booking.promotionDiscountAmount ?? 0) > 0 && <View style={styles.line}>
+              <Text style={styles.lineLabel}>Mã Partner · {booking.promotionCode}</Text>
+              <Text style={styles.lineValue}>−{formatVnd(booking.promotionDiscountAmount!)}</Text>
+            </View>}
+            {(booking.rewardDiscountAmount ?? booking.discountAmount) > 0 && <View style={styles.line}>
+              <Text style={styles.lineLabel}>Voucher đổi điểm</Text>
+              <Text style={styles.lineValue}>−{formatVnd(booking.rewardDiscountAmount ?? booking.discountAmount)}</Text>
+            </View>}
+          </View>}
+          <View style={styles.totalLine}><Text style={styles.totalLabel}>Tổng thanh toán</Text>
+            <Text style={styles.totalValue}>{formatVnd(booking.totalPrice)}</Text></View>
+        </>}
+      </View>
+      {booking && status && <>
+        <Text style={styles.sectionTitle}>Thanh toán SePay</Text>
+        <View style={[styles.method, styles.methodSelected]}><Wallet size={24} color={COLORS.primary} /><View style={styles.methodCopy}>
+          <Text style={styles.methodTitle}>{titles[status]}</Text>
+          <Text style={styles.methodSubtitle}>{descriptions[status]}</Text>
+          {status === 'PENDING' && booking.expiresAt && <Text style={styles.methodSubtitle}>Giữ phòng đến {new Date(booking.expiresAt).toLocaleString('vi-VN')}</Text>}
+        </View></View>
+        {transfer && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 12 }]}>
+          <Text style={styles.summaryTitle}>Hướng dẫn chuyển khoản</Text>
+          <Text style={styles.methodSubtitle}>Số tiền</Text><Text selectable style={styles.stayName}>{formatVnd(transfer.amount)}</Text>
+          <Text style={styles.methodSubtitle}>Tài khoản nhận</Text><Text selectable style={styles.stayName}>{transfer.receivingAccountNumber}</Text>
+          <Text style={styles.methodSubtitle}>Nội dung chuyển khoản</Text><Text selectable style={styles.stayName}>{transfer.paymentCode}</Text>
+        </View>}
+        {status === 'PENDING' && payment && checkedPayment && !transfer && <Text accessibilityRole="alert" style={styles.failedText}>
+          Chưa có đủ thông tin chuyển khoản hợp lệ. Hãy kiểm tra lại trạng thái trước khi thanh toán.
+        </Text>}
+      </>}
+      {!!actionError && <Text accessibilityRole="alert" style={styles.failedText}>{actionError}</Text>}
+    </ScrollView>
+    <CheckoutFooter label="Tổng thanh toán" amount={booking ? formatVnd(booking.totalPrice) : '—'} action={submitting ? 'Đang tạo mã…' : action}
+      disabled={submitting} onPress={() => {
+        if (canCreate && !error) void requestPayment();
+        else if (booking && status !== 'PENDING' && !error) router.replace(bookingPath('confirmation', bookingId) as never);
+        else { setActionError(''); refresh(); }
+      }} />
+  </MotionScreen>;
+}

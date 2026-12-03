@@ -1,50 +1,38 @@
 import { StayImage } from '../ui/StayImage';
-import { HeartButton } from '../ui/HeartButton';
-import { formatMoney } from '../../utils/frontendState';
+import { PropertyFavorite, type FavoriteAction, type PropertyCardData } from './PropertyCardData';
 import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 import React from 'react';
-import { View, Text, StyleSheet, ImageSourcePropType, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Star } from '../../constants/icons';
-import { Stay } from '../../types/stay';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 
 interface PropertyCardVerticalProps {
-  stay: Stay;
+  stay: PropertyCardData;
+  favorite?: FavoriteAction;
   onPress?: () => void;
-  imageSource?: ImageSourcePropType;
 }
 
 export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
   stay,
   onPress,
-  imageSource,
+  favorite,
 }) => {
   const { width } = useUserWindowDimensions();
   const isCompact = width <= 340;
-  const cardImage = imageSource ?? { uri: stay.images[0] };
-
-  const handleCardPress = () => {
-    onPress?.();
-  };
-
-  const formattedPrice = formatMoney(stay.pricePerNight);
-  const locationLabel = stay.cityArea?.match(/\(([^)]+)\)/)?.[1]
-    ?? stay.cityArea
-    ?? `${stay.location.city}, ${stay.location.province}`;
 
   return (
     <View style={styles.card}>
     <TouchableOpacity
       dataSet={{ interactive: 'card' }}
       activeOpacity={0.88}
-      onPress={handleCardPress}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={stay.title}
       style={styles.cardTap}
     >
       {/* Thumbnail Left */}
       <View style={styles.imageContainer}>
-        <StayImage source={cardImage} style={styles.image} accessibilityLabel={stay.title} />
+        <StayImage source={stay.image} style={styles.image} accessibilityLabel={stay.title} />
       </View>
 
       {/* Info Right */}
@@ -56,25 +44,25 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
 
         </View>
 
-        <View style={[styles.locationRow, isCompact && styles.locationRowCompact]}>
+        {!!stay.location && <View style={[styles.locationRow, isCompact && styles.locationRowCompact]}>
           <Text style={styles.locationText} numberOfLines={1}>
-            {locationLabel}
+            {stay.location}
           </Text>
-        </View>
+        </View>}
 
-        <View style={styles.ratingRow}>
+        {stay.rating != null && <View style={styles.ratingRow}>
           <Star size={12} color={COLORS.starGold} fill={COLORS.starGold} />
           <Text style={styles.ratingText}>{stay.rating.toFixed(1)}</Text>
           <Text style={styles.reviewText} numberOfLines={1}>({stay.reviewCount} reviews)</Text>
-        </View>
+        </View>}
 
         <View style={[styles.priceRow, isCompact && styles.priceRowCompact]}>
-          <Text style={[styles.priceText, isCompact && styles.priceTextCompact]}>{formattedPrice}</Text>
-          <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>/night</Text>
+          <Text style={[styles.priceText, isCompact && styles.priceTextCompact]}>{stay.price}</Text>
+          {stay.hasPrice && <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>/night</Text>}
         </View>
       </View>
     </TouchableOpacity>
-    <HeartButton stayId={stay.id} style={styles.wishlistBtn} size={20} />
+    <PropertyFavorite id={stay.id} style={styles.wishlistBtn} action={favorite} />
     </View>
   );
 };

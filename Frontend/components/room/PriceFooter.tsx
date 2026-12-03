@@ -2,40 +2,39 @@ import { formatMoney } from '../../utils/frontendState';
 import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADII, SHADOWS, SIZES, TYPOGRAPHY } from '../../constants/tokens';
 
 interface PriceFooterProps {
-  stayId: string;
   pricePerNight: number;
   priceLabel?: string;
-  onBookNow?: () => void;
+  eyebrowLabel?: string;
+  unitLabel?: string;
+  onCompare: () => void;
 }
 
-export const PriceFooter: React.FC<PriceFooterProps> = ({ stayId, pricePerNight, priceLabel, onBookNow }) => {
+export const PriceFooter: React.FC<PriceFooterProps> = ({ pricePerNight, priceLabel, eyebrowLabel = 'FROM / NIGHT', unitLabel = '/night', onCompare }) => {
   const insets = useSafeAreaInsets();
   const compact = useUserWindowDimensions().width <= 340;
 
   return (
     <View style={[styles.container, { height: 104 + insets.bottom, paddingBottom: 16 + insets.bottom }]}>
       <View style={styles.priceBlock}>
-        <Text style={styles.eyebrow}>FROM / NIGHT</Text>
+        <Text style={styles.eyebrow}>{eyebrowLabel}</Text>
         <View style={styles.priceRow}>
           <Text style={[styles.price, compact && styles.compactPrice]}>
             {priceLabel ?? formatMoney(pricePerNight)}
           </Text>
-          <Text style={[styles.night, compact && styles.compactNight]}>/night</Text>
+          {!!unitLabel && <Text style={[styles.night, compact && styles.compactNight]}>{unitLabel}</Text>}
         </View>
       </View>
 
       <Pressable
-        onPress={onBookNow ?? (() => router.push(`/room/select?id=${stayId}` as never))}
+        onPress={onCompare}
         style={({ pressed }) => [styles.button, compact && styles.compactButton, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel="Book Now"
       >
-        <Text style={[styles.buttonText, compact && styles.compactButtonText]}>Book Now</Text>
+        <Text style={[styles.buttonText, compact && styles.compactButtonText]}>So sánh giá</Text>
       </Pressable>
     </View>
   );

@@ -20,6 +20,35 @@ const METHODS: { id: PaymentMethod; title: string; subtitle: string; icon: typeo
   { id: 'PayAtProperty', title: 'Pay at Property', subtitle: 'Pay when you arrive', icon: Wallet },
 ];
 
+export function CheckoutHeader({ step = 3 }: { step?: 2 | 3 }) {
+  return <>
+    <View style={styles.header}>
+      <Pressable style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.replace('/')} accessibilityRole="button" accessibilityLabel="Back">
+        <ArrowLeft size={20} color={COLORS.primary} />
+      </Pressable>
+      <Text style={styles.headerTitle}>StayFinder</Text><View style={styles.back} />
+    </View>
+    <StepIndicator currentStep={step} />
+  </>;
+}
+
+export function CheckoutFooter({ label, amount, action, onPress, disabled = false }: {
+  label: string; amount: string; action: string; onPress: () => void; disabled?: boolean;
+}) {
+  const insets = useSafeAreaInsets();
+  const compact = useUserWindowDimensions().width <= 340;
+  return <View style={[styles.footer, { paddingBottom: Math.max(12, insets.bottom) }]}>
+    {!!label && <View style={styles.footerPrice}>
+      <Text style={[styles.footerLabel, compact && styles.compactFooterLabel]}>{label}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.footerTotal, compact && styles.compactFooterTotal]}>{amount}</Text>
+    </View>}
+    <Pressable style={[styles.confirmButton, compact && styles.compactConfirmButton, !label && { flex: 1 }, disabled && { opacity: 0.55 }]}
+      onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}>
+      <Text style={[styles.confirmText, compact && styles.compactConfirmText]}>{action}</Text>
+    </Pressable>
+  </View>;
+}
+
 export function PaymentExperience() {
   const { paymentState } = useLocalSearchParams<{ paymentState?: string }>();
   const { draft, patchDraft, confirmDraft } = useBookingDraft();
@@ -27,7 +56,6 @@ export function PaymentExperience() {
   const stay = findStay(draft.stayId);
   const tier = stay?.roomTiers?.find((room) => room.id === draft.tierId);
   const insets = useSafeAreaInsets();
-  const compact = useUserWindowDimensions().width <= 340;
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CreditCard');
   const [paymentFailed, setPaymentFailed] = useState(paymentState === 'failed');
   const [error, setError] = useState('');
@@ -46,8 +74,7 @@ export function PaymentExperience() {
   if (paymentFailed) return <View style={[styles.screen, { paddingTop: insets.top }]}><View style={styles.failedCenter}><View style={styles.failedCard}><Text style={styles.failedTitle}>Booking not confirmed</Text><Text accessibilityRole="alert" style={styles.failedText}>{error || 'This is a demo failure. No payment was taken.'}</Text><Pressable style={styles.retryButton} onPress={() => setPaymentFailed(false)} accessibilityRole="button" accessibilityLabel="Retry payment"><Text style={styles.retryText}>Try again</Text></Pressable></View></View></View>;
   if (processing) return <View style={[styles.screen, { paddingTop: insets.top }]}><View style={styles.processingCenter}><View style={styles.processingCard}><ActivityIndicator size="large" color={COLORS.primary} /><Text style={styles.processingTitle}>Confirming your demo booking</Text><Text style={styles.processingText}>Saving your selection for this session. No real payment is processed.</Text></View></View></View>;
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
-    <View style={styles.header}><Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back"><ArrowLeft size={20} color={COLORS.primary} /></Pressable><Text style={styles.headerTitle}>StayFinder</Text><View style={styles.back} /></View>
-    <StepIndicator currentStep={3} />
+    <CheckoutHeader />
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SIZES.stickyCta + insets.bottom + 32 }]}>
       <View style={styles.summaryCard}>
         <Text style={styles.summaryTitle}>Order Summary</Text>
@@ -64,7 +91,7 @@ export function PaymentExperience() {
       <View style={styles.rewardsCard}><Gift size={20} color={COLORS.primary} /><View style={styles.rewardsCopy}><Text style={styles.rewardsTitle}>Redeem Reward Points</Text><Text style={styles.rewardsHint}>{points >= 2500 ? 'Use 2,500 pts to save $25.00' : 'You need 2,500 points to redeem'}</Text></View><Pressable disabled={points < 2500} onPress={() => patchDraft({ rewardApplied: !draft.rewardApplied })} style={[styles.rewardToggle, { width: 48, height: 28, borderRadius: 14, padding: 3, alignItems: draft.rewardApplied ? 'flex-end' : 'flex-start', justifyContent: 'center', backgroundColor: draft.rewardApplied ? COLORS.actionTeal : COLORS.borderControl }]} accessibilityRole="switch" accessibilityLabel="Redeem reward points" accessibilityState={{ checked: draft.rewardApplied, disabled: points < 2500 }} aria-checked={draft.rewardApplied} aria-disabled={points < 2500}><View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.bgSurface }} /></Pressable></View>
       <Text style={[styles.methodSubtitle, { marginTop: 16 }]}>Demo only · Your booking stays in this session. No real payment or confirmation email is sent.</Text>
     </ScrollView>
-    <View style={[styles.footer, { paddingBottom: Math.max(12, insets.bottom) }]}><View style={styles.footerPrice}><Text style={[styles.footerLabel, compact && styles.compactFooterLabel]}>{paymentMethod === 'PayAtProperty' ? 'Due at Property' : 'Demo Total'}</Text><Text numberOfLines={1} style={[styles.footerTotal, compact && styles.compactFooterTotal]}>{formatMoney(quote.total, true)}</Text></View><Pressable style={[styles.confirmButton, compact && styles.compactConfirmButton]} onPress={() => setProcessing(true)} accessibilityRole="button" accessibilityLabel="Confirm Booking"><Text style={[styles.confirmText, compact && styles.compactConfirmText]}>Confirm Booking</Text></Pressable></View>
+    <CheckoutFooter label={paymentMethod === 'PayAtProperty' ? 'Due at Property' : 'Demo Total'} amount={formatMoney(quote.total, true)} action="Confirm Booking" onPress={() => setProcessing(true)} />
   </MotionScreen>;
 }
 
@@ -77,3 +104,5 @@ const styles = StyleSheet.create({
   processingCenter: { flex: 1, justifyContent: 'flex-start', paddingTop: 216, paddingHorizontal: SPACING.xl }, processingCard: { height: 300, paddingHorizontal: 28, paddingVertical: 32, borderRadius: 28, borderWidth: 1, borderColor: COLORS.borderLight, backgroundColor: COLORS.bgSurface, alignItems: 'center', justifyContent: 'center', gap: 18, ...Platform.select<ViewStyle>({ web: { boxShadow: '0px 10px 28px rgba(8,46,38,0.10)' }, default: { shadowColor: COLORS.textPrimary, shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.10, shadowRadius: 14, elevation: 12 } }) }, spinnerCircle: { width: 72, height: 72, borderRadius: RADII.full, backgroundColor: COLORS.bgSecondary, alignItems: 'center', justifyContent: 'center' }, processingTitle: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 22, lineHeight: 30, textAlign: 'center' }, processingText: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22, textAlign: 'center' }, processingHint: { width: 230, maxWidth: '100%', color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, lineHeight: 18, textAlign: 'center', backgroundColor: COLORS.bgSecondary, borderRadius: 15, paddingHorizontal: 12, paddingVertical: 6 },
   failedCenter: { flex: 1, paddingHorizontal: SPACING.xl, paddingTop: 220, justifyContent: 'flex-start' }, failedCard: { padding: 24, borderRadius: RADII.promo, backgroundColor: COLORS.bgSurface, gap: 16 }, failedTitle: { minHeight: 50, color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 25 }, failedText: { minHeight: 50, color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22 }, retryButton: { height: 48, borderRadius: RADII.promo, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' }, retryText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 }, chooseMethodButton: { height: 44, alignItems: 'center', justifyContent: 'center' }, chooseMethodText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
 });
+
+export { styles as paymentStyles };

@@ -11,6 +11,7 @@ import { ImageCarousel } from '../room/ImageCarousel';
 import { ComparePricesModal } from '../room/ComparePricesModal';
 import { SearchResultCard } from '../search/SearchResultCard';
 import { MOCK_STAYS } from '../../constants/mockStays';
+import { demoComparisonRoomIds, type RoomOfferSearch } from '../../services/roomPriceComparison';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 
 type Group = 'states' | 'overlays' | 'filters' | 'property' | 'shared';
@@ -118,11 +119,15 @@ function SkeletonRows({ compare = false }: { compare?: boolean }) {
   return <View style={s.skeletonRows}>{[0, 1, 2].map((index) => <View key={index} style={s.skeletonCard}><Animated.View style={[s.skeletonImage, { opacity }]} /><View style={s.skeletonCopy}><Animated.View style={[s.skeletonLine, { opacity }]} /><Animated.View style={[s.skeletonLine, s.skeletonShort, { opacity }]} /></View></View>)}</View>;
 }
 
+const previewRoomId = demoComparisonRoomIds['azure-deluxe'];
+const previewOfferSearch: RoomOfferSearch | null = previewRoomId ? {
+  roomId: previewRoomId, checkIn: '2027-01-10', checkOut: '2027-01-12', adults: 2, rooms: 1, currency: 'VND',
+} : null;
+
 function CompareLoadingPreview() {
   const [visible, setVisible] = useState(true);
   const [pricesVisible, setPricesVisible] = useState(false);
   const insets = useSafeAreaInsets();
-  const stay = MOCK_STAYS[0];
   return <>
     <View style={s.overlayLaunch}><Text style={s.cardBody}>Xem trạng thái so sánh giá mẫu trên màn hình.</Text><Button title="Mở bản xem" size="lg" onPress={() => setVisible(true)} /></View>
     <Modal visible={visible} transparent animationType="none" onRequestClose={() => setVisible(false)}>
@@ -138,7 +143,8 @@ function CompareLoadingPreview() {
         </View>
       </View>
     </Modal>
-    <ComparePricesModal visible={pricesVisible} onClose={() => setPricesVisible(false)} stayId={stay.id} stayTitle={stay.title} comparisons={stay.priceComparisons || []} />
+    <ComparePricesModal visible={pricesVisible} onClose={() => setPricesVisible(false)}
+      roomName="Deluxe Ocean View" search={previewOfferSearch} />
   </>;
 }
 

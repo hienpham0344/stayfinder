@@ -1,162 +1,232 @@
-import { useBookingDraft } from '../../state/AppState';
-import { findStay } from '../../constants/stayCatalog';
-import { availableRoom, formatMoney, travelNights } from '../../utils/frontendState';
-import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { router } from 'expo-router';
-import { Star, Trophy } from '../../constants/icons';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Animated, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PriceProviderComparison } from '../../types/stay';
-import { COLORS, RADII, SHADOWS, TYPOGRAPHY } from '../../constants/tokens';
-import { Se121SharedAsset } from '../ui/Se121SharedAssets';
+import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
+import { comparisonUsesHttp, fetchRoomComparison } from '../../services/roomPriceComparison';
+import type { ComparisonResponse, ComparisonScenario, MockComparisonRoom, RoomOffer, RoomOfferSearch } from '../../services/roomPriceComparison';
+import { travelNights } from '../../utils/frontendState';
+import { formatVnd } from '../live/LiveUi';
 import { useOverlayMotion } from '../ui/useOverlayMotion';
-import { useReducedMotion } from '../ui/useReducedMotion';
+import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 
 interface ComparePricesModalProps {
   visible: boolean;
   onClose: () => void;
-  stayId: string;
-  stayTitle: string;
-  comparisons: PriceProviderComparison[];
+  roomName: string;
+  search: RoomOfferSearch | null;
+  mockRoom?: MockComparisonRoom;
+  unavailableReason?: string;
+  onContinueBooking?: () => void;
 }
 
-type Provider = { name: string; price?: string; image: number; kind: 'best' | 'regular' | 'native' | 'unavailable' };
-const PROVIDERS: Provider[] = [
-  { name: 'Traveloka', image: require('../../assets/figma/property-completion/traveloka.jpeg'), kind: 'regular' },
-  { name: 'Booking.com', image: require('../../assets/figma/property-completion/booking-com.jpeg'), kind: 'regular' },
-  { name: 'Agoda', image: require('../../assets/figma/property-completion/agoda.jpeg'), kind: 'regular' },
-  { name: 'StayFinder', image: require('../../assets/figma/property-completion/stayfinder-star.svg'), kind: 'native' },
-  { name: 'Trivago', image: require('../../assets/figma/se121-parity/property/trivago-badge-13-1441.png'), kind: 'unavailable' },
+const providers = [
+  { id: 'BOOKING_COM', name: 'Booking.com', image: require('../../assets/figma/property-completion/booking-com.jpeg') },
+  { id: 'AGODA', name: 'Agoda', image: require('../../assets/figma/property-completion/agoda.jpeg') },
+] as const;
+
+const scenarios: { id: ComparisonScenario; label: string }[] = [
+  { id: 'bothAvailable', label: 'Cả hai có giá' },
+  { id: 'agodaTimeout', label: 'Agoda chưa trả giá' },
 ];
-export const ComparePricesModal: React.FC<ComparePricesModalProps> = ({ visible, onClose, stayId, stayTitle, comparisons }) => {
-  const insets = useSafeAreaInsets();
-  const { draft } = useBookingDraft();
-  const stay = findStay(stayId);
-  const nativeRoom = stay ? availableRoom(stay, draft, draft.stayId === stayId ? draft.tierId : undefined) : undefined;
-  const nativeRate = nativeRoom?.pricePerNight;
-  const nights = travelNights(draft.checkIn, draft.checkOut);
-  const [notice, setNotice] = useState('');
-  const providers: Provider[] = PROVIDERS.flatMap((provider) => {
-    const comparison = comparisons.find((item) => item.providerName.toLowerCase().includes(provider.name.toLowerCase()));
-    if (provider.kind === 'unavailable') return [provider];
-    if (!comparison && provider.kind !== 'native') return [];
-    const roomMatches = nativeRate !== undefined && (provider.kind === 'native' || nativeRate === stay?.pricePerNight);
-    return [{ ...provider, kind: provider.kind === 'native' ? 'native' : 'regular', price: roomMatches ? formatMoney((provider.kind === 'native' ? nativeRate! : comparison!.pricePerNight) * nights * draft.rooms, true) : 'Unavailable' }];
-  });
-  const { width, height } = useUserWindowDimensions();
-  const [sheetHeight, setSheetHeight] = useState(0);
-  const [retrying, setRetrying] = useState(false);
-  useEffect(() => {
-    if (!retrying) return;
-    const timer = setTimeout(() => { setRetrying(false); setNotice('Demo refreshed · live provider prices are unavailable'); }, 800);
-    return () => clearTimeout(timer);
-  }, [retrying]);
 
-  const motion = useOverlayMotion(visible, { distance: sheetHeight || height });
-  const reduced = useReducedMotion();
-  const skeletonOpacity = useRef(new Animated.Value(0.62)).current;
-  useEffect(() => {
-    if (!motion.presented) { setRetrying(false); setNotice(''); }
-  }, [motion.presented]);
-  useEffect(() => {
-    if (Platform.OS === 'web' || !visible || !retrying || reduced) return;
-    const animation = Animated.loop(Animated.sequence([
-      Animated.timing(skeletonOpacity, { toValue: 0.92, duration: 550, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-      Animated.timing(skeletonOpacity, { toValue: 0.62, duration: 550, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-    ]));
-    animation.start();
-    return () => { animation.stop(); skeletonOpacity.setValue(0.62); };
-  }, [visible, retrying, reduced, skeletonOpacity]);
-  const compact = width <= 350;
-  const goToRoom = () => {
-    onClose();
-    router.push(('/room/select?id=' + stayId) as never);
-  };
-  const retryUnavailable = () => {
-    setRetrying(true);
-  };
-
-  return (
-    <Modal visible={motion.presented} transparent animationType="none" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <Animated.View style={[StyleSheet.absoluteFill, motion.backdropStyle]}><Pressable style={[styles.backdrop, retrying && styles.loadingBackdrop]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close price comparison" /></Animated.View>
-        <Animated.View testID="compare-prices-panel" onLayout={(event) => setSheetHeight(Math.round(event.nativeEvent.layout.height))} style={[styles.sheet, retrying && styles.loadingSheet, { paddingBottom: insets.bottom }, motion.panelStyle]}>
-          <Pressable style={styles.handleArea} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close price comparison"><View style={styles.handle} /></Pressable>
-          <View style={styles.header}>
-            <Text numberOfLines={2} style={styles.title}>{retrying ? 'Refreshing demo prices…' : 'Compare Prices'}</Text>
-            <Text style={styles.subtitle}>{notice || `${nights} nights · ${draft.adults + draft.children} guests · ${draft.rooms} room${draft.rooms > 1 ? 's' : ''} · Demo rates`}</Text>
-          </View>
-          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-            {retrying ? providers.map((provider) => <View key={provider.name} style={[styles.skeletonRow, provider.kind === 'unavailable' && styles.lastSkeletonRow]}><Animated.View dataSet={{ skeleton: 'true' }} style={[styles.skeletonIcon, { opacity: skeletonOpacity }]} /><Animated.View dataSet={{ skeleton: 'true' }} style={[styles.skeletonName, { opacity: skeletonOpacity }]} /><Animated.View dataSet={{ skeleton: 'true' }} style={[styles.skeletonPrice, { opacity: skeletonOpacity }]} /></View>) : providers.map((provider) => <Animated.View key={provider.name} style={[styles.row, compact && styles.compactRow, provider.kind === 'best' && styles.bestRow, provider.kind === 'native' && styles.nativeRow]}>
-              <View style={[styles.providerIcon, compact && styles.compactIcon, provider.kind === 'native' && styles.nativeIcon]}>
-                {provider.kind === 'native' ? <Se121SharedAsset source={provider.image} width={23} height={19} nativeFallback={<Star size={23} fill={COLORS.bgWhite} color={COLORS.onPrimary} />} /> : provider.kind === 'unavailable' ? <Image source={provider.image} style={styles.trivagoImage} resizeMode="contain" /> : <Image source={provider.image} style={styles.providerImage} resizeMode="cover" />}
-              </View>
-              <View style={styles.providerInfo}><View style={styles.providerNameRow}><Text style={[styles.providerName, compact && styles.compactProviderName]} numberOfLines={1}>{provider.name}</Text>{provider.kind === 'native' && <Image source={require('../../assets/figma/se121-parity/property/verified-badge-13-1428.png')} style={styles.verifiedBadge} />}</View>
-                {provider.kind === 'best' && <View style={[styles.bestBadge, compact && styles.compactBestBadge]}><Se121SharedAsset source={require('../../assets/figma/exhaust-review-completion/compare-best-badge.svg')} width={8} height={9} nativeFallback={<Trophy size={9} color={COLORS.onPrimary} />} /><Text style={[styles.bestLabel, compact && styles.compactBestLabel]}>BEST PRICE</Text></View>}
-                <Text style={styles.nativeHint}>{provider.kind === 'native' ? `${nativeRoom?.name ?? 'Select a room'} · demo` : provider.kind === 'unavailable' ? 'Live quotes unavailable' : provider.price === 'Unavailable' ? 'No quote for this room' : 'Base room · demo quote'}</Text>
-              </View>
-              <View style={styles.priceColumn}>{provider.price && <Text style={[styles.price, compact && styles.compactPrice]}>{provider.price}</Text>}
-                {provider.kind === 'best' && <Pressable onPress={goToRoom} style={[styles.selectButton, compact && styles.compactButton]} accessibilityRole="button" accessibilityLabel="Book with Traveloka"><Text style={[styles.selectText, compact && styles.compactSelectText]}>Book</Text></Pressable>}
-                {provider.kind === 'native' && <Pressable onPress={goToRoom} style={styles.nativeSelect} accessibilityRole="button" accessibilityLabel="Select StayFinder"><Text style={styles.nativeSelectText}>Select</Text></Pressable>}
-                {provider.kind === 'unavailable' && <Pressable onPress={retryUnavailable} style={[styles.selectButton, compact && styles.compactButton]} accessibilityRole="button" accessibilityLabel="Retry Trivago"><Text style={[styles.selectText, compact && styles.compactSelectText]}>Retry</Text></Pressable>}
-              </View>
-            </Animated.View>)}
-          </ScrollView>
-        </Animated.View>
-        {retrying && <View style={styles.loadingFooter}><Pressable style={styles.loadingFallback} onPress={() => setRetrying(false)} accessibilityRole="button"><Text style={styles.loadingFallbackText}>See available prices</Text></Pressable></View>}
-      </View>
-    </Modal>
-  );
+const mealLabels = {
+  ROOM_ONLY: 'Không gồm bữa ăn',
+  BREAKFAST_INCLUDED: 'Có bữa sáng',
+  HALF_BOARD: 'Gồm 2 bữa mỗi ngày',
+  FULL_BOARD: 'Gồm 3 bữa mỗi ngày',
+  ALL_INCLUSIVE: 'Trọn gói',
+  UNKNOWN: 'Chưa rõ chế độ ăn',
 };
+
+const statusLabels = {
+  TIMEOUT: 'Chưa nhận được giá',
+  SOLD_OUT: 'Hết phòng cho kỳ ở này',
+  NOT_MAPPED: 'Chưa đối chiếu được hạng phòng',
+  NOT_CONNECTED: 'Chưa kết nối nguồn giá',
+  NO_COMPARABLE_RATE: 'Chưa có gói giá phù hợp',
+  PROVIDER_ERROR: 'Không thể tải báo giá từ nguồn này',
+};
+
+type ComparisonResult = ComparisonResponse['result'];
+function savingsAgainst(offer: RoomOffer, alternatives: readonly RoomOffer[]) {
+  const policy = offer.cancellationPolicy.trim();
+  if (offer.mealPlan === 'UNKNOWN' || !policy || policy === 'Chưa rõ') return 0;
+  const matches = alternatives.filter((other) =>
+    other.mealPlan === offer.mealPlan && other.cancellationPolicy.trim() === policy);
+  if (!matches.length) return 0;
+  return Math.min(...matches.map((other) => other.totalStayPrice)) - offer.totalStayPrice;
+}
+
+function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch; scenario: ComparisonScenario; mockRoom?: MockComparisonRoom }) {
+  const { roomId, checkIn, checkOut, adults, rooms, currency } = search;
+  const [result, setResult] = useState<ComparisonResult | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [linkError, setLinkError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timeout = comparisonUsesHttp ? setTimeout(() => {
+      controller.abort();
+      if (active) {
+        setError('Máy chủ so sánh giá chưa phản hồi. Vui lòng thử lại.');
+        setResult(null);
+        setLoading(false);
+        active = false;
+      }
+    }, 15000) : undefined;
+    fetchRoomComparison({ roomId, checkIn, checkOut, adults, rooms, currency }, scenario, controller.signal, mockRoom)
+      .then(({ result: next }) => { if (active) setResult(next); })
+      .catch((failure: unknown) => {
+        if (active) {
+          setResult(null);
+          setError(failure instanceof Error ? failure.message : 'Không thể tải báo giá.');
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (active) setLoading(false);
+      });
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, [roomId, checkIn, checkOut, adults, rooms, currency, scenario, attempt, mockRoom]);
+
+  function retry() {
+    setLinkError('');
+    setLoading(true);
+    setError('');
+    setAttempt((current) => current + 1);
+  }
+
+  const retryButton = (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading}
+      onPress={retry} style={styles.retryButton}>
+      <Text style={styles.retryText}>{loading ? 'Đang thử lại…' : 'Thử lại'}</Text>
+    </Pressable>
+  );
+
+  if (!result) {
+    return error ? <View style={styles.card}><Text accessibilityRole="alert" style={styles.detail}>{error}</Text>{retryButton}</View>
+      : <View style={styles.loading}><ActivityIndicator color={COLORS.primary} />
+        <Text accessibilityLiveRegion="polite" style={styles.detail}>Đang tải báo giá…</Text></View>;
+  }
+
+  return <View style={styles.offers} accessibilityLiveRegion="polite">
+    {comparisonUsesHttp && <Text style={styles.controlLabel}>{result.dataMode === 'MOCK' ? 'Giá mô phỏng từ server' : 'Báo giá từ đối tác'}</Text>}
+    {providers.map(({ id, name, image }) => {
+      const source = result.sources[id];
+      const other = result.sources[id === 'AGODA' ? 'BOOKING_COM' : 'AGODA'];
+      return <View key={id} style={styles.card}>
+        <View style={styles.provider}>
+          <View style={styles.providerIcon}><Image source={image} resizeMode="cover" style={styles.providerImage} /></View>
+          <Text style={styles.providerName}>{name}</Text>
+        </View>
+        {source.status === 'AVAILABLE' ? source.offers.map((offer, index) => {
+          const savings = savingsAgainst(offer, other.offers);
+          return <View key={index} style={styles.offer}>
+            <Text style={styles.price}>{formatVnd(offer.totalStayPrice)}</Text>
+            <Text style={styles.detail}>{mealLabels[offer.mealPlan]} · {offer.cancellationPolicy}</Text>
+            <Text style={styles.quoteTime}>Báo giá lúc {new Date(offer.quotedAt).toLocaleTimeString('vi-VN')}</Text>
+            {savings > 0 && <Text style={styles.savings}>Tiết kiệm {formatVnd(savings)}</Text>}
+            {result.dataMode === 'LIVE' && <Pressable accessibilityRole="link" style={styles.retryButton} onPress={() => {
+              setLinkError('');
+              void Linking.openURL(offer.bookingUrl).catch(() => setLinkError(`Không mở được liên kết đặt phòng của ${name}.`));
+            }}><Text style={styles.retryText}>Xem giá tại {name}</Text></Pressable>}
+          </View>;
+        }) : <>
+          <Text style={styles.detail}>{source.status === 'TIMEOUT' && attempt > 0 && !loading
+            ? 'Đã thử lại, vẫn chưa nhận được giá.' : statusLabels[source.status]}</Text>
+          {(source.status === 'TIMEOUT' || source.status === 'PROVIDER_ERROR') && retryButton}
+        </>}
+      </View>;
+    })}
+    {!!linkError && <Text accessibilityRole="alert" style={styles.detail}>{linkError}</Text>}
+  </View>;
+}
+
+export function ComparePricesModal({ visible, onClose, roomName, search, mockRoom, unavailableReason, onContinueBooking }: ComparePricesModalProps) {
+  const insets = useSafeAreaInsets();
+  const { height } = useUserWindowDimensions();
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const [scenario, setScenario] = useState<ComparisonScenario>('bothAvailable');
+  const motion = useOverlayMotion(visible, { distance: sheetHeight || height });
+
+  return <Modal visible={motion.presented} transparent animationType="none" onRequestClose={onClose}>
+    <View style={styles.overlay}>
+      <Animated.View style={[StyleSheet.absoluteFill, motion.backdropStyle]}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessible={false} />
+      </Animated.View>
+      <Animated.View testID="compare-prices-panel" accessibilityViewIsModal
+        onLayout={(event) => setSheetHeight(Math.round(event.nativeEvent.layout.height))}
+        style={[styles.sheet, { paddingBottom: insets.bottom }, motion.panelStyle]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng so sánh" style={styles.handleArea} onPress={onClose}>
+          <View style={styles.handle} />
+        </Pressable>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.header}>
+            <Text accessibilityRole="header" style={styles.title}>So sánh giá phòng</Text>
+            <Text style={styles.providerName}>{roomName}</Text>
+            {search && <Text style={styles.detail}>{search.checkIn.split('-').reverse().join('/')} – {search.checkOut.split('-').reverse().join('/')} · {search.adults} người lớn · {search.rooms} phòng</Text>}
+          </View>
+          {search ? <>
+            {!comparisonUsesHttp && <View style={styles.controls}>
+              <Text style={styles.controlLabel}>Giá mô phỏng</Text>
+              <View style={styles.switches}>
+                {scenarios.map(({ id, label }) => <Pressable key={id} accessibilityRole="button"
+                  accessibilityState={{ selected: id === scenario }} onPress={() => setScenario(id)}
+                  style={[styles.switch, id === scenario && styles.selectedSwitch]}>
+                  <Text style={[styles.switchText, id === scenario && styles.selectedSwitchText]}>{label}</Text>
+                </Pressable>)}
+              </View>
+            </View>}
+            <Text style={styles.detail}>Tổng cho {travelNights(search.checkIn, search.checkOut)} đêm · Đã gồm thuế và phí bắt buộc</Text>
+            {visible && <QuoteResults
+              key={[search.roomId, search.checkIn, search.checkOut, search.adults, search.rooms, search.currency, scenario].join('|')}
+              search={search} scenario={scenario} mockRoom={mockRoom} />}
+          </> : <Text style={styles.detail}>{unavailableReason ?? 'Chưa có dữ liệu để so sánh phòng này.'}</Text>}
+          {onContinueBooking && <Pressable accessibilityRole="button" onPress={onContinueBooking} style={styles.bookingButton}>
+            <Text style={styles.bookingText}>Tiếp tục đặt với StayFinder</Text>
+          </Pressable>}
+        </ScrollView>
+      </Animated.View>
+    </View>
+  </Modal>;
+}
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
-  loadingBackdrop: { backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { width: '100%', maxWidth: Platform.OS === 'web' ? 520 : undefined, alignSelf: 'center', maxHeight: '89%', borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: COLORS.bgSurface, overflow: 'hidden', ...Platform.select({ web: { boxShadow: '0px -7px 13px rgba(5,41,33,0.08)' }, default: { shadowColor: COLORS.textSecondary, shadowOffset: { width: 0, height: -7 }, shadowOpacity: 0.08, shadowRadius: 6.5, elevation: 10 } }) },
-  loadingSheet: { height: '89%', marginBottom: 0 },
-  handleArea: { height: 38, alignItems: 'center', justifyContent: 'center' },
-  handle: { width: 48, height: 6, borderRadius: RADII.full, backgroundColor: COLORS.borderLight },
-  header: { paddingHorizontal: 20, paddingBottom: 17, borderBottomWidth: 1, borderBottomColor: COLORS.borderLight, gap: 4 },
-  title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 28 },
-  subtitle: { color: COLORS.inkSoft, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
-  list: { flexGrow: 0 },
-  listContent: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16, gap: 8 },
-  row: { borderRadius: 16, overflow: 'hidden', minHeight: 82, flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16, borderWidth: 1, borderColor: COLORS.borderLight, backgroundColor: COLORS.bgSurface },
-  compactRow: { gap: 8, padding: 12 },
-  bestRow: { borderColor: COLORS.accentOrange, borderLeftWidth: 4, paddingLeft: 13, backgroundColor: COLORS.bgSurface, ...SHADOWS.cardSoft },
-  nativeRow: { borderColor: COLORS.primaryActive, borderLeftWidth: 4, paddingLeft: 13, backgroundColor: COLORS.bgSurface },
-  providerIcon: { width: 48, height: 48, borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderLight, backgroundColor: COLORS.bgSurface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: {
+    width: '100%', maxWidth: Platform.OS === 'web' ? 520 : undefined, alignSelf: 'center', maxHeight: '89%',
+    borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: COLORS.bgSurface, overflow: 'hidden',
+  },
+  handleArea: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  handle: { width: 48, height: 5, borderRadius: RADII.full, backgroundColor: COLORS.borderControl },
+  content: { paddingHorizontal: 20, paddingBottom: 20, gap: 14 },
+  header: { gap: 4 },
+  title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 22, lineHeight: 30 },
+  detail: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
+  controls: { gap: 6 },
+  controlLabel: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 13, lineHeight: 18 },
+  switches: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  switch: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderColor: COLORS.borderControl, borderWidth: 1, borderRadius: RADII.full },
+  selectedSwitch: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  switchText: { color: COLORS.textPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
+  selectedSwitchText: { color: COLORS.onPrimary },
+  offers: { gap: 10 },
+  card: { borderRadius: 16, borderWidth: 1, borderColor: COLORS.borderLight, padding: 14, gap: 8 },
+  provider: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  providerIcon: { width: 28, height: 28, borderRadius: RADII.full, overflow: 'hidden', backgroundColor: COLORS.bgWhite },
   providerImage: { position: 'absolute', height: '100%', width: '183.51%', left: '-41.76%' },
-  compactIcon: { width: 40, height: 40 },
-  nativeIcon: { borderColor: COLORS.primaryActive, backgroundColor: COLORS.primaryActive },
-  trivagoImage: { width: 46, height: 46 },
-  providerInfo: { flex: 1, minWidth: 0, gap: 4 },
-  providerNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  providerName: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
-  verifiedBadge: { width: 11.667, height: 11.667 },
-  nativeHint: { color: COLORS.inkSoft, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 16 },
-  compactProviderName: { fontSize: 13 },
-  bestBadge: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 2, backgroundColor: COLORS.accentOrange },
-  compactBestBadge: { paddingHorizontal: 4 },
-  bestLabel: { flexShrink: 1, minWidth: 0, color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.bold, fontSize: 12, lineHeight: 16, letterSpacing: 0.6 },
-  compactBestLabel: { fontSize: 11 },
-  priceColumn: { alignItems: 'flex-end', gap: 8 },
-  price: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 20, lineHeight: 24 },
-  compactPrice: { fontSize: 17 },
-  selectButton: { width: 84, minHeight: 44, borderRadius: RADII.full, backgroundColor: COLORS.accentOrange, alignItems: 'center', justifyContent: 'center' },
-  compactButton: { width: 76, minHeight: 44 },
-  selectText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
-  compactSelectText: { fontSize: 12 },
-  nativeSelect: { minWidth: 84, height: 36, alignItems: 'center', justifyContent: 'center' },
-  nativeSelectText: { color: COLORS.primaryActive, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
-  skeletonRow: { height: 134, borderWidth: 1, borderColor: COLORS.borderLight, backgroundColor: COLORS.bgSurface },
-  lastSkeletonRow: { height: 100 },
-  skeletonIcon: { position: 'absolute', top: 21, left: 15, width: 38, height: 38, borderRadius: 6, backgroundColor: COLORS.bgSecondary },
-  skeletonName: { position: 'absolute', top: 23, left: 67, width: 118, height: 12, borderRadius: 6, backgroundColor: COLORS.bgSecondary },
-  skeletonPrice: { position: 'absolute', top: 23, right: 15, width: 54, height: 16, borderRadius: 6, backgroundColor: COLORS.bgSecondary },
-  loadingFooter: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 80, paddingHorizontal: 20, paddingTop: 16, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderLight },
-  loadingFallback: { height: 48, borderRadius: 24, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
-  loadingFallbackText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
+  providerName: { flexShrink: 1, color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 16, lineHeight: 22 },
+  offer: { gap: 2 },
+  price: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 20, lineHeight: 26 },
+  quoteTime: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, lineHeight: 18 },
+  savings: { color: COLORS.accentOrange, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
+  loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  retryButton: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl },
+  retryText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
+  bookingButton: { minHeight: 48, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: RADII.full, backgroundColor: COLORS.primary },
+  bookingText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 15, textAlign: 'center' },
 });

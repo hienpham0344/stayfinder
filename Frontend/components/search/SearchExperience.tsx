@@ -12,9 +12,16 @@ import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 import { SearchResultCard } from './SearchResultCard';
 import { STAY_CATALOG } from '../../constants/stayCatalog';
 import { useBookingDraft } from '../../state/AppState';
-import { SearchFilters, createDraft, dateKey, parseTravelDate, validTravelDates, formatDateRange, filterCatalog } from '../../utils/frontendState';
+import { SearchFilters, dateKey, parseTravelDate, travelNights, validTravelDates, formatDateRange, filterCatalog } from '../../utils/frontendState';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 import { Stay } from '../../types/stay';
+import { useLiveState } from '../../state/LiveState';
+import type { BookingDraft } from '../../utils/frontendState';
+import { catalogQuery, emptyCatalogFilters, validPriceRange, type CatalogFilters } from './catalogSelection';
+import { useGuestCatalog, useCatalogMetadata } from './useGuestCatalog';
+import { LiveMessage } from '../live/LiveUi';
+import { Input } from '../ui/Input';
+import { PropertyFavorite } from '../home/PropertyCardData';
 
 type Sheet = 'criteria' | 'destination' | 'dates' | 'guests' | 'filters' | null;
 type StayType = Stay['type'];
@@ -52,18 +59,33 @@ const DESTINATIONS = [
 ];
 const normalHeaderBackAsset = require('../../assets/figma/search-completion/13-1213-header-back.svg');
 const normalHeaderMapAsset = require('../../assets/figma/search-completion/13-1213-header-map.svg');
-const INITIAL_DRAFT = createDraft();
-const INITIAL_CHECK_IN = parseTravelDate(INITIAL_DRAFT.checkIn)!;
 const MONTH_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 const MONTH_SHORT_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short' });
 const dateLabel = (start: Date | null, end: Date | null) => !start ? 'Select travel dates' : end ? `${start.getDate()} ${MONTH_SHORT_FORMAT.format(start)} — ${end.getDate()} ${MONTH_SHORT_FORMAT.format(end)}` : `${start.getDate()} ${MONTH_SHORT_FORMAT.format(start)} — Select check-out`;
 const criteriaDateLabel = (start: Date | null, end: Date | null) => start && end ? formatDateRange(dateKey(start), dateKey(end)) : 'Select travel dates';
 
+type SearchDraft = Pick<BookingDraft, 'adults' | 'children' | 'rooms' | 'checkIn' | 'checkOut'>;
 export function SearchExperience() {
-  const insets = useSafeAreaInsets();
   const { draft, patchDraft, beginBooking } = useBookingDraft();
+  return <SearchForm draft={draft} patchDraft={patchDraft} beginBooking={beginBooking} />;
+}
+
+export function LiveSearchExperience() {
+  const { trip, setTrip } = useLiveState();
+  return <SearchForm live draft={{ checkIn: trip.checkIn, checkOut: trip.checkOut, adults: trip.guests, children: 0, rooms: 1 }}
+    patchDraft={(next) => setTrip((old) => ({ ...old, checkIn: next.checkIn, checkOut: next.checkOut,
+      guests: next.adults + next.children, accommodationId: '', roomId: '' }))} />;
+}
+
+function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
+  draft: SearchDraft; patchDraft: (draft: SearchDraft) => void;
+  beginBooking?: (id: string, roomId?: string) => void; live?: boolean;
+}) {
+  const insets = useSafeAreaInsets();
+  const [catalogFilters, setCatalogFilters] = useState(emptyCatalogFilters);
+  const [editingFilters, setEditingFilters] = useState(emptyCatalogFilters);
   const [searchError, setSearchError] = useState('');
-  const { entry, category } = useLocalSearchParams<{ entry?: string; category?: string }>();
+  const { entry, category, typeId } = useLocalSearchParams<{ entry?: string; category?: string; typeId?: string }>();
   const { height, width } = useUserWindowDimensions();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [destinationQuery, setDestinationQuery] = useState('');
@@ -73,9 +95,15 @@ export function SearchExperience() {
   const [rooms, setRooms] = useState(draft.rooms);
   const [start, setStart] = useState<Date | null>(parseTravelDate(draft.checkIn));
   const [end, setEnd] = useState<Date | null>(parseTravelDate(draft.checkOut));
+  const today = new Date();
+  const maxGuests = live ? 100 : 12;
   const pickerSnapshot = useRef({ adults, children, rooms, start, end });
   const openPicker = (next: 'dates' | 'guests') => {
     pickerSnapshot.current = { adults, children, rooms, start, end };
+    if (next === 'dates') {
+      const first = start ?? today;
+      setMonthOffset(Math.max(0, (first.getFullYear() - today.getFullYear()) * 12 + first.getMonth() - today.getMonth()));
+    }
     setSheet(next);
   };
   const cancelPicker = () => {
@@ -99,6 +127,18 @@ export function SearchExperience() {
     setTypes(selected);
     setApplied((current) => ({ ...current, types: selected }));
   }, [category]);
+  useEffect(() => {
+    if (!live || !typeId) return;
+    const id = typeId === 'all' ? '' : typeId;
+    setCatalogFilters((current) => ({ ...current, typeId: id }));
+    setEditingFilters((current) => ({ ...current, typeId: id }));
+    router.setParams({ typeId: undefined });
+  }, [live, typeId]);
+  useEffect(() => {
+    if (!live) return;
+    setStart(parseTravelDate(draft.checkIn)); setEnd(parseTravelDate(draft.checkOut));
+    setAdults(draft.adults);
+  }, [live, draft.checkIn, draft.checkOut, draft.adults]);
   const appliedPositions = useRef({ min: 0, max: 100 });
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const filterScrollRef = useRef<ScrollViewInstance>(null);
@@ -154,8 +194,8 @@ export function SearchExperience() {
     setSortMenuVisible(false);
   };
 
-  const results = useMemo(() => filterCatalog(STAY_CATALOG, applied), [applied]);
-  const month = new Date(INITIAL_CHECK_IN.getFullYear(), INITIAL_CHECK_IN.getMonth() + monthOffset, 1);
+  const results = useMemo(() => live ? [] : filterCatalog(STAY_CATALOG, applied), [live, applied]);
+  const month = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
   const emptyDays = (month.getDay() + 6) % 7;
   const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const days = Array.from({ length: emptyDays + dayCount }, (_, index) => index - emptyDays + 1);
@@ -164,13 +204,19 @@ export function SearchExperience() {
   const nights = start && end ? Math.round((Date.UTC(end.getFullYear(), end.getMonth(), end.getDate()) - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000) : null;
   const apply = () => {
     if (!start || !end || !validTravelDates(dateKey(start), dateKey(end))) { setSearchError('Select a check-in from today and a later check-out.'); setSheet('dates'); return; }
+    if (live && travelNights(dateKey(start), dateKey(end)) > 365) {
+      setSearchError('Choose a stay of 365 nights or fewer.'); setSheet('dates'); return;
+    }
+    if (live && !validPriceRange(editingFilters)) { setSheet('filters'); return; }
+    if (live) setCatalogFilters(editingFilters);
     setApplied({ destination, adults, children, rooms, minPrice, maxPrice, rating, types: [...types], amenities: [...amenities], sortBy });
     appliedPositions.current = { min: minPosition, max: maxPosition };
     patchDraft({ checkIn: dateKey(start), checkOut: dateKey(end), adults, children, rooms });
     setSearchError(''); setSheet(null);
   };
   const closeSheet = () => {
-    setDestination(applied.destination); setAdults(applied.adults); setChildren(applied.children); setRooms(applied.rooms);
+    setEditingFilters(catalogFilters);
+    setDestination(applied.destination); setAdults(live ? draft.adults : applied.adults); setChildren(applied.children); setRooms(applied.rooms);
     setMinPrice(applied.minPrice); setMaxPrice(applied.maxPrice); setRating(applied.rating); setTypes([...applied.types]); setAmenities([...applied.amenities]); setSortBy(applied.sortBy);
     pricePositions.current = { ...appliedPositions.current }; setMinPosition(appliedPositions.current.min); setMaxPosition(appliedPositions.current.max);
     setStart(parseTravelDate(draft.checkIn)); setEnd(parseTravelDate(draft.checkOut)); setSearchError(''); setSheet(null);
@@ -184,31 +230,35 @@ export function SearchExperience() {
   const toggleAmenity = (amenity: string) => setAmenities((previous) => previous.includes(amenity) ? previous.filter((item) => item !== amenity) : [...previous, amenity]);
   const selectedSort = SORT_OPTIONS.find((option) => option.value === sortBy)!;
   const criteriaDates = sheet ? criteriaDateLabel(start, end) : formatDateRange(draft.checkIn, draft.checkOut);
-  const availableDestinations = DESTINATIONS.filter((item) => item.city.toLowerCase().includes(destinationQuery.trim().toLowerCase()) || item.country.toLowerCase().includes(destinationQuery.trim().toLowerCase()));
+  const availableDestinations = (live ? [] : DESTINATIONS).filter((item) => item.city.toLowerCase().includes(destinationQuery.trim().toLowerCase()) || item.country.toLowerCase().includes(destinationQuery.trim().toLowerCase()));
 
   return <MotionScreen style={[s.screen, { paddingTop: insets.top }]}>
     <View style={s.header}>
       <Pressable style={s.iconButton} accessibilityRole="button" accessibilityLabel="Về trang chủ" onPress={() => router.replace('/')}>
         <Se121SharedAsset source={normalHeaderBackAsset} width={16} nativeFallback={<ArrowLeft size={16} color={COLORS.primary} />} />
       </Pressable>
-      <Pressable style={s.headerCenter} accessibilityRole="button" accessibilityLabel="Edit search criteria" onPress={() => setSheet('criteria')}><Text numberOfLines={1} style={s.headerTitle}>{applied.destination || 'Anywhere'}</Text><Text numberOfLines={1} style={s.headerSubtitle}>{criteriaDates} · {applied.adults + applied.children} guests · {applied.rooms} room{applied.rooms > 1 ? 's' : ''}</Text></Pressable>
+      <Pressable style={s.headerCenter} accessibilityRole="button" accessibilityLabel="Edit search criteria" onPress={() => setSheet('criteria')}><Text numberOfLines={1} style={s.headerTitle}>{applied.destination || 'Anywhere'}</Text><Text numberOfLines={1} style={s.headerSubtitle}>{criteriaDates} · {live ? draft.adults : applied.adults + applied.children} guests · {applied.rooms} room{applied.rooms > 1 ? 's' : ''}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Edit destination" onPress={() => setSheet('destination')} style={s.iconButton}><Se121SharedAsset source={normalHeaderMapAsset} width={18} nativeFallback={<Map size={18} color={COLORS.primary} />} /></Pressable>
     </View>
-      <FlatList ListHeaderComponent={<Text style={{ color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, marginBottom: 16 }}>{results.length} stays · {applied.destination || 'All destinations'}</Text>} data={results} keyExtractor={(item) => item.id} renderItem={({ item }) => <SearchResultCard stay={item} onPress={() => { beginBooking(item.id, item.matchedTierId); router.push(`/room/${item.id}` as never); }} />} contentContainerStyle={s.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={s.empty}><Text style={s.emptyTitle}>No stays found</Text><Text style={s.emptyDescription}>Try another destination or adjust your dates to find a stay that works for you.</Text><Button title="Change search" size="md" fullWidth onPress={() => { resetFilters(); setSheet('criteria'); }} style={s.emptyButton} /></View>} />
-    {results.length > 0 && <Pressable style={s.filterFab} accessibilityRole="button" accessibilityLabel="Open filters" onPress={() => setSheet('filters')}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/search-fab.svg')} width={18} nativeFallback={<SlidersHorizontal size={18} color={COLORS.onPrimary} />} /><Text style={s.filterFabText}>Filters</Text></Pressable>}
+    {live ? <LiveSearchResults destination={applied.destination} filters={catalogFilters} onChangeSearch={() => setSheet('criteria')} /> :
+      <FlatList ListHeaderComponent={<Text style={{ color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, marginBottom: 16 }}>{results.length} stays · {applied.destination || 'All destinations'}</Text>} data={results} keyExtractor={(item) => item.id} renderItem={({ item }) => <SearchResultCard stay={item} onPress={() => { beginBooking?.(item.id, item.matchedTierId); router.push(`/room/${item.id}` as never); }} />} contentContainerStyle={s.list} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={s.empty}><Text style={s.emptyTitle}>No stays found</Text><Text style={s.emptyDescription}>Try another destination or adjust your dates to find a stay that works for you.</Text><Button title="Change search" size="md" fullWidth onPress={() => { resetFilters(); setSheet('criteria'); }} style={s.emptyButton} /></View>} />}
+    {(live || results.length > 0) && <Pressable style={s.filterFab} accessibilityRole="button" accessibilityLabel="Open filters" onPress={() => setSheet('filters')}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/search-fab.svg')} width={18} nativeFallback={<SlidersHorizontal size={18} color={COLORS.onPrimary} />} /><Text style={s.filterFabText}>Filters</Text></Pressable>}
 
     <BottomSheetWrapper visible={sheet !== null} onClose={closeSheet} variant={sheet === 'criteria' ? 'searchCriteria' : sheet === 'filters' ? 'searchFilters' : sheet === 'destination' ? 'searchDestination' : sheet === 'dates' ? 'searchDates' : sheet === 'guests' ? 'searchGuests' : undefined}>
       {sheet === 'criteria' && <View style={s.criteriaBody}>
         <Text style={s.criteriaTitle}>Find your stay</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Choose destination" style={s.tile} onPress={() => setSheet('destination')}><Text style={s.tileLabel}>Destination</Text><Text style={s.tileText}>{destination || 'Anywhere'}</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Choose dates" style={s.tile} onPress={() => openPicker('dates')}><Text style={s.tileLabel}>Dates</Text><Text style={s.tileText}>{criteriaDates}</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Choose guests and rooms" style={s.tile} onPress={() => openPicker('guests')}><Text style={s.tileLabel}>Guests & rooms</Text><Text style={s.tileText}>{`${adults} adults · ${children} ${children === 1 ? 'child' : 'children'} · ${rooms} room${rooms === 1 ? '' : 's'}`}</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose guests and rooms" style={s.tile} onPress={() => openPicker('guests')}><Text style={s.tileLabel}>Guests & rooms</Text><Text style={s.tileText}>{live ? `${adults} guests · 1 room` : `${adults} adults · ${children} ${children === 1 ? 'child' : 'children'} · ${rooms} room${rooms === 1 ? '' : 's'}`}</Text></Pressable>
         <Button title="Search stays" size="md" fullWidth onPress={apply} /><Pressable style={s.cancel} onPress={closeSheet} accessibilityRole="button"><Text style={s.cancelText}>Cancel</Text></Pressable>
       </View>}
       {sheet === 'destination' && <View style={s.sheetBody}>
         <Text style={s.pickerTitle}>Choose destination</Text>
-        <View style={s.searchField}><Search size={20} color={COLORS.inkSubtle} /><TextInput value={destinationQuery} onChangeText={setDestinationQuery} placeholder="Search city, country, or property" placeholderTextColor={COLORS.inkSubtle} style={s.searchInput} />{destinationQuery.length > 0 && <Pressable onPress={() => setDestinationQuery('')} accessibilityLabel="Clear destination search" accessibilityRole="button"><X size={20} color={COLORS.inkSubtle} /></Pressable>}</View>
+        <View style={s.searchField}><Search size={20} color={COLORS.inkSubtle} /><TextInput value={destinationQuery} maxLength={live ? 200 : undefined} onChangeText={setDestinationQuery} placeholder="Search city, country, or property" placeholderTextColor={COLORS.inkSubtle} style={s.searchInput} />{destinationQuery.length > 0 && <Pressable onPress={() => setDestinationQuery('')} accessibilityLabel="Clear destination search" accessibilityRole="button"><X size={20} color={COLORS.inkSubtle} /></Pressable>}</View>
         {!!destinationQuery.trim() && <Pressable accessibilityRole="button" accessibilityLabel={`Search for ${destinationQuery.trim()}`} style={s.destinationRow} onPress={() => { setDestination(destinationQuery.trim()); setDestinationQuery(''); setSheet('criteria'); }}><Search size={20} color={COLORS.primary} /><Text style={s.destinationName}>Search for “{destinationQuery.trim()}”</Text></Pressable>}
+        {live && <Pressable accessibilityRole="button" style={s.destinationRow} onPress={() => { setDestination(''); setDestinationQuery(''); setSheet('criteria'); }}>
+          <MapPin size={20} color={COLORS.primary} /><Text style={s.destinationName}>All destinations</Text>
+        </Pressable>}
         <ScrollView style={s.destinationScroll} contentContainerStyle={s.destinationList} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {availableDestinations.some((item) => item.recent) && <Text style={s.smallLabel}>Recent searches</Text>}
           {availableDestinations.filter((item) => item.recent).map((item) => <Pressable key={item.city} style={s.destinationRow} onPress={() => { setDestination(item.city); setDestinationQuery(''); setSheet('criteria'); }} accessibilityRole="button" accessibilityLabel={item.city}><MapPin size={20} color={COLORS.primary} /><View style={s.destinationCopy}><Text numberOfLines={1} style={s.destinationName}>{item.city}</Text><Text numberOfLines={1} style={s.destinationProvince}>{item.country}</Text></View></Pressable>)}
@@ -225,10 +275,11 @@ export function SearchExperience() {
       </View>}
       {sheet === 'guests' && <View style={s.sheetBody}>
         <Text style={s.pickerTitle}>Guests & rooms</Text>
-        {([{ label: 'Adults', hint: 'Age 18+', value: adults, minimum: 1, setter: setAdults }, { label: 'Children', hint: 'Ages 0–17', value: children, minimum: 0, setter: setChildren }, { label: 'Rooms', hint: 'Rooms needed', value: rooms, minimum: 1, setter: setRooms }] as const).map(({ label, hint, value, minimum, setter }) => <View key={label} style={s.counterRow}><View style={s.counterCopy}><Text numberOfLines={1} style={s.tileText}>{label}</Text><Text numberOfLines={1} style={s.counterHint}>{hint}</Text></View><View style={s.counterControls}><Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${label.toLocaleLowerCase('en-US')}`} accessibilityState={{ disabled: value <= minimum }} disabled={value <= minimum} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.max(minimum, value - 1))} aria-disabled={value <= minimum}><Text style={s.counterSymbol}>−</Text></Pressable><Text style={s.counterValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Increase ${label.toLocaleLowerCase('en-US')}`} accessibilityState={{ disabled: value >= 12 }} disabled={value >= 12} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.min(12, value + 1))} aria-disabled={value >= 12}><Text style={s.counterSymbol}>+</Text></Pressable></View></View>)}
+        {(live ? [{ label: 'Guests', hint: 'Guests sharing one room', value: adults, minimum: 1, setter: setAdults }] : [{ label: 'Adults', hint: 'Age 18+', value: adults, minimum: 1, setter: setAdults }, { label: 'Children', hint: 'Ages 0–17', value: children, minimum: 0, setter: setChildren }, { label: 'Rooms', hint: 'Rooms needed', value: rooms, minimum: 1, setter: setRooms }]).map(({ label, hint, value, minimum, setter }) => <View key={label} style={s.counterRow}><View style={s.counterCopy}><Text numberOfLines={1} style={s.tileText}>{label}</Text><Text numberOfLines={1} style={s.counterHint}>{hint}</Text></View><View style={s.counterControls}><Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${label.toLocaleLowerCase('en-US')}`} accessibilityState={{ disabled: value <= minimum }} disabled={value <= minimum} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.max(minimum, value - 1))} aria-disabled={value <= minimum}><Text style={s.counterSymbol}>−</Text></Pressable><Text style={s.counterValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Increase ${label.toLocaleLowerCase('en-US')}`} accessibilityState={{ disabled: value >= maxGuests }} disabled={value >= maxGuests} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.min(maxGuests, value + 1))} aria-disabled={value >= maxGuests}><Text style={s.counterSymbol}>+</Text></Pressable></View></View>)}
         <Button title="Apply" size="md" fullWidth textStyle={s.pickerApplyText} onPress={() => setSheet('criteria')} /><Pressable hitSlop={{ top: 6, bottom: 6 }} style={s.pickerCancel} onPress={cancelPicker} accessibilityRole="button"><Text style={s.pickerCancelText}>Cancel</Text></Pressable>
       </View>}
-      {sheet === 'filters' && <View style={s.filterBody}>
+      {sheet === 'filters' && live && <LiveFilterSheet value={editingFilters} change={setEditingFilters} apply={apply} />}
+      {sheet === 'filters' && !live && <View style={s.filterBody}>
         <View style={s.filterModalHeader}><Text style={s.filterModalTitle}>Filters</Text><Pressable accessibilityRole="button" hitSlop={8} accessibilityLabel="Reset filters" onPress={resetFilters}><Text style={s.filterModalReset}>Reset</Text></Pressable></View>
         <ScrollView ref={filterScrollRef} onContentSizeChange={() => { if (sortMenuVisible) filterScrollRef.current?.scrollToEnd({ animated: true }); }} style={{ maxHeight: Math.min(443, height * 0.525) }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
           <View style={[s.filterSection, s.priceSection]}><Text style={s.sectionTitle}>Price Range</Text>
@@ -244,7 +295,67 @@ export function SearchExperience() {
   </MotionScreen>;
 }
 
+function LiveSearchResults({ destination, filters, onChangeSearch }: { destination: string; filters: CatalogFilters; onChangeSearch: () => void }) {
+  const { trip } = useLiveState();
+  const { checkIn, checkOut, guests } = trip;
+  const query = useMemo(() => catalogQuery(destination, { checkIn, checkOut, guests }, filters), [destination, checkIn, checkOut, guests, filters]);
+  const catalog = useGuestCatalog(query);
+  return <FlatList data={catalog.catalogLoading || catalog.catalogError ? [] : catalog.catalog} contentContainerStyle={s.list}
+    showsVerticalScrollIndicator={false} keyExtractor={(item) => item.id}
+    ListHeaderComponent={<>
+      {!catalog.catalogLoading && !catalog.catalogError && <Text style={s.resultCount}>{catalog.catalog.length}{catalog.catalogHasMore ? '+' : ''} stays · {destination || 'All destinations'}</Text>}
+      {!!catalog.actionError && <><LiveMessage text={catalog.actionError} /><Button title="Refresh saved stays" onPress={catalog.retryFavorites} /></>}
+    </>}
+    renderItem={({ item }) => <View>
+      <SearchResultCard accommodation={item} onPress={() => catalog.open(item)} />
+      <PropertyFavorite id={item.id} style={s.resultFavorite} action={{ saved: catalog.favoriteIds.includes(item.id),
+        disabled: catalog.disableSave, onPress: () => void catalog.save(item.id) }} />
+    </View>}
+    ListEmptyComponent={catalog.catalogLoading ? <LiveMessage text="Loading available stays…" loading /> : catalog.catalogError ?
+      <><LiveMessage text={catalog.catalogError} /><Button title="Retry search" onPress={() => void catalog.retry()} /></> :
+      <View style={s.empty}><Text style={s.emptyTitle}>No stays found</Text><Text style={s.emptyDescription}>Try another destination, date or filter.</Text>
+        <Button title="Change search" onPress={onChangeSearch} /></View>}
+    ListFooterComponent={!catalog.catalogLoading && !catalog.catalogError && catalog.catalogHasMore ?
+      <Button title="Load more stays" loading={catalog.loadingMore} onPress={() => void catalog.loadMore()} /> : undefined} />;
+}
+
+function LiveFilterSheet({ value, change, apply }: { value: CatalogFilters; change: (next: CatalogFilters) => void; apply: () => void }) {
+  const metadata = useCatalogMetadata();
+  const valid = validPriceRange(value);
+  return <View style={s.filterBody}>
+    <View style={s.filterModalHeader}><Text style={s.filterModalTitle}>Filters</Text>
+      <Pressable accessibilityRole="button" onPress={() => change(emptyCatalogFilters)}><Text style={s.filterModalReset}>Reset</Text></Pressable></View>
+    <View style={s.filterScroll}>
+      <View style={s.filterSection}><Text style={s.sectionTitle}>Price per night (VND)</Text>
+        <Input label="Minimum" keyboardType="numeric" value={value.minPrice} onChangeText={(minPrice) => change({ ...value, minPrice })} />
+        <Input label="Maximum" keyboardType="numeric" value={value.maxPrice} onChangeText={(maxPrice) => change({ ...value, maxPrice })} />
+        {!valid && <Text accessibilityRole="alert" style={s.invalid}>Enter whole amounts and a maximum at least as large as the minimum.</Text>}
+      </View>
+      {metadata.error ? <><LiveMessage text={metadata.error} /><Button title="Retry filter options" onPress={metadata.retry} /></> :
+        !metadata.data ? <LiveMessage text="Loading filter options…" loading /> : <>
+          {metadata.data.types.length > 0 && <View style={s.filterSection}><Text style={s.sectionTitle}>Property type</Text><View style={s.optionWrap}>
+            {metadata.data.types.map((type) => <Button key={type.id} title={type.name} size="sm" variant={type.id === value.typeId ? 'primary' : 'outline'}
+              onPress={() => change({ ...value, typeId: type.id === value.typeId ? '' : type.id })} />)}
+          </View></View>}
+          {metadata.data.features.length > 0 && <View style={s.filterSection}><Text style={s.sectionTitle}>Amenities</Text>
+            {metadata.data.features.map((feature) => {
+              const selected = value.featureIds.includes(feature.id);
+              const disabled = !selected && value.featureIds.length >= 20;
+              return <Pressable disabled={disabled} key={feature.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled }} style={s.typeRow}
+                onPress={() => change({ ...value, featureIds: selected ? value.featureIds.filter((id) => id !== feature.id) : [...value.featureIds, feature.id] })}>
+                <View style={[s.checkbox, selected && s.checkboxChecked]}>{selected && <Check size={18} color={COLORS.onPrimary} />}</View>
+                <Text style={s.typeText}>{feature.name}</Text></Pressable>;
+            })}
+          </View>}
+        </>}
+    </View><View style={s.filterFooter}><Button title="Apply Filters" disabled={!valid} size="lg" fullWidth onPress={apply} /></View>
+  </View>;
+}
+
 const s = StyleSheet.create({
+  resultCount: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, marginBottom: 16 },
+  resultFavorite: { position: 'absolute', top: 6, left: 6, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgSurface },
+  invalid: { color: COLORS.error, fontFamily: TYPOGRAPHY.families.regular },
   screen: { flex: 1, backgroundColor: COLORS.bgMain },
   header: { height: SIZES.appBar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACING.sm },
   iconButton: { width: SIZES.iconButton, height: SIZES.iconButton, alignItems: 'center', justifyContent: 'center' },
