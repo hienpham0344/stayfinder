@@ -1,5 +1,18 @@
 # Kịch bản bảo vệ StayFinder
 
+## Chạy bằng một lệnh trên máy hiện tại
+
+Từ thư mục gốc, chạy `bash dev.sh`. Lệnh khởi động PostgreSQL, Spring Boot, Expo web và trang thanh toán SePay sandbox. Lần đầu, đăng nhập SePay theo mã mà CLI hiển thị và cấp quyền. Tài khoản SePay cần bật Test Mode. Lệnh tự cấu hình tài khoản ngân hàng thử, webhook và relay. Dữ liệu cùng phiên CLI nằm trong `.local/stayfinder` và được giữ lại khi chạy lần sau.
+
+1. Mở [app](http://127.0.0.1:49519), đăng ký tài khoản rồi tìm **River Hotel · Demo** hoặc **Azure Villa · Demo**.
+2. Chọn ngày tương lai và phòng còn trống. Trong **So sánh giá**, thử **Cả hai có giá** và **Agoda chưa trả giá**.
+3. Bấm **Tiếp tục đặt với StayFinder**, giữ phòng rồi tạo mã thanh toán SePay.
+4. Mở [trang thanh toán sandbox](http://127.0.0.1:49518), chọn đúng mã đơn và gửi giao dịch thử lên SePay. Trở lại app để xem đơn chuyển sang đã xác nhận.
+
+Giá so sánh là dữ liệu mẫu. Tổng tiền đặt phòng được Spring tính theo phòng và ngày đã chọn. Trang thanh toán gọi CLI SePay chính thức để tạo giao dịch sandbox. CLI relay nhận webhook có chữ ký từ SePay và chuyển tới backend trên máy. Kết nối sandbox cần Internet. [Chi tiết luồng sandbox](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery)
+
+Nhấn Ctrl+C ở terminal để dừng. Dùng `bash dev.sh --check` để kiểm tra công cụ hoặc `bash dev.sh --no-open` để khởi động mà không mở trình duyệt. Nếu phòng đã được đặt cho khoảng ngày đang chọn, chọn phòng khác hoặc đổi ngày.
+
 ## 1. Chuẩn bị môi trường demo
 
 Cần Node.js 22 LTS (22.13+), Java 21, PostgreSQL 16+, `psql` và `openssl`. Chạy các lệnh sau tại thư mục gốc. Dùng một cơ sở dữ liệu cục bộ, trống, mang tên `stayfinder_demo`. Nếu đã có PostgreSQL, tạo database này và cấu hình biến kết nối cho `psql`. Có thể dùng Docker cho một PostgreSQL riêng như sau:
@@ -36,8 +49,11 @@ export CORS_ALLOWED_ORIGINS=http://localhost:8081,http://localhost:8082
 ```bash
 curl --fail http://127.0.0.1:8080/actuator/health
 (cd Frontend && npm ci && \
-  EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080 npm run web -- --host localhost --port 8081)
+  EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080 EXPO_PUBLIC_PRICE_API_BASE_URL=mock \
+  npm run web -- --host localhost --port 8081)
 ```
+
+Mở `http://localhost:8081`, chọn phòng còn trống và ngày ở rồi bấm **So sánh giá**. Với `mock`, bạn có thể đổi giữa **Cả hai có giá** và **Agoda chưa trả giá**. Chọn **Tiếp tục đặt với StayFinder** để giữ phòng và tạo mã SePay theo giá do Spring tính.
 
 ## 2. Chuẩn bị ba vai trò và dữ liệu
 
