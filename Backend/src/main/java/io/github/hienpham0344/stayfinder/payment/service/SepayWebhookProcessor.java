@@ -1,82 +1,90 @@
 package io.github.hienpham0344.stayfinder.payment.service;
-import io.github.hienpham0344.stayfinder.booking.service.*;
-import io.github.hienpham0344.stayfinder.common.enums.*;
-import io.github.hienpham0344.stayfinder.common.exception.*;
-import io.github.hienpham0344.stayfinder.payment.entity.Payment;
-import io.github.hienpham0344.stayfinder.payment.repository.PaymentRepository;
+
+import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
+import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
 import java.math.BigDecimal;
-import java.time.Clock;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 import java.util.UUID;
 
-@Service
+/** Validates a verified SePay webhook event and normalizes it into ledger facts (no database access). */
+@Component
 public class SepayWebhookProcessor {
-    private final PaymentRepository paymentRepository;
-    private final BookingPaymentOperations bookingPaymentOperations;
+    private static final DateTimeFormatter SEPAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final String receivingAccountNumber;
-    private final Clock clock;
-    public SepayWebhookProcessor(PaymentRepository paymentRepository, BookingPaymentOperations bookingPaymentOperations,
-                                 @Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String receivingAccountNumber, Clock clock) {
-        this.paymentRepository=paymentRepository;this.bookingPaymentOperations=bookingPaymentOperations;
-        this.receivingAccountNumber=receivingAccountNumber;this.clock=clock;
+    private final JsonMapper jsonMapper;
+
+    public SepayWebhookProcessor(@Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String receivingAccountNumber, JsonMapper jsonMapper) {
+        this.receivingAccountNumber = receivingAccountNumber; this.jsonMapper = jsonMapper;
     }
-    @Transactional
-    public void process(JsonNode event) {
+
+    /** @throws Rejection for non-incoming transfers or a different receiving account (kept as a legacy anomaly, never ledgered). */
+    public IncomingTransferFacts toFacts(JsonNode event, byte[] rawBody) {
         if (!"in".equals(event.path("transferType").asText())
                 || receivingAccountNumber.isBlank()
                 || !receivingAccountNumber.equals(event.path("accountNumber").asText())) {
-            throw rejection(null,null,event,"ACCOUNT_OR_DIRECTION_MISMATCH",ErrorCode.VALIDATION_ERROR);
+            throw rejection(event, "ACCOUNT_OR_DIRECTION_MISMATCH", ErrorCode.VALIDATION_ERROR);
         }
-        UUID paymentId;
-        try {
-            paymentId = PaymentCode.toId(event.path("code").asText());
-        } catch (IllegalArgumentException exception) {
-            throw rejection(null,null,event,"INVALID_PAYMENT_CODE",ErrorCode.VALIDATION_ERROR);
-        }
-        UUID bookingId = paymentRepository.findBookingIdById(paymentId).orElse(null);
-        if (bookingId == null) {
-            throw rejection(paymentId,null,event,"PAYMENT_NOT_FOUND",ErrorCode.PAYMENT_NOT_FOUND);
-        }
-        BookingPaymentView booking = bookingPaymentOperations.findForUpdate(bookingId).orElse(null);
-        if (booking == null) {
-            throw rejection(paymentId,bookingId,event,"BOOKING_NOT_FOUND",ErrorCode.BOOKING_NOT_FOUND);
-        }
-        // Load the entity only after the booking lock: a waiting concurrent replay must see committed payment status.
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+        String id = Long.toString(event.path("id").longValue());
         BigDecimal amount = BigDecimal.valueOf(event.path("transferAmount").longValue());
-        if (payment.getAmount() == null || booking.totalPrice() == null
-                || payment.getAmount().compareTo(amount) != 0
-                || booking.totalPrice().compareTo(amount) != 0) {
-            throw rejection(paymentId,booking.id(),event,"AMOUNT_MISMATCH",ErrorCode.VALIDATION_ERROR);
-        }
-        String transactionId = Long.toString(event.path("id").longValue());
-        Payment existingTransaction = paymentRepository.findByTransactionId(transactionId).orElse(null);
-        if (existingTransaction != null) {
-            if (paymentId.equals(existingTransaction.getId())
-                    && existingTransaction.getStatus() == PaymentStatus.SUCCESS) return;
-            throw rejection(paymentId,booking.id(),event,"TRANSACTION_REUSED",ErrorCode.DUPLICATE_RESOURCE);
-        }
-        if (payment.getStatus() != PaymentStatus.PENDING || booking.status() != BookingStatus.PENDING
-                || booking.expiredAt(clock.instant())) {
-            throw rejection(paymentId,booking.id(),event,"BOOKING_NOT_PAYABLE",ErrorCode.BOOKING_INVALID_STATE);
-        }
-        payment.setTransactionId(transactionId);
-        payment.setStatus(PaymentStatus.SUCCESS);
-        paymentRepository.save(payment);
+        String code = event.path("code").asText();
+        String reference = text(event, "referenceCode", 255);
+        String brand = text(event, "gateway", 80);
+        String sub = text(event, "subAccount", 255);
+        Instant occurredAt = parseTime(event.path("transactionDate").asText(null));
+        ObjectNode facts = jsonMapper.createObjectNode();
+        facts.put("id", id);
+        facts.put("amount", amount.toPlainString());
+        facts.put("code", code);
+        facts.put("accountNumber", receivingAccountNumber);
+        if (reference != null) facts.put("referenceCode", reference);
+        if (brand != null) facts.put("gateway", brand);
+        if (sub != null) facts.put("subAccount", sub);
+        if (occurredAt != null) facts.put("occurredAt", occurredAt.toString());
+        return new IncomingTransferFacts(IncomingTransferFacts.PROVIDER, receivingAccountNumber, id, id,
+                code.length() > 255 ? code.substring(0, 255) : code, reference, brand, receivingAccountNumber, sub, amount,
+                occurredAt, IncomingTransferFacts.WEBHOOK, sha256(rawBody), jsonMapper.writeValueAsString(facts));
+    }
+
+    public static String sha256(byte[] bytes) {
         try {
-            bookingPaymentOperations.confirm(booking.id());
-        } catch (BusinessException exception) {
-            throw rejection(paymentId,booking.id(),event,"BOOKING_NOT_PAYABLE",exception.getErrorCode());
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
         }
     }
 
-    private Rejection rejection(UUID paymentId, UUID bookingId, JsonNode event, String reason, ErrorCode code) {
-        return new Rejection(code,paymentId,bookingId,Long.toString(event.path("id").longValue()),
-                BigDecimal.valueOf(event.path("transferAmount").longValue()),reason);
+    public static String sha256(String value) { return sha256(value.getBytes(StandardCharsets.UTF_8)); }
+
+    private static String text(JsonNode event, String field, int max) {
+        JsonNode node = event.path(field);
+        if (!node.isTextual() || node.asText().isBlank()) return null;
+        String value = node.asText();
+        return value.length() > max ? value.substring(0, max) : value;
+    }
+
+    private static Instant parseTime(String value) {
+        if (value == null) return null;
+        try { return LocalDateTime.parse(value, SEPAY_TIME).toInstant(ZoneOffset.ofHours(7)); }
+        catch (RuntimeException exception) { return null; }
+    }
+
+    private Rejection rejection(JsonNode event, String reason, ErrorCode code) {
+        UUID paymentId = null;
+        try { paymentId = PaymentCode.toId(event.path("code").asText()); } catch (IllegalArgumentException ignored) { /* unknown */ }
+        return new Rejection(code, paymentId, null, Long.toString(event.path("id").longValue()),
+                BigDecimal.valueOf(event.path("transferAmount").longValue()), reason);
     }
 
     public static class Rejection extends BusinessException {
@@ -85,8 +93,9 @@ public class SepayWebhookProcessor {
         private final String transactionId;
         private final BigDecimal amount;
         private final String reason;
-        public Rejection(ErrorCode code,UUID paymentId,UUID bookingId,String transactionId,BigDecimal amount,String reason) {
-            super(code);this.paymentId=paymentId;this.bookingId=bookingId;this.transactionId=transactionId;this.amount=amount;this.reason=reason;
+        public Rejection(ErrorCode code, UUID paymentId, UUID bookingId, String transactionId, BigDecimal amount, String reason) {
+            super(code); this.paymentId = paymentId; this.bookingId = bookingId; this.transactionId = transactionId;
+            this.amount = amount; this.reason = reason;
         }
         public UUID paymentId() { return paymentId; }
         public UUID bookingId() { return bookingId; }
