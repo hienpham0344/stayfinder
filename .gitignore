@@ -23,8 +23,11 @@ Backend/docs/*
 Backend/docs/evidence/*
 !Backend/docs/evidence/*.json
 !Backend/docs/evidence/*.md
+!Backend/docs/evidence/*.png
 
 # Environment
+.local/
+scripts/__pycache__/
 .env
 .env.*
 !.env.example
