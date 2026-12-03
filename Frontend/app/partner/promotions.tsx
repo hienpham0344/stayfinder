@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
   PARTNER_THEME,
   PartnerActionButton,
   PartnerBadge,
+  PartnerChoices,
+  PartnerEmptyState,
+  PartnerLoadState,
+  PartnerPageControls,
+  partnerError,
+  usePartnerPage,
   PartnerNotice,
   PartnerPanel,
   PartnerScreen,
@@ -12,7 +18,9 @@ import {
 import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { CalendarDays, Gift, Plus, Sparkles, Tag, TrendingUp, X } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
-import { apiEnabled } from '../../services/api';
+import { apiEnabled, ApiError, stayApi } from '../../services/api';
+import { useLiveState } from '../../state/LiveState';
+import { validIsoDate, vietnamDate } from '../../components/partner/partnerForms';
 
 type PartnerPromo = {
   id: string;
@@ -24,6 +32,9 @@ type PartnerPromo = {
   limit: number;
   validUntil: string;
   active: boolean;
+  accommodationName?: string;
+  version?: number;
+  reserved?: number;
 };
 
 const INITIAL_PROMOS: PartnerPromo[] = [
@@ -63,163 +74,130 @@ const INITIAL_PROMOS: PartnerPromo[] = [
 ];
 
 export default function PartnerPromotionsScreen() {
-  const [promos, setPromos] = useState<PartnerPromo[]>(INITIAL_PROMOS);
+  const { token } = useLiveState();
+  const [demoPromos, setDemoPromos] = useState<PartnerPromo[]>(apiEnabled ? [] : INITIAL_PROMOS);
   const [showForm, setShowForm] = useState(false);
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [discount, setDiscount] = useState('15');
   const [minSpend, setMinSpend] = useState('2000000');
-  const [validUntil, setValidUntil] = useState('31/12/2026');
+  const [usageLimit, setUsageLimit] = useState('50');
+  const [validUntil, setValidUntil] = useState(vietnamDate(new Date(Date.now() + 30 * 86400000)));
+  const [propertyId, setPropertyId] = useState('');
+  const [propertyPage, setPropertyPage] = useState(0);
+  const [page, setPage] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const properties = usePartnerPage(apiEnabled ? token : null, propertyPage, stayApi.partnerAccommodations);
+  const load = useCallback((currentToken: string, currentPage: number) => stayApi.partnerPromotions(currentToken, currentPage, propertyId || undefined), [propertyId]);
+  const resource = usePartnerPage(apiEnabled ? token : null, page, load);
+  const promos: PartnerPromo[] = apiEnabled ? (resource.data?.content ?? []).map((item) => ({ ...item, limit: item.usageLimit })) : demoPromos;
+  const activeCount = promos.filter((promo) => promo.active && (!apiEnabled || promo.validUntil >= vietnamDate())).length;
+  const totalUsed = promos.reduce((sum, promo) => sum + promo.used, 0);
+  const avgDiscount = promos.length ? Math.round(promos.reduce((sum, promo) => sum + promo.discountPercent, 0) / promos.length) : 0;
+  const hasData = !apiEnabled || !!resource.data;
 
-  const activeCount = promos.filter((p) => p.active).length;
-  const totalUsed = promos.reduce((sum, p) => sum + p.used, 0);
-  const avgDiscount = promos.length > 0
-    ? Math.round(promos.reduce((sum, p) => sum + p.discountPercent, 0) / promos.length)
-    : 0;
-
-  const createPromo = () => {
-    const percent = Number(discount);
-    const min = Number(minSpend);
-    if (!code.trim() || !title.trim() || !Number.isFinite(percent) || percent < 1 || percent > 80 || !Number.isFinite(min) || min < 0) {
-      setError('Nhập mã voucher, tên chương trình, mức giảm từ 1–80% và đơn tối thiểu hợp lệ.');
+  const createPromo = async () => {
+    if (busy || (apiEnabled && !token)) return;
+    const percent = Number(discount), minimum = Number(minSpend), limit = Number(usageLimit);
+    if (!code.trim() || !title.trim() || !Number.isInteger(percent) || percent < 1 || percent > 80
+        || !Number.isSafeInteger(minimum) || minimum < 0 || !Number.isSafeInteger(limit) || limit < 1
+        || !validIsoDate(validUntil) || validUntil < vietnamDate() || (apiEnabled && !propertyId)) {
+      setError('Chọn chỗ nghỉ, nhập mã/tên chương trình, mức giảm nguyên 1–80%, đơn tối thiểu không âm, lượt dùng dương và ngày hết hạn hợp lệ.');
       return;
     }
-    const created: PartnerPromo = {
-      id: `pr-${Date.now()}`,
-      code: code.trim().toUpperCase(),
-      title: title.trim(),
-      discountPercent: percent,
-      minSpend: min,
-      used: 0,
-      limit: 50,
-      validUntil: validUntil.trim() || '31/12/2026',
-      active: true,
-    };
-    setPromos((current) => [created, ...current]);
-    setShowForm(false);
-    setCode('');
-    setTitle('');
-    setError('');
-    setNotice(`Đã tạo và kích hoạt mã khuyến mãi ${created.code}.`);
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const request = { accommodationId: propertyId, code: code.trim().toUpperCase(), title: title.trim(),
+        discountPercent: percent, minSpend: minimum, usageLimit: limit, validUntil };
+      if (apiEnabled && token) { await stayApi.createPartnerPromotion(request, token); setPage(0); resource.refresh(); }
+      else setDemoPromos((current) => [{ ...request, id: `pr-${Date.now()}`, used: 0, limit, active: true }, ...current]);
+      setShowForm(false); setCode(''); setTitle(''); setNotice(`Đã tạo và kích hoạt mã khuyến mãi ${request.code}.`);
+    } catch (failure) { setError(partnerError(failure, 'Không thể tạo mã khuyến mãi.')); }
+    finally { setBusy(false); }
   };
 
-  const togglePromo = (id: string) => {
-    setPromos((current) => current.map((p) => (p.id === id ? { ...p, active: !p.active } : p)));
+  const togglePromo = async (promo: PartnerPromo) => {
+    if (busy || (apiEnabled && !token)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (apiEnabled && token) {
+        await stayApi.setPartnerPromotionActive(promo.id, { active: !promo.active, version: promo.version! }, token);
+        resource.refresh();
+      } else setDemoPromos((current) => current.map((item) => item.id === promo.id ? { ...item, active: !item.active } : item));
+      setNotice(promo.active ? 'Đã tạm dừng mã. Giá các đơn đang giữ được giữ nguyên.' : 'Đã kích hoạt lại mã khuyến mãi.');
+    } catch (failure) {
+      setError(partnerError(failure, 'Không thể cập nhật mã khuyến mãi.'));
+      if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') resource.refresh();
+    } finally { setBusy(false); }
   };
 
   return (
-    <PartnerScreen
-      title="Khuyến mãi & Voucher"
-      description="Tạo mã ưu đãi riêng cho chỗ nghỉ để tăng tỉ lệ lấp đầy phòng mùa thấp điểm và cuối tuần."
-      action={
-        showForm ? (
-          <PartnerActionButton
-            title="Đóng biểu mẫu"
-            variant="secondary"
-            icon={<X size={15} color={PARTNER_THEME.ink} />}
-            onPress={() => { setShowForm(false); setError(''); }}
-          />
-        ) : (
-          <PartnerActionButton
-            title="Tạo mã khuyến mãi"
-            icon={<Plus size={16} color="#FFFFFF" />}
-            onPress={() => { setShowForm(true); setNotice(''); }}
-          />
-        )
-      }
-    >
-      {apiEnabled ? (
-        <PartnerNotice
-          text="Chức năng quản lý voucher riêng cho đối tác đang hiển thị ở chế độ xem trước. Đối tác cũng có thể chỉnh trực tiếp giá mỗi đêm trong Phòng & Bảng giá."
-          tone="info"
-        />
-      ) : null}
-
+    <PartnerScreen title="Khuyến mãi & Voucher" description="Tạo mã ưu đãi riêng cho từng chỗ nghỉ. Khách có thể dùng cùng voucher đổi điểm."
+      action={<PartnerActionButton title={showForm ? 'Đóng biểu mẫu' : 'Tạo mã khuyến mãi'}
+        variant={showForm ? 'secondary' : 'primary'} disabled={busy}
+        icon={showForm ? <X size={15} color={PARTNER_THEME.ink} /> : <Plus size={16} color="#FFFFFF" />}
+        onPress={() => { setShowForm(!showForm); setError(''); setNotice(''); }} />}>
+      {apiEnabled && <PartnerPanel heading="Chỗ nghỉ áp dụng">
+        <PartnerLoadState {...properties} retry={properties.refresh} />
+        <PartnerChoices selected={propertyId} options={[
+          ['', 'Tất cả chỗ nghỉ'], ...(properties.data?.content ?? []).map((property) => [property.id, property.name] as const),
+        ]} onSelect={(id) => { if (!busy) { setPropertyId(id); setPage(0); setError(''); } }} />
+        <PartnerPageControls page={propertyPage} totalPages={properties.data?.totalPages ?? 0} onPage={(next) => {
+          if (!busy) { setPropertyPage(next); setPropertyId(''); setPage(0); }
+        }} />
+        {showForm && !propertyId && <PartnerNotice text="Chọn một chỗ nghỉ trước khi tạo mã." tone="info" />}
+      </PartnerPanel>}
       <View style={styles.kpiGrid}>
-        <PartnerStatCard label="Chương trình đang chạy" value={String(activeCount)} hint="Đang mở" icon={Sparkles} tone="success" />
-        <PartnerStatCard label="Tổng lượt áp dụng" value={String(totalUsed)} hint="Đơn đã dùng" icon={TrendingUp} tone="info" />
-        <PartnerStatCard label="Mức ưu đãi trung bình" value={`${avgDiscount}%`} hint="Hấp dẫn" icon={Gift} tone="warning" />
+        <PartnerStatCard label={apiEnabled ? 'Đang chạy (trang này)' : 'Chương trình đang chạy'} value={hasData ? String(activeCount) : '—'} icon={Sparkles} tone="success" />
+        <PartnerStatCard label={apiEnabled ? 'Lượt dùng (trang này)' : 'Tổng lượt áp dụng'} value={hasData ? String(totalUsed) : '—'} icon={TrendingUp} tone="info" />
+        <PartnerStatCard label={apiEnabled ? 'Giảm trung bình (trang này)' : 'Mức giảm trung bình'} value={hasData ? `${avgDiscount}%` : '—'} icon={Gift} tone="warning" />
       </View>
-
       {notice ? <PartnerNotice text={notice} tone="success" /> : null}
-
-      {showForm && (
-        <PartnerPanel heading="Tạo chương trình ưu đãi mới" subtitle="Khách hàng có thể nhập mã này tại bước thanh toán đặt phòng.">
-          <View style={styles.formGrid}>
-            <View style={styles.formCol}>
-              <LiveField label="Mã voucher (VD: TET2027)" value={code} onChangeText={setCode} />
-            </View>
-            <View style={styles.formCol}>
-              <LiveField label="Tên chương trình" value={title} onChangeText={setTitle} />
-            </View>
+      {error ? <PartnerNotice text={error} tone="danger" /> : null}
+      {showForm && <PartnerPanel heading="Tạo mã khuyến mãi" subtitle="Mã áp dụng cho một chỗ nghỉ. Điều kiện đơn tối thiểu tính theo giá gốc; hạn dùng đến hết ngày theo giờ Việt Nam.">
+        <View style={styles.formGrid}>
+          <View style={styles.formCol}><LiveField label="Mã khuyến mãi" value={code} onChangeText={setCode} /></View>
+          <View style={styles.formCol}><LiveField label="Tên chương trình" value={title} onChangeText={setTitle} /></View>
+        </View>
+        <View style={styles.formGrid}>
+          <View style={styles.formColSmall}><LiveField label="Giảm (%)" keyboardType="numeric" value={discount} onChangeText={setDiscount} /></View>
+          <View style={styles.formColSmall}><LiveField label="Đơn tối thiểu (VND)" keyboardType="numeric" value={minSpend} onChangeText={setMinSpend} /></View>
+          <View style={styles.formColSmall}><LiveField label="Giới hạn lượt dùng" keyboardType="numeric" value={usageLimit} onChangeText={setUsageLimit} /></View>
+          <View style={styles.formColSmall}><LiveField label="Hạn sử dụng (YYYY-MM-DD)" value={validUntil} onChangeText={setValidUntil} /></View>
+        </View>
+        <View style={styles.formActions}>
+          <PartnerActionButton title={busy ? 'Đang tạo…' : 'Kích hoạt ngay'} disabled={busy || (apiEnabled && !propertyId)} onPress={() => void createPromo()} />
+          <PartnerActionButton title="Hủy" variant="secondary" disabled={busy} onPress={() => { setShowForm(false); setError(''); }} />
+        </View>
+      </PartnerPanel>}
+      {apiEnabled && <PartnerLoadState {...resource} retry={resource.refresh} />}
+      {!resource.loading && !resource.error && promos.length === 0 && <PartnerEmptyState icon={Gift} title="Chưa có mã khuyến mãi"
+        description="Tạo mã đầu tiên cho chỗ nghỉ của bạn." />}
+      <View style={styles.grid}>{promos.map((promo) => {
+        const pct = Math.min(100, Math.round(promo.used / Math.max(1, promo.limit) * 100));
+        const expired = apiEnabled && promo.validUntil < vietnamDate();
+        return <PartnerPanel key={promo.id} style={styles.promoCard}>
+          <View style={styles.cardTop}><View style={styles.codePill}><Tag size={14} color={PARTNER_THEME.primary} /><Text style={styles.codeText}>{promo.code}</Text></View>
+            <PartnerBadge label={expired ? 'Hết hạn' : promo.active ? 'Đang hoạt động' : 'Tạm dừng'} tone={expired ? 'warning' : promo.active ? 'success' : 'neutral'} />
           </View>
-          <View style={styles.formGrid}>
-            <View style={styles.formColSmall}>
-              <LiveField label="Mức giảm (%)" keyboardType="numeric" value={discount} onChangeText={setDiscount} />
-            </View>
-            <View style={styles.formCol}>
-              <LiveField label="Đơn tối thiểu (VND)" keyboardType="numeric" value={minSpend} onChangeText={setMinSpend} />
-            </View>
-            <View style={styles.formColSmall}>
-              <LiveField label="Hạn sử dụng" value={validUntil} onChangeText={setValidUntil} />
-            </View>
+          <View style={styles.cardBody}>
+            <Text style={styles.promoTitle}>{promo.title}</Text>
+            {promo.accommodationName && <Text style={styles.minSpendText}>{promo.accommodationName}</Text>}
+            <View style={styles.discountRow}><Text style={styles.discountBig}>Giảm {promo.discountPercent}%</Text><Text style={styles.minSpendText}>Đơn từ {formatVnd(promo.minSpend)}</Text></View>
+            <View style={styles.dateRow}><CalendarDays size={13} color={PARTNER_THEME.muted} /><Text style={styles.dateText}>Hiệu lực đến {promo.validUntil}</Text></View>
           </View>
-          {error ? <PartnerNotice text={error} tone="danger" /> : null}
-          <View style={styles.formActions}>
-            <PartnerActionButton title="Kích hoạt ngay" onPress={createPromo} />
-            <PartnerActionButton title="Hủy" variant="secondary" onPress={() => { setShowForm(false); setError(''); }} />
+          <View style={styles.progressSection}>
+            <View style={styles.progressHeader}><Text style={styles.progressLabel}>Lượt đã thanh toán</Text><Text style={styles.progressValue}>{promo.used} / {promo.limit} lượt ({pct}%)</Text></View>
+            <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${pct}%` }]} /></View>
+            {!!promo.reserved && <Text style={styles.dateText}>{promo.reserved} lượt đang giữ cho đơn chờ thanh toán</Text>}
           </View>
-        </PartnerPanel>
-      )}
-
-      <View style={styles.grid}>
-        {promos.map((promo) => {
-          const pct = Math.min(100, Math.round((promo.used / Math.max(1, promo.limit)) * 100));
-          return (
-            <PartnerPanel key={promo.id} style={styles.promoCard}>
-              <View style={styles.cardTop}>
-                <View style={styles.codePill}>
-                  <Tag size={14} color={PARTNER_THEME.primary} />
-                  <Text style={styles.codeText}>{promo.code}</Text>
-                </View>
-                <PartnerBadge label={promo.active ? 'Đang hoạt động' : 'Tạm dừng'} tone={promo.active ? 'success' : 'neutral'} />
-              </View>
-
-              <View style={styles.cardBody}>
-                <Text style={styles.promoTitle}>{promo.title}</Text>
-                <View style={styles.discountRow}>
-                  <Text style={styles.discountBig}>Giảm {promo.discountPercent}%</Text>
-                  <Text style={styles.minSpendText}>Đơn từ {formatVnd(promo.minSpend)}</Text>
-                </View>
-                <View style={styles.dateRow}>
-                  <CalendarDays size={13} color={PARTNER_THEME.muted} />
-                  <Text style={styles.dateText}>Hiệu lực đến {promo.validUntil}</Text>
-                </View>
-              </View>
-
-              <View style={styles.progressSection}>
-                <View style={styles.progressHeader}>
-                  <Text style={styles.progressLabel}>Lượt sử dụng</Text>
-                  <Text style={styles.progressValue}>{promo.used} / {promo.limit} lượt ({pct}%)</Text>
-                </View>
-                <View style={styles.progressTrack}>
-                  <View style={[styles.progressFill, { width: `${pct}%` }]} />
-                </View>
-              </View>
-
-              <View style={styles.cardFooter}>
-                <PartnerActionButton
-                  title={promo.active ? 'Tạm dừng' : 'Kích hoạt lại'}
-                  variant={promo.active ? 'secondary' : 'soft'}
-                  onPress={() => togglePromo(promo.id)}
-                />
-              </View>
-            </PartnerPanel>
-          );
-        })}
-      </View>
+          <View style={styles.cardFooter}><PartnerActionButton title={promo.active ? 'Tạm dừng' : 'Kích hoạt lại'}
+            variant={promo.active ? 'secondary' : 'soft'} disabled={busy || (expired && !promo.active)} onPress={() => void togglePromo(promo)} /></View>
+        </PartnerPanel>;
+      })}</View>
+      {apiEnabled && <PartnerPageControls page={page} totalPages={resource.data?.totalPages ?? 0} onPage={(next) => { if (!busy) setPage(next); }} />}
     </PartnerScreen>
   );
 }

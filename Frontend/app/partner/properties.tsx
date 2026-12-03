@@ -20,8 +20,9 @@ import {
 import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { ArrowRight, BedDouble, Building2, MapPin, Plus, X } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
-import { stayApi } from '../../services/api';
+import { ApiError, apiEnabled, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
+import { propertyWrite, type PropertyEditDetail } from '../../components/partner/partnerForms';
 
 const FILTERS = [
   ['ALL', 'Tất cả'],
@@ -48,6 +49,9 @@ export default function PartnerPropertiesScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<PropertyEditDetail | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [confirmDeactivate, setConfirmDeactivate] = useState('');
 
   const loadProperties = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerAccommodations(currentToken, currentPage, status === 'ALL' ? undefined : status), [status]);
@@ -56,6 +60,34 @@ export default function PartnerPropertiesScreen() {
   const accommodationTypes = catalog.data?.accommodationTypes ?? [];
 
   const update = (field: keyof typeof form, value: string) => setForm((current) => ({ ...current, [field]: value }));
+
+  const edit = async (id: string) => {
+    if (!token || submitting) return;
+    setSubmitting(true); setActionError(''); setFormError(''); setNotice('');
+    try {
+      const found = await stayApi.partnerAccommodation(id, token);
+      setEditing(found);
+      setForm({ name: found.accommodation.name, address: found.accommodation.address,
+        description: found.accommodation.description ?? '', price: String(found.accommodation.basePrice),
+        typeId: found.accommodation.typeId ?? '', image: found.imageUrls[0] ?? '' });
+      setShowForm(true);
+    } catch (error) { setActionError(partnerError(error, 'Không thể tải thông tin chỗ nghỉ.')); }
+    finally { setSubmitting(false); }
+  };
+
+  const deactivate = async (id: string, version: number) => {
+    if (!token || submitting) return;
+    setSubmitting(true); setActionError(''); setNotice('');
+    try {
+      await stayApi.partnerDeactivateAccommodation(id, { version }, token);
+      setConfirmDeactivate(''); setNotice('Đã ngừng hoạt động chỗ nghỉ. Các đơn đã đặt được giữ nguyên.');
+      if (editing?.accommodation.id === id) { setShowForm(false); setEditing(null); }
+      properties.refresh();
+    } catch (error) {
+      setActionError(partnerError(error, 'Không thể ngừng hoạt động chỗ nghỉ.'));
+      if (error instanceof ApiError && error.code === 'CONCURRENT_UPDATE') { setConfirmDeactivate(''); properties.refresh(); }
+    } finally { setSubmitting(false); }
+  };
 
   const create = async () => {
     if (!token || submitting) return;
@@ -68,23 +100,22 @@ export default function PartnerPropertiesScreen() {
     setNotice('');
     setSubmitting(true);
     try {
-      await stayApi.partnerCreateAccommodation({
-        name: form.name.trim(),
-        address: form.address.trim(),
-        description: form.description.trim() || null,
-        typeId: form.typeId,
-        basePrice,
-        imageUrls: form.image.trim() ? [form.image.trim()] : [],
-        featureIds: [],
-      }, token);
+      const payload = propertyWrite(form, editing);
+      if (editing) await stayApi.partnerUpdateAccommodation(editing.accommodation.id, payload, token);
+      else await stayApi.partnerCreateAccommodation(payload, token);
       setStatus('PENDING');
       setPage(0);
       properties.refresh();
       setNotice('Đã gửi chỗ nghỉ để quản trị viên kiểm duyệt.');
       setShowForm(false);
       setForm(emptyForm);
+      setEditing(null);
     } catch (error) {
       setFormError(partnerError(error, 'Không thể tạo chỗ nghỉ.'));
+      if (error instanceof ApiError && error.code === 'CONCURRENT_UPDATE') {
+        setShowForm(false); setEditing(null); properties.refresh();
+        setActionError('Chỗ nghỉ đã được cập nhật ở phiên khác. Danh sách đã làm mới; mở Chỉnh sửa để kiểm tra thông tin mới.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -102,21 +133,24 @@ export default function PartnerPropertiesScreen() {
             title="Đóng biểu mẫu"
             variant="secondary"
             icon={<X size={15} color={PARTNER_THEME.ink} />}
+            disabled={submitting}
             onPress={() => { setShowForm(false); setFormError(''); }}
           />
         ) : (
           <PartnerActionButton
             title="Thêm chỗ nghỉ mới"
             icon={<Plus size={16} color="#FFFFFF" />}
-            onPress={() => { setNotice(''); setShowForm(true); }}
+            disabled={submitting}
+            onPress={() => { setNotice(''); setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
           />
         )
       }
     >
       {notice ? <PartnerNotice text={notice} tone="success" /> : null}
+      {actionError ? <PartnerNotice text={actionError} tone="danger" /> : null}
 
       {showForm && (
-        <PartnerPanel heading="Đăng ký chỗ nghỉ mới" subtitle="Điền thông tin cơ bản để gửi yêu cầu xét duyệt hiển thị trên StayFinder.">
+        <PartnerPanel heading={editing ? 'Chỉnh sửa chỗ nghỉ' : 'Đăng ký chỗ nghỉ mới'} subtitle="Thông tin được gửi lại để quản trị viên xét duyệt hiển thị trên StayFinder.">
           <PartnerLoadState {...catalog} retry={catalog.refresh} />
           {catalog.data && accommodationTypes.length === 0 ? (
             <PartnerNotice text="Chưa có loại chỗ nghỉ trong danh mục." tone="warning" />
@@ -140,6 +174,7 @@ export default function PartnerPropertiesScreen() {
           <LiveField label="Địa chỉ chi tiết" value={form.address} onChangeText={(value) => update('address', value)} />
           <LiveField label="Mô tả nổi bật" value={form.description} onChangeText={(value) => update('description', value)} />
           <LiveField label="URL ảnh bìa (không bắt buộc)" value={form.image} onChangeText={(value) => update('image', value)} />
+          {editing && <Text style={styles.descText}>Các ảnh còn lại và tiện ích hiện có được giữ nguyên.</Text>}
           {formError ? <PartnerNotice text={formError} tone="danger" /> : null}
           <View style={styles.formActions}>
             <PartnerActionButton
@@ -179,7 +214,7 @@ export default function PartnerPropertiesScreen() {
             <PartnerActionButton
               title="Thêm chỗ nghỉ"
               icon={<Plus size={15} color="#FFFFFF" />}
-              onPress={() => { setNotice(''); setShowForm(true); }}
+              onPress={() => { setNotice(''); setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
             />
           ) : undefined}
         />
@@ -222,6 +257,16 @@ export default function PartnerPropertiesScreen() {
                     onPress={() => router.push({ pathname: '/partner/rooms', params: { accommodationId: property.id } })}
                   />
                 </View>
+                {apiEnabled && <View style={styles.formActions}>
+                  <PartnerActionButton title="Chỉnh sửa" variant="secondary" disabled={submitting} onPress={() => void edit(property.id)} />
+                  {property.status !== 'INACTIVE' && <PartnerActionButton title="Ngừng hoạt động" variant="secondary" disabled={submitting}
+                    onPress={() => setConfirmDeactivate(property.id)} />}
+                </View>}
+                {confirmDeactivate === property.id && <View style={styles.formActions}>
+                  <Text style={styles.descText}>Ngừng nhận đơn mới cho chỗ nghỉ này?</Text>
+                  <PartnerActionButton title="Xác nhận ngừng" disabled={submitting} onPress={() => void deactivate(property.id, property.version)} />
+                  <PartnerActionButton title="Hủy" variant="secondary" disabled={submitting} onPress={() => setConfirmDeactivate('')} />
+                </View>}
               </PartnerPanel>
             );
           })}

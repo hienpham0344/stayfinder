@@ -12,14 +12,16 @@ import {
   PartnerPageControls,
   PartnerPanel,
   PartnerScreen,
+  partnerError,
   usePartnerPage,
   usePartnerResource,
 } from '../../components/dashboard/PartnerWorkspace';
-import { formatVnd } from '../../components/live/LiveUi';
+import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { BedDouble, Building2, CalendarDays, ChevronDown, ChevronRight, Search, Users } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
-import { stayApi } from '../../services/api';
+import { apiEnabled, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
+import { vietnamInstant } from '../../components/partner/partnerForms';
 
 const STATUSES = [
   ['ALL', 'Tất cả'],
@@ -37,7 +39,7 @@ const STATUS_META: Record<string, { label: string; tone: PartnerBadgeTone }> = {
   CANCELLED: { label: 'Đã hủy', tone: 'danger' },
 };
 
-const timeFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+const timeFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 const calendarFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'UTC' });
 
 function formatDate(value: string | null, format: Intl.DateTimeFormat) {
@@ -51,27 +53,58 @@ export default function PartnerBookingsScreen() {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState('');
+  const [paymentPage, setPaymentPage] = useState(0);
+  const [deferUntil, setDeferUntil] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const load = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerBookings(currentToken, currentPage, status === 'ALL' ? undefined : status), [status]);
   const loadDetail = useCallback((currentToken: string) => stayApi.partnerBooking(selection, currentToken), [selection]);
   const bookings = usePartnerPage(token, page, load);
   const detail = usePartnerResource(selection ? token : null, loadDetail);
+  const loadPayments = useCallback((currentToken: string, currentPage: number) =>
+    stayApi.partnerPayments(currentToken, currentPage, selection), [selection]);
+  const payments = usePartnerPage(apiEnabled && selection ? token : null, paymentPage, loadPayments);
   const searchTerm = search.trim().toLowerCase();
   const visibleBookings = bookings.data?.content.filter((item) => item.id.toLowerCase().includes(searchTerm));
+
+  const select = (id: string) => {
+    if (busy) return;
+    setSelection(id); setPaymentPage(0); setDeferUntil(''); setReason(''); setNotice(''); setActionError('');
+  };
+
+  const defer = async () => {
+    if (!token || !selection || busy) return;
+    const instant = vietnamInstant(deferUntil);
+    if (!instant || Date.parse(instant) <= Date.now() || Date.parse(instant) > Date.now() + 86400000
+        || !reason.trim() || reason.trim().length > 500) {
+      setActionError('Nhập thời điểm trong 24 giờ tới (YYYY-MM-DD HH:mm, giờ Việt Nam) và lý do tối đa 500 ký tự.');
+      return;
+    }
+    setBusy(true); setActionError(''); setNotice('');
+    try {
+      const result = await stayApi.partnerDeferCompletion(selection, { deferUntil: instant, reason: reason.trim() }, token);
+      setNotice(`Đã hoãn tự động hoàn tất đến ${formatDate(result.deferredUntil, timeFormat)} (giờ Việt Nam).`);
+      setDeferUntil(''); setReason(''); detail.refresh(); bookings.refresh();
+    } catch (failure) { setActionError(partnerError(failure, 'Không thể hoãn hoàn tất đơn.')); }
+    finally { setBusy(false); }
+  };
 
   return (
     <PartnerScreen
       title="Đơn đặt phòng"
       description="Theo dõi trạng thái thanh toán, kiểm tra chi tiết lưu trú và lịch sử đặt phòng của khách."
-      action={<PartnerActionButton title="Làm mới" variant="secondary" onPress={bookings.refresh} />}
+      action={<PartnerActionButton title="Làm mới" variant="secondary" disabled={busy} onPress={() => { bookings.refresh(); detail.refresh(); payments.refresh(); }} />}
     >
       <PartnerPanel>
         <View style={styles.filterStack}>
           <PartnerChoices
             options={STATUSES}
             selected={status}
-            onSelect={(next) => { setStatus(next); setPage(0); setSelection(''); }}
+            onSelect={(next) => { if (!busy) { setStatus(next); setPage(0); select(''); } }}
           />
           <View style={styles.searchWrap}>
             <Search size={16} color={PARTNER_THEME.muted} />
@@ -80,7 +113,8 @@ export default function PartnerBookingsScreen() {
               placeholder="Tìm nhanh theo mã đơn (ví dụ: bk-1001)…"
               placeholderTextColor={PARTNER_THEME.muted}
               value={search}
-              onChangeText={(value) => { setSearch(value); setSelection(''); }}
+              editable={!busy}
+              onChangeText={(value) => { setSearch(value); select(''); }}
               style={styles.searchInput}
             />
           </View>
@@ -124,7 +158,8 @@ export default function PartnerBookingsScreen() {
                       title={expanded ? 'Thu gọn' : 'Xem chi tiết'}
                       variant={expanded ? 'soft' : 'secondary'}
                       icon={expanded ? <ChevronDown size={15} color={PARTNER_THEME.primary} /> : <ChevronRight size={15} color={PARTNER_THEME.ink} />}
-                      onPress={() => setSelection(expanded ? '' : booking.id)}
+                      disabled={busy}
+                      onPress={() => select(expanded ? '' : booking.id)}
                     />
                   </View>
                 </View>
@@ -167,6 +202,37 @@ export default function PartnerBookingsScreen() {
                         <Text style={styles.linePrice}>{formatVnd(line.subtotal)}</Text>
                       </View>
                     ))}
+                    {apiEnabled && <View style={styles.filterStack}>
+                      {(detail.data?.booking.promotionDiscountAmount ?? 0) > 0 && <Text style={styles.metaText}>
+                        Mã Partner {detail.data?.booking.promotionCode}: −{formatVnd(detail.data!.booking.promotionDiscountAmount!)}
+                      </Text>}
+                      {(detail.data?.booking.rewardDiscountAmount ?? 0) > 0 && <Text style={styles.metaText}>
+                        Voucher đổi điểm: −{formatVnd(detail.data!.booking.rewardDiscountAmount!)}
+                      </Text>}
+                      <Text style={styles.lineTitle}>Lịch sử thanh toán</Text>
+                      <PartnerLoadState {...payments} retry={payments.refresh} />
+                      {payments.data?.content.length === 0 && <Text style={styles.metaText}>Chưa có yêu cầu thanh toán.</Text>}
+                      {payments.data?.content.map((payment) => <View key={payment.id} style={styles.lineCard}>
+                        <View style={styles.lineLeft}>
+                          <Text style={styles.lineTitle}>{payment.status === 'SUCCESS' ? 'Đã thanh toán' : payment.status === 'PENDING' ? 'Chờ thanh toán' : payment.status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Thất bại'}</Text>
+                          <Text style={styles.metaText}>{formatDate(payment.createdAt, timeFormat)}</Text>
+                          {payment.transactionId && <Text style={styles.metaText}>Giao dịch: {payment.transactionId}</Text>}
+                        </View><Text style={styles.linePrice}>{formatVnd(payment.amount)}</Text>
+                      </View>)}
+                      <PartnerPageControls page={paymentPage} totalPages={payments.data?.totalPages ?? 0} onPage={setPaymentPage} />
+                    </View>}
+                    {notice && <PartnerNotice text={notice} tone="success" />}
+                    {actionError && <PartnerNotice text={actionError} tone="danger" />}
+                    {apiEnabled && detail.data?.booking.status === 'CONFIRMED' && <View style={styles.filterStack}>
+                      <Text style={styles.lineTitle}>Hoãn tự động hoàn tất lưu trú</Text>
+                      {detail.data.booking.completionDeferredUntil && <PartnerNotice
+                        text={`Hạn hoãn hiện tại: ${formatDate(detail.data.booking.completionDeferredUntil, timeFormat)}. ${detail.data.booking.completionDeferralReason ?? ''}`}
+                        tone="info" />}
+                      <Text style={styles.metaText}>Dùng khi cần kiểm tra lưu trú trước khi đơn tự hoàn tất. Thời điểm hoãn tối đa 24 giờ kể từ hiện tại.</Text>
+                      <LiveField label="Hoãn đến (YYYY-MM-DD HH:mm, giờ Việt Nam)" value={deferUntil} onChangeText={setDeferUntil} />
+                      <LiveField label="Lý do hoãn hoàn tất" value={reason} onChangeText={setReason} />
+                      <PartnerActionButton title={busy ? 'Đang lưu…' : 'Hoãn hoàn tất'} disabled={busy} onPress={() => void defer()} />
+                    </View>}
                   </View>
                 )}
               </PartnerPanel>
@@ -178,7 +244,7 @@ export default function PartnerBookingsScreen() {
       <PartnerPageControls
         page={page}
         totalPages={bookings.data?.totalPages ?? 0}
-        onPage={(next) => { setPage(next); setSelection(''); }}
+        onPage={(next) => { if (!busy) { setPage(next); select(''); } }}
       />
     </PartnerScreen>
   );
