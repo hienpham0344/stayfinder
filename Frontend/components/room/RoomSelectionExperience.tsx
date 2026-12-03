@@ -11,6 +11,8 @@ import { useBookingDraft } from '../../state/AppState';
 import { availableRoom, formatMoney, quoteBooking, roomCanHost, travelNights, validTravelDates } from '../../utils/frontendState';
 import { MissingStay } from '../ui/MissingStay';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
+import { demoRoomOffer } from '../../utils/demoRoomOffer';
+import { ComparePricesModal } from './ComparePricesModal';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 
 export function RoomSelectionExperience() {
@@ -20,12 +22,20 @@ export function RoomSelectionExperience() {
   const insets = useSafeAreaInsets();
   const compact = useUserWindowDimensions().width <= 340;
   const [selectedRoomIndex, setSelectedRoomIndex] = useState(() => stay?.roomTiers?.findIndex((room) => room.id === availableRoom(stay, draft, draft.stayId === stay.id ? draft.tierId : undefined)?.id) ?? -1);
+  const [comparing, setComparing] = useState(false);
   const selectedTierId = stay?.roomTiers?.[selectedRoomIndex]?.id ?? '';
   const selectedRoom = stay?.roomTiers?.[selectedRoomIndex];
   const canContinue = !!selectedRoom && roomCanHost(selectedRoom, draft) && validTravelDates(draft.checkIn, draft.checkOut);
+  const comparison = demoRoomOffer(selectedRoom?.id, draft);
   const nights = travelNights(draft.checkIn, draft.checkOut);
   const rooms = stay?.roomTiers?.map((tier) => ({ id: tier.id, name: tier.name, price: formatMoney(tier.pricePerNight), guests: `Up to ${tier.maxGuests} guests`, size: `${tier.sizeSqm} m²`, bed: tier.bedType, amenities: [tier.includesBreakfast ? 'Breakfast included' : 'Room only', 'Wi-Fi'], badge: tier.availableCount <= 3 ? 'High Demand' : 'Available', availability: roomCanHost(tier, draft) ? `${tier.availableCount} rooms available` : 'Not available for this party', image: stayImage(stay, tier.id) })) ?? [];
   if (!stay) return <MissingStay />;
+  const continueBooking = () => {
+    if (!canContinue) return;
+    setComparing(false);
+    beginBooking(stay.id, selectedTierId);
+    router.push('/booking/guest-info' as never);
+  };
 
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
     <View style={styles.header}>
@@ -41,8 +51,7 @@ export function RoomSelectionExperience() {
         const selected = index === selectedRoomIndex;
         const isSuite = index > 0;
 
-        return <Pressable
-          key={room.id}
+        return <React.Fragment key={room.id}><Pressable
           style={({ pressed }) => [styles.card, isSuite && styles.suiteCard, selected && styles.selectedCard, compact && styles.compactCard, pressed && styles.cardPressed]}
           disabled={!roomCanHost(stay.roomTiers![index], draft)}
           onPress={() => setSelectedRoomIndex(index)}
@@ -81,17 +90,29 @@ export function RoomSelectionExperience() {
               <View style={[styles.selectButton, selected && styles.selectButtonActive]}><Text style={[styles.selectText, selected && styles.selectTextActive]}>{selected ? 'Selected' : 'Select'}</Text></View>
             </View>
           </View>
-        </Pressable>;
+        </Pressable>
+          {selected && canContinue && <CompareSelectedRoom onPress={() => setComparing(true)} roomName={room.name} />}
+        </React.Fragment>;
       })}
     </ScrollView>
     <View style={[styles.footer, { height: 84 + Math.max(0, insets.bottom - 16), paddingBottom: Math.max(16, insets.bottom) }]}>
       <View style={styles.footerPriceWrap}><Text style={styles.footerLabel}>Total for {nights} nights · {draft.rooms} room{draft.rooms > 1 ? 's' : ''}</Text><Text style={styles.footerPrice}>{canContinue ? formatMoney(quoteBooking(stay, { ...draft, tierId: selectedTierId }, 0).roomTotal, true) : 'Unavailable'}</Text></View>
-      <Pressable disabled={!canContinue} accessibilityState={{ disabled: !canContinue }} style={[styles.continueButton, !canContinue && { opacity: 0.45 }]} onPress={() => { beginBooking(stay.id, selectedTierId); router.push('/booking/guest-info' as never); }} accessibilityLabel="Continue to guest information" accessibilityRole="button" aria-disabled={!canContinue}>
+      <Pressable disabled={!canContinue} accessibilityState={{ disabled: !canContinue }} style={[styles.continueButton, !canContinue && { opacity: 0.45 }]} onPress={continueBooking} accessibilityLabel="Continue to guest information" accessibilityRole="button" aria-disabled={!canContinue}>
         <Text style={styles.continueText}>Continue</Text>
         <Se121SharedAsset source={require('../../assets/figma/se121-parity/room-selection/continue.svg')} width={12.4999} nativeFallback={<ArrowRight size={18} color={COLORS.onPrimary} />} />
       </Pressable>
     </View>
+    <ComparePricesModal visible={comparing} onClose={() => setComparing(false)} roomName={selectedRoom?.name ?? stay.title}
+      search={canContinue ? comparison.search : null} unavailableReason={comparison.unavailableReason}
+      onContinueBooking={canContinue ? continueBooking : undefined} />
   </MotionScreen>;
+}
+
+export function CompareSelectedRoom({ roomName, onPress }: { roomName: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel="So sánh giá" accessibilityHint={roomName} onPress={onPress} style={styles.compare}>
+    <View style={styles.compareCopy}><Text style={styles.compareTitle}>So sánh giá</Text><Text style={styles.specText}>{roomName}</Text></View>
+    <ArrowRight size={18} color={COLORS.primary} />
+  </Pressable>;
 }
 
 const styles = StyleSheet.create({
@@ -137,6 +158,10 @@ const styles = StyleSheet.create({
   selectButtonActive: { minWidth: 112, height: 38, paddingHorizontal: 25, backgroundColor: COLORS.primaryActive },
   selectText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
   selectTextActive: { color: COLORS.onPrimary },
+  compare: { minHeight: 66, padding: 14, borderWidth: 1, borderColor: COLORS.borderTealSoft, backgroundColor: COLORS.surfaceMint,
+    borderRadius: RADII.lg, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  compareCopy: { flex: 1, gap: 3 },
+  compareTitle: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.bold, fontSize: 16 },
   footer: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 84, paddingTop: 17, paddingHorizontal: SPACING.xl, backgroundColor: COLORS.bgSurface, borderTopWidth: 1, borderTopColor: COLORS.borderLight, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, ...SHADOWS.stickyFooter },
   footerPriceWrap: { flexShrink: 1 },
   footerLabel: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 16 },
@@ -144,3 +169,5 @@ const styles = StyleSheet.create({
   continueButton: { height: 52, minWidth: 143.5, paddingHorizontal: 24, borderRadius: RADII.full, backgroundColor: COLORS.primaryActive, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   continueText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
 });
+
+export const selectionStyles = styles;

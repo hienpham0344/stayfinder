@@ -108,7 +108,7 @@ export type ApiAccommodation = {
   id: string; name: string; address: string | null; description: string | null;
   basePrice: number | null; latitude: number | null; longitude: number | null;
   status: string; typeId: string | null;
-  matchedRoomId?: string | null; matchedPrice?: number | null;
+  matchedRoomId?: string | null; matchedPrice?: number | null; thumbnailUrl?: string | null;
 };
 export type ApiAccommodationDetail = {
   accommodation: ApiAccommodation; images: { id: string; url: string }[];
@@ -121,11 +121,14 @@ export type ApiRoom = {
 };
 export type ApiBookingDetail = {
   id: string; roomSnapshotId: string; checkInDate: string; checkOutDate: string;
-  quantity: number; subtotal: number; accommodationId: string | null;
+  quantity: number; guests?: number | null; subtotal: number; accommodationId: string | null;
   accommodationName: string | null; roomId: string | null; roomName: string | null;
 };
 export type ApiBooking = {
   id: string; userId: string; totalPrice: number; status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
+  subtotal?: number | null; discountAmount?: number | null;
+  promotionId?: string | null; promotionCode?: string | null;
+  promotionDiscountAmount?: number | null; rewardDiscountAmount?: number | null;
   createdAt: string; details: ApiBookingDetail[]; expiresAt: string | null; cancellationReason: string | null;
 };
 export type ApiPayment = {
@@ -138,10 +141,40 @@ export type ApiUser = {
 };
 export type ApiAuth = { token: string; user: ApiUser };
 export type ApiFavorite = { id: string; accommodationId: string };
-export type ApiReview = { id: string; userId: string; bookingId: string; accommodationId: string; rating: number; comment: string; createdAt: string; hidden?: boolean };
+export type ApiReview = { id: string; userId: string; bookingId: string; accommodationId: string; rating: number; comment: string; createdAt: string; hidden?: boolean; reply?: string | null; repliedAt?: string | null };
 export type ApiRewardAccount = { points: number; currency: string; earnVndPerPoint: number };
 export type ApiRewardCatalog = { id: string; name: string; pointsCost: number; discountAmount: number; minSpend: number; validityDays: number };
-export type ApiRewardVoucher = { id: string; catalogId: string; discountAmount: number; status: string; expiresAt: string };
+export type ApiRewardVoucher = { id: string; catalogId: string; discountAmount: number; minSpend?: number; status: string; expiresAt: string };
+
+export type BookingRequest = {
+  accommodationId: string; roomId: string; checkIn: string; checkOut: string;
+  quantity: number; guests: number; voucherId?: string; promotionCode?: string;
+};
+export type ApiBookingQuote = {
+  subtotal: number; promotionDiscountAmount: number; rewardDiscountAmount: number;
+  discountAmount: number; totalPrice: number; promotionId: string | null;
+  promotionCode: string | null; voucherId: string | null;
+};
+export type PartnerPromotion = {
+  id: string; accommodationId: string; accommodationName: string; code: string; title: string;
+  discountPercent: number; minSpend: number; usageLimit: number; used: number; reserved: number;
+  validUntil: string; active: boolean; version: number; createdAt: string;
+};
+export type CreatePartnerPromotion = {
+  accommodationId: string; code: string; title: string; discountPercent: number;
+  minSpend: number; usageLimit: number; validUntil: string;
+};
+export type PartnerReview = {
+  id: string; bookingId: string; accommodationId: string; guestName: string; stayName: string;
+  roomName: string; rating: number; createdAt: string; comment: string | null;
+  reply: string | null; repliedAt: string | null; hidden: boolean; version: number;
+};
+export type PartnerReviewStatistics = {
+  totalReviews: number; averageRating: number; repliedCount: number;
+  unrepliedCount: number; satisfiedCount: number; hiddenCount: number;
+};
+export type ManagementPropertyDetail = { accommodation: ManagementAccommodation; imageUrls: string[]; featureIds: string[] };
+export type DeferredCompletion = { bookingId: string; status: string; deferredUntil: string; deferredAt: string; deferredBy: string; reason: string };
 
 // Management / Admin / Partner Types
 export type ManagementAccount = {
@@ -169,7 +202,10 @@ export type ManagementBooking = {
   id: string; userId: string; subtotal: number; discountAmount: number;
   totalPrice: number; status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
   createdAt: string; expiresAt: string | null; cancellationReason: string | null;
+  promotionCode?: string | null; promotionDiscountAmount?: number; rewardDiscountAmount?: number;
+  completionDeferredUntil?: string | null; completionDeferralReason?: string | null;
 };
+export type ManagementPayment = Pick<ApiPayment, 'id' | 'bookingId' | 'amount' | 'transactionId' | 'status' | 'createdAt'>;
 export type ManagementBookingDetail = {
   booking: ManagementBooking;
   details: { id: string; accommodationId: string | null; accommodationName: string | null;
@@ -183,6 +219,7 @@ export type ManagementStatistics = {
 };
 
 export const stayApi = {
+  catalogMetadata: () => apiRequest<{ types: CatalogOption[]; features: CatalogOption[] }>('/api/accommodations/metadata'),
   accommodationsPage: (page = 0, filters: AccommodationQuery = {}) => apiRequest<ApiPage<ApiAccommodation>>(`/api/accommodations?${pageQuery(page, filters)}`),
   bookingsPage: (token: string, page = 0) => apiRequest<ApiPage<ApiBooking>>(`/api/bookings?${pageQuery(page)}`, { token }),
   wishlistPage: (token: string, page = 0) => apiRequest<ApiPage<ApiAccommodation>>(`/api/favorites/accommodations?${pageQuery(page)}`, { token }),
@@ -195,6 +232,10 @@ export const stayApi = {
   register: (fullName: string, email: string, password: string) =>
     apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
   me: (token: string) => apiRequest<ApiUser>('/api/users/me', { token }),
+  updateProfile: (token: string, profile: { fullName: string; phone: string }) =>
+    apiRequest<ApiUser>('/api/users/me', { method: 'PATCH', token, body: profile }),
+  changePassword: (token: string, currentPassword: string, newPassword: string) =>
+    apiRequest<null>('/api/users/me/password', { method: 'PUT', token, body: { currentPassword, newPassword } }),
   accommodation: (id: string) => apiRequest<ApiAccommodationDetail>(`/api/accommodations/${encodeURIComponent(id)}`),
   rooms: (id: string, checkIn: string, checkOut: string, guests: number, paging: PageParams = {}) =>
     apiRequest<ApiPage<ApiRoom>>(`/api/accommodations/${encodeURIComponent(id)}/rooms?${listQuery({ checkIn, checkOut, guests, ...paging })}`),
@@ -206,7 +247,9 @@ export const stayApi = {
   addFavorite: (id: string, token: string) => apiRequest<ApiFavorite>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'PUT', token }),
   removeFavorite: (id: string, token: string) => apiRequest<null>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
   booking: (id: string, token: string) => apiRequest<ApiBooking>(`/api/bookings/${encodeURIComponent(id)}`, { token }),
-  createBooking: (request: { accommodationId: string; roomId: string; checkIn: string; checkOut: string; quantity: number; guests: number; voucherId?: string }, token: string) =>
+  quoteBooking: (request: BookingRequest, token: string, signal?: AbortSignal) =>
+    apiRequest<ApiBookingQuote>('/api/bookings/quote', { method: 'POST', token, body: request, signal }),
+  createBooking: (request: BookingRequest, token: string) =>
     apiRequest<ApiBooking>('/api/bookings', { method: 'POST', token, body: request }),
   cancelBooking: (id: string, token: string) => apiRequest<ApiBooking>(`/api/bookings/${encodeURIComponent(id)}/cancel`, { method: 'POST', token }),
   payments: (bookingId: string, token: string, paging: PageParams = {}) => apiRequest<ApiPage<ApiPayment>>(`/api/bookings/${encodeURIComponent(bookingId)}/payments?${listQuery(paging)}`, { token }),
@@ -260,6 +303,28 @@ export const stayApi = {
     apiRequest<ManagementApplication>('/api/partner-applications', { method: 'POST', token, body: request }),
 
   // Partner APIs
+  partnerReviews: (token: string, page = 0, filters: { accommodationId?: string; rating?: number; replied?: boolean } = {}) =>
+    apiRequest<ApiPage<PartnerReview>>(`/api/partner/reviews?${listQuery({ page, ...filters, replied: filters.replied === undefined ? undefined : String(filters.replied) })}`, { token }),
+  partnerReviewStatistics: (token: string, accommodationId?: string) =>
+    apiRequest<PartnerReviewStatistics>(`/api/partner/reviews/statistics${accommodationId ? `?accommodationId=${encodeURIComponent(accommodationId)}` : ''}`, { token }),
+  replyPartnerReview: (id: string, request: { reply: string; version: number }, token: string) =>
+    apiRequest<PartnerReview>(`/api/partner/reviews/${encodeURIComponent(id)}/reply`, { method: 'PUT', token, body: request }),
+  partnerPromotions: (token: string, page = 0, accommodationId?: string) =>
+    apiRequest<ApiPage<PartnerPromotion>>(`/api/partner/promotions?${listQuery({ page, accommodationId })}`, { token }),
+  createPartnerPromotion: (request: CreatePartnerPromotion, token: string) =>
+    apiRequest<PartnerPromotion>('/api/partner/promotions', { method: 'POST', token, body: request }),
+  setPartnerPromotionActive: (id: string, request: { active: boolean; version: number }, token: string) =>
+    apiRequest<PartnerPromotion>(`/api/partner/promotions/${encodeURIComponent(id)}/status`, { method: 'POST', token, body: request }),
+  partnerAccommodation: (id: string, token: string) =>
+    apiRequest<ManagementPropertyDetail>(`/api/partner/accommodations/${encodeURIComponent(id)}`, { token }),
+  partnerUpdateAccommodation: (id: string, data: unknown, token: string) =>
+    apiRequest<ManagementPropertyDetail>(`/api/partner/accommodations/${encodeURIComponent(id)}`, { method: 'PUT', token, body: data }),
+  partnerDeactivateAccommodation: (id: string, request: { version: number }, token: string) =>
+    apiRequest<ManagementAccommodation>(`/api/partner/accommodations/${encodeURIComponent(id)}/deactivate`, { method: 'POST', token, body: request }),
+  partnerDeactivateRoom: (accommodationId: string, roomId: string, request: { version: number }, token: string) =>
+    apiRequest<ManagementRoom>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms/${encodeURIComponent(roomId)}/deactivate`, { method: 'POST', token, body: request }),
+  partnerDeferCompletion: (bookingId: string, request: { deferUntil: string; reason: string }, token: string) =>
+    apiRequest<DeferredCompletion>(`/api/partner/bookings/${encodeURIComponent(bookingId)}/defer-completion`, { method: 'POST', token, body: request }),
   partnerStatistics: (token: string) =>
     !apiEnabled && demoManagementApi ? demoManagementApi.partnerStatistics() : apiRequest<ManagementStatistics>('/api/partner/statistics', { token }),
   partnerAccommodations: (token: string, page = 0, status?: string) =>
@@ -294,8 +359,8 @@ export const stayApi = {
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerBookings(page, status)
       : apiRequest<ApiPage<ManagementBooking>>(`/api/partner/bookings?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
-  partnerPayments: (token: string, page = 0) =>
+  partnerPayments: (token: string, page = 0, bookingId?: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerPayments(page)
-      : apiRequest<ApiPage<ApiPayment>>(`/api/partner/payments?page=${page}&size=20`, { token }),
+      : apiRequest<ApiPage<ManagementPayment>>(`/api/partner/payments?${listQuery({ page, bookingId })}`, { token }),
 };

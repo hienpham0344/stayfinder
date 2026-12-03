@@ -27,11 +27,13 @@ const CATEGORY_ASSETS: Record<string, { selected: number; unselected: number; wi
 };
 
 interface CategoryScrollProps {
+  items?: CategoryItem[];
   selectedCategory?: string;
   onSelectCategory?: (id: string) => void;
 }
 
 export const CategoryScroll: React.FC<CategoryScrollProps> = ({
+  items = CATEGORIES_DATA,
   selectedCategory = 'Hotel',
   onSelectCategory,
 }) => {
@@ -61,7 +63,7 @@ export const CategoryScroll: React.FC<CategoryScrollProps> = ({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {CATEGORIES_DATA.map((item) => {
+        {items.map((item) => {
           const isSelected = selectedCategory === item.id;
           return (
             <TouchableOpacity

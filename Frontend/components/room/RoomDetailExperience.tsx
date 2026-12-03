@@ -9,6 +9,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { findStay, stayGallery } from '../../constants/stayCatalog';
 import { useBookingDraft } from '../../state/AppState';
 import { availableRoom } from '../../utils/frontendState';
+import { demoRoomOffer } from '../../utils/demoRoomOffer';
 import { MissingStay } from '../ui/MissingStay';
 import { HeartButton } from '../ui/HeartButton';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
@@ -39,6 +40,7 @@ export function RoomDetailExperience() {
   const stay = findStay(id);
   const { draft, beginBooking } = useBookingDraft();
   const availableTier = stay ? availableRoom(stay, draft, draft.stayId === stay.id ? draft.tierId : undefined) : undefined;
+  const comparison = demoRoomOffer(availableTier?.id, draft);
   const propertyImages = stay ? stayGallery(stay) : [];
   const insets = useSafeAreaInsets();
   const { width } = useUserWindowDimensions();
@@ -82,8 +84,14 @@ export function RoomDetailExperience() {
         </View>
       </View>
     </ScrollView>
-    <PriceFooter stayId={stay.id} pricePerNight={availableTier?.pricePerNight ?? stay.pricePerNight} priceLabel={availableTier ? undefined : 'Unavailable'} onBookNow={() => { beginBooking(stay.id); setCompareVisible(true); }} />
-    <ComparePricesModal visible={compareVisible} onClose={() => setCompareVisible(false)} stayId={stay.id} stayTitle={stay.title} comparisons={stay.priceComparisons || []} />
+    <PriceFooter pricePerNight={availableTier?.pricePerNight ?? stay.pricePerNight} priceLabel={availableTier ? undefined : 'Unavailable'} onCompare={() => setCompareVisible(true)} />
+    <ComparePricesModal visible={compareVisible} onClose={() => setCompareVisible(false)}
+      roomName={availableTier?.name ?? stay.title} {...comparison}
+      onContinueBooking={() => {
+        beginBooking(stay.id, availableTier?.id);
+        setCompareVisible(false);
+        router.push(`/room/select?id=${stay.id}` as never);
+      }} />
     <Modal visible={dialogVisible} transparent animationType="fade" onRequestClose={() => setDialogVisible(false)}><View style={styles.contextRoot}><Pressable style={StyleSheet.absoluteFill} onPress={() => setDialogVisible(false)} accessibilityLabel="Close dialog" accessibilityRole="button" /><Animated.View style={[styles.contextCard, { opacity: dialogEntrance, transform: [{ scale: dialogEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }] }]}><Text style={styles.contextTitle}>Property location</Text><Text style={styles.contextDescription}>{stay.location.address}. Check the address with your confirmation before travelling.</Text><Pressable style={styles.contextConfirm} onPress={() => setDialogVisible(false)} accessibilityRole="button"><Text style={styles.contextConfirmText}>Done</Text></Pressable><Pressable style={styles.contextCancel} onPress={() => setDialogVisible(false)} accessibilityRole="button"><Text style={styles.contextCancelText}>Cancel</Text></Pressable></Animated.View></View></Modal>
 
     <Modal visible={galleryVisible} animationType="slide" onRequestClose={() => setGalleryVisible(false)}>
@@ -168,3 +176,5 @@ const styles = StyleSheet.create({
   galleryList: { gap: 8, padding: 8 },
   galleryImage: { width: '100%', height: 220, borderRadius: RADII.md },
 });
+
+export { styles as detailStyles };

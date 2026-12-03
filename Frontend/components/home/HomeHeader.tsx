@@ -21,7 +21,7 @@ export function HomeHeader({ locationName = 'Find your next escape', onSearchPre
         <View style={s.mark}><Compass size={24} color={COLORS.primary} strokeWidth={1.3} /></View>
         <View><Text style={s.brand}>StayFinder</Text><Text style={s.tagline}>{locationName}</Text></View>
       </Pressable>
-      <Pressable onPress={onNotificationPress} disabled={!onNotificationPress} style={s.bell} accessibilityRole="button" accessibilityLabel="Notifications"><Bell size={21} strokeWidth={1.5} color={COLORS.primary} /></Pressable>
+      {onNotificationPress && <Pressable onPress={onNotificationPress} style={s.bell} accessibilityRole="button" accessibilityLabel="Notifications"><Bell size={21} strokeWidth={1.5} color={COLORS.primary} /></Pressable>}
     </View>
     <View style={s.search}>
       <Pressable onPress={openSearch} style={s.searchMain} accessibilityRole="button" accessibilityLabel="Find your stay"><Search size={20} color={COLORS.primary} strokeWidth={1.5} /><Text numberOfLines={1} style={s.placeholder}>Where will you find yourself?</Text></Pressable>

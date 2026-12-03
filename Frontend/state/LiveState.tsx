@@ -11,13 +11,17 @@ type LiveStateValue = {
   catalog: ApiAccommodation[]; catalogLoading: boolean; catalogError: string;
   favoriteIds: string[]; checkFavoriteStatus: (ids: string[]) => Promise<void>; bookings: ApiBooking[]; privateLoading: boolean; privateError: string;
   trip: TripDraft; setTrip: React.Dispatch<React.SetStateAction<TripDraft>>;
-  login: (email: string, password: string) => Promise<ApiUser>;
-  register: (name: string, email: string, password: string) => Promise<ApiUser>;
+  login: (email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
+  register: (name: string, email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
+  refreshProfile: () => Promise<void>;
+  updateProfile: (profile: { fullName: string; phone: string }) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>; refreshCatalog: (filters?: AccommodationQuery) => Promise<void>; refreshBookings: () => Promise<void>;
   catalogHasMore: boolean; bookingsHasMore: boolean;
   loadMoreCatalog: () => Promise<void>; loadMoreBookings: () => Promise<void>;
   refreshPrivate: () => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
+  addFavorite: (id: string) => Promise<void>;
   removeFavorite: (id: string) => Promise<void>;
   cancelBooking: (id: string) => Promise<void>;
 };
@@ -28,6 +32,7 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const initial = useMemo(() => createDraft(), []);
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
   const [auth, setAuth] = useState<ApiAuth | null>(null);
+  const token = auth?.token;
   const [catalog, setCatalog] = useState<ApiAccommodation[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
@@ -36,6 +41,9 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const [privateLoading, setPrivateLoading] = useState(false);
   const [privateError, setPrivateError] = useState('');
   const session = useRef(0);
+  const authAttempt = useRef(0);
+  const profileGeneration = useRef(0);
+  const favoriteMutations = useRef(new Map<string, Promise<void>>());
   const catalogGeneration = useRef(0);
   const catalogCursor = useRef(0);
   const catalogFilters = useRef<AccommodationQuery>({});
@@ -43,7 +51,7 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const bookingCursor = useRef(0);
   const bookingGeneration = useRef(0);
   const bookingBusy = useRef(false);
-  const checkedFavorites = useRef(new Set<string>());
+  const latestFavoriteRead = useRef(new Map<string, symbol>());
   const [catalogHasMore, setCatalogHasMore] = useState(false);
   const [bookingsHasMore, setBookingsHasMore] = useState(false);
 
@@ -74,117 +82,152 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     } finally { catalogBusy.current = false; }
   }, [catalogHasMore, catalogLoading]);
 
-  const refreshPrivate = useCallback(async () => {
-    if (!auth) return;
+  const refreshBookings = useCallback(async () => {
+    if (!token) return;
     const currentSession = session.current;
     const generation = ++bookingGeneration.current;
     setPrivateLoading(true); setPrivateError('');
     try {
-      const currentBookings = await stayApi.bookingsPage(auth.token);
+      const currentBookings = await stayApi.bookingsPage(token);
       if (session.current === currentSession && generation === bookingGeneration.current) {
         setBookings(currentBookings.content); bookingCursor.current = currentBookings.number;
         setBookingsHasMore(currentBookings.number + 1 < currentBookings.totalPages);
       }
     } catch (error) {
-      if (session.current === currentSession) setPrivateError(error instanceof Error ? error.message : 'Could not load account data.');
-    } finally { if (session.current === currentSession) setPrivateLoading(false); }
-  }, [auth]);
-  useEffect(() => {
-    session.current += 1;
-    checkedFavorites.current = new Set();
-    if (!auth) { setFavoriteIds([]); setBookings([]); setPrivateLoading(false); setPrivateError(''); return; }
-    void refreshPrivate();
-    return () => { session.current += 1; };
-  }, [auth, refreshPrivate]);
+      if (session.current === currentSession && generation === bookingGeneration.current) {
+        setPrivateError(error instanceof Error ? error.message : 'Could not load bookings.');
+        throw error;
+      }
+    } finally {
+      if (session.current === currentSession && generation === bookingGeneration.current) setPrivateLoading(false);
+    }
+  }, [token]);
+  const refreshPrivate = useCallback(() => refreshBookings().catch(() => {}), [refreshBookings]);
+  useEffect(() => { void refreshPrivate(); }, [refreshPrivate]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await stayApi.login(email, password);
-    setAuth(result);
-    return result.user;
+  const replaceSession = useCallback((next: ApiAuth | null) => {
+    session.current += 1;
+    profileGeneration.current += 1;
+    bookingGeneration.current += 1;
+    bookingCursor.current = 0;
+    latestFavoriteRead.current.clear();
+    authAttempt.current += 1;
+    favoriteMutations.current = new Map();
+    setFavoriteIds([]); setBookings([]); setBookingsHasMore(false);
+    setPrivateLoading(false); setPrivateError('');
+    setAuth(next);
   }, []);
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const result = await stayApi.register(name, email, password);
-    setAuth(result);
+
+  const startSession = useCallback(async (request: Promise<ApiAuth>, signal?: AbortSignal) => {
+    const attempt = ++authAttempt.current;
+    const result = await request;
+    if (signal?.aborted || attempt !== authAttempt.current) throw new Error('Yêu cầu đăng nhập đã hết hiệu lực.');
+    replaceSession(result);
     return result.user;
-  }, []);
+  }, [replaceSession]);
+  const login = useCallback((email: string, password: string, signal?: AbortSignal) =>
+    startSession(stayApi.login(email, password), signal), [startSession]);
+  const register = useCallback((name: string, email: string, password: string, signal?: AbortSignal) =>
+    startSession(stayApi.register(name, email, password), signal), [startSession]);
   const logout = useCallback(async () => {
-    if (auth) {
-      try { await stayApi.logout(auth.token); }
+    const currentSession = session.current;
+    if (token) {
+      try { await stayApi.logout(token); }
       catch (error) { if (!(error instanceof ApiError) || error.status !== 401) throw error; }
     }
-    session.current += 1; setAuth(null);
-  }, [auth]);
-  const refreshBookings = useCallback(async () => {
-    if (!auth) return;
-    const currentSession = session.current;
-    const generation = ++bookingGeneration.current;
-    const currentBookings = await stayApi.bookingsPage(auth.token);
-    if (session.current === currentSession && generation === bookingGeneration.current) {
-      setBookings(currentBookings.content); bookingCursor.current = currentBookings.number;
-      setBookingsHasMore(currentBookings.number + 1 < currentBookings.totalPages);
+    if (session.current === currentSession) replaceSession(null);
+  }, [token, replaceSession]);
+  const refreshProfile = useCallback(async () => {
+    if (!token) return;
+    const generation = ++profileGeneration.current;
+    try {
+      const user = await stayApi.me(token);
+      if (profileGeneration.current === generation) setAuth((current) => current?.token === token ? { ...current, user } : current);
+    } catch (error) {
+      if (profileGeneration.current !== generation) return;
+      if (error instanceof ApiError && error.status === 401) replaceSession(null);
+      throw error;
     }
-  }, [auth]);
+  }, [token, replaceSession]);
+  const updateProfile = useCallback(async (profile: { fullName: string; phone: string }) => {
+    if (!token) throw new Error('Đăng nhập để cập nhật tài khoản.');
+    const currentSession = session.current;
+    const user = await stayApi.updateProfile(token, profile);
+    if (session.current === currentSession) {
+      profileGeneration.current += 1;
+      setAuth((current) => current?.token === token ? { ...current, user } : current);
+    }
+  }, [token]);
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    if (!token) throw new Error('Đăng nhập để đổi mật khẩu.');
+    const currentSession = session.current;
+    await stayApi.changePassword(token, currentPassword, newPassword);
+    if (session.current === currentSession) replaceSession(null);
+  }, [token, replaceSession]);
   const loadMoreBookings = useCallback(async () => {
-    if (!auth || bookingBusy.current || !bookingsHasMore) return;
+    if (!token || bookingBusy.current || privateLoading || !bookingsHasMore) return;
     bookingBusy.current = true;
     const currentSession = session.current;
     const generation = bookingGeneration.current;
     try {
-      const page = await stayApi.bookingsPage(auth.token, bookingCursor.current + 1);
+      const page = await stayApi.bookingsPage(token, bookingCursor.current + 1);
       if (session.current === currentSession && generation === bookingGeneration.current) {
         setBookings((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
         bookingCursor.current = page.number; setBookingsHasMore(page.number + 1 < page.totalPages);
       }
     } finally { bookingBusy.current = false; }
-  }, [auth, bookingsHasMore]);
+  }, [token, bookingsHasMore, privateLoading]);
   const checkFavoriteStatus = useCallback(async (ids: string[]) => {
-    if (!auth) return;
+    if (!token) return;
     const currentSession = session.current;
-    const unique = [...new Set(ids)].filter((id) => !checkedFavorites.current.has(id));
+    const unique = [...new Set(ids)];
+    const request = Symbol();
+    unique.forEach((id) => latestFavoriteRead.current.set(id, request));
     for (let start = 0; start < unique.length; start += 100) {
+      if (session.current !== currentSession) return;
       const chunk = unique.slice(start, start + 100);
-      const favorited = await stayApi.checkFavorites(chunk, auth.token);
+      const favorited = await stayApi.checkFavorites(chunk, token);
       if (session.current !== currentSession) return;
-      chunk.forEach((id) => checkedFavorites.current.add(id));
-      setFavoriteIds((current) => [...current.filter((id) => !chunk.includes(id)), ...favorited]);
+      const fresh = new Set(chunk.filter((id) => latestFavoriteRead.current.get(id) === request));
+      fresh.forEach((id) => latestFavoriteRead.current.delete(id));
+      if (fresh.size) setFavoriteIds((current) => [...current.filter((id) => !fresh.has(id)), ...favorited.filter((id) => fresh.has(id))]);
     }
-  }, [auth]);
-  useEffect(() => {
-    if (auth && catalog.length > 0) void checkFavoriteStatus(catalog.map((item) => item.id)).catch(() => undefined);
-  }, [auth, catalog, checkFavoriteStatus]);
-  const toggleFavorite = useCallback(async (id: string) => {
-    if (!auth) throw new Error('Sign in to save stays.');
+  }, [token]);
+  const setFavorite = useCallback(async (id: string, saved: boolean) => {
+    if (!token) throw new Error('Đăng nhập để lưu chỗ ở.');
     const currentSession = session.current;
-    if (favoriteIds.includes(id)) {
-      await stayApi.removeFavorite(id, auth.token);
+    const queue = favoriteMutations.current;
+    const operation = (queue.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       if (session.current !== currentSession) return;
-      setFavoriteIds((current) => current.filter((item) => item !== id));
-    } else {
-      await stayApi.addFavorite(id, auth.token);
-      if (session.current !== currentSession) return;
-      setFavoriteIds((current) => current.includes(id) ? current : [...current, id]);
-    }
-  }, [auth, favoriteIds]);
-  const removeFavorite = useCallback(async (id: string) => {
-    if (!auth) throw new Error('Sign in to save stays.');
-    const currentSession = session.current;
-    await stayApi.removeFavorite(id, auth.token);
-    if (session.current !== currentSession) return;
-    checkedFavorites.current.add(id);
-    setFavoriteIds((current) => current.filter((item) => item !== id));
-  }, [auth]);
+      if (saved) await stayApi.addFavorite(id, token);
+      else await stayApi.removeFavorite(id, token);
+      if (session.current === currentSession) {
+        latestFavoriteRead.current.delete(id);
+        setFavoriteIds((current) => saved ? [...new Set([...current, id])] : current.filter((item) => item !== id));
+      }
+    });
+    queue.set(id, operation);
+    try { await operation; } finally { if (queue.get(id) === operation) queue.delete(id); }
+  }, [token]);
+  const addFavorite = useCallback((id: string) => setFavorite(id, true), [setFavorite]);
+  const removeFavorite = useCallback((id: string) => setFavorite(id, false), [setFavorite]);
+  const toggleFavorite = useCallback((id: string) => setFavorite(id, !favoriteIds.includes(id)), [setFavorite, favoriteIds]);
   const cancelBooking = useCallback(async (id: string) => {
-    if (!auth) throw new Error('Sign in to manage bookings.');
-    await stayApi.cancelBooking(id, auth.token);
-    await refreshBookings();
-  }, [auth, refreshBookings]);
+    if (!token) throw new Error('Đăng nhập để quản lý đơn đặt phòng.');
+    const currentSession = session.current;
+    const updated = await stayApi.cancelBooking(id, token);
+    if (session.current !== currentSession) return;
+    bookingGeneration.current += 1;
+    setPrivateLoading(false); setPrivateError('');
+    setBookings((current) => current.map((booking) => booking.id === id ? updated : booking));
+  }, [token]);
 
   const value = useMemo<LiveStateValue>(() => ({
     user: auth?.user ?? null, token: auth?.token ?? null, catalog, catalogLoading, catalogError,
     favoriteIds, bookings, privateLoading, privateError, trip, setTrip, login, register, logout, refreshCatalog, refreshBookings, refreshPrivate, checkFavoriteStatus,
-    toggleFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings,
+    refreshProfile, updateProfile, changePassword, toggleFavorite, addFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings,
   }), [auth, catalog, catalogLoading, catalogError, favoriteIds, bookings, privateLoading, privateError, trip, login, register,
-    logout, refreshCatalog, refreshBookings, refreshPrivate, checkFavoriteStatus, toggleFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings]);
+    logout, refreshCatalog, refreshBookings, refreshPrivate, refreshProfile, updateProfile, changePassword, checkFavoriteStatus, toggleFavorite, addFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
 
@@ -211,6 +254,7 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       login: async () => user,
       register: async () => user,
       logout: noop,
+      refreshProfile: noop, updateProfile: noop, changePassword: noop,
       refreshCatalog: noop,
       refreshBookings: noop,
       catalogHasMore: false,
@@ -219,6 +263,7 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       loadMoreBookings: noop,
       refreshPrivate: noop,
       toggleFavorite: noop,
+      addFavorite: noop,
       removeFavorite: noop,
       cancelBooking: noop,
     };

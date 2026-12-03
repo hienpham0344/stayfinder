@@ -22,6 +22,15 @@ const REVEAL_PARTICLES = [
   { left: 25, top: 24, size: 5, asset: require('../../assets/figma/exhaust-account-completion/reveal-particle-7.svg') },
 ];
 
+export function ReceiptDates({ checkIn, checkOut, demoTimes = false }: { checkIn: string; checkOut: string; demoTimes?: boolean }) {
+  return <View style={styles.datesRow}>
+    <View style={styles.dateCell}><Text style={styles.detailLabel}>{demoTimes ? 'Check-in' : 'Nhận phòng'}</Text>
+      <Text style={[styles.dateText, styles.dateCellDateText]}>{checkIn}</Text>{demoTimes && <Text style={styles.detailMeta}>3:00 PM</Text>}</View>
+    <View style={styles.dateCell}><Text style={styles.detailLabel}>{demoTimes ? 'Check-out' : 'Trả phòng'}</Text>
+      <Text style={[styles.dateText, styles.dateCellDateText]}>{checkOut}</Text>{demoTimes && <Text style={styles.detailMeta}>11:00 AM</Text>}</View>
+  </View>;
+}
+
 export function BookingConfirmationExperience() {
   const { reveal, bookingId } = useLocalSearchParams<{ reveal?: 'start' | 'end'; bookingId?: string }>();
   const { bookings } = useReservations();
@@ -108,7 +117,7 @@ export function BookingConfirmationExperience() {
       <Text style={styles.subtitle}>Your demo booking is saved for this session. No real payment or email was sent.</Text></Animated.View>
       <View style={styles.card}>
         <View style={styles.heroImage}><StayImage source={stayImage(stay, booking.tierId)} style={styles.heroPhoto} resizeMode="cover" /><View style={styles.heroShade} /><View style={styles.heroCopy}><Text style={styles.roomBadge}>{tier.name}</Text><Text style={styles.heroTitle} numberOfLines={2}>{stay.title}</Text><View style={styles.heroLocation}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-location.svg')} width={10.6667} height={13.3333} nativeFallback={<MapPin size={15} color={COLORS.photoText} />} /><Text style={styles.heroLocationText}>{stay.location.city}, {stay.location.province}</Text></View></View></View>
-        <View style={styles.cardDetails}><View style={styles.datesRow}><View style={styles.dateCell}><Text style={styles.detailLabel}>Check-in</Text><Text style={[styles.dateText, styles.dateCellDateText]}>{dateFormat.format(parseTravelDate(booking.checkIn)!)}</Text><Text style={styles.detailMeta}>3:00 PM</Text></View><View style={styles.dateCell}><Text style={styles.detailLabel}>Check-out</Text><Text style={[styles.dateText, styles.dateCellDateText]}>{dateFormat.format(parseTravelDate(booking.checkOut)!)}</Text><Text style={styles.detailMeta}>11:00 AM</Text></View></View><View style={styles.separator} /><View style={styles.infoRow}><View><Text style={styles.detailLabel}>Confirmation Code</Text><Text style={styles.demoCode}>{booking.id}</Text></View><View style={styles.guests}><Text style={styles.detailLabel}>Guests</Text><Text style={styles.dateText}>{booking.adults + booking.children} guests · {booking.rooms} room{booking.rooms > 1 ? 's' : ''}</Text></View></View><View style={styles.separator} /><View style={styles.totalRow}><Text style={styles.totalTitle}>{booking.paymentMethod === 'PayAtProperty' ? 'Due at Property' : 'Demo Total'}</Text><Text style={styles.total}>{formatMoney(booking.quote.total, true)}</Text></View></View>
+        <View style={styles.cardDetails}><ReceiptDates demoTimes checkIn={dateFormat.format(parseTravelDate(booking.checkIn)!)} checkOut={dateFormat.format(parseTravelDate(booking.checkOut)!)} /><View style={styles.separator} /><View style={styles.infoRow}><View><Text style={styles.detailLabel}>Confirmation Code</Text><Text style={styles.demoCode}>{booking.id}</Text></View><View style={styles.guests}><Text style={styles.detailLabel}>Guests</Text><Text style={styles.dateText}>{booking.adults + booking.children} guests · {booking.rooms} room{booking.rooms > 1 ? 's' : ''}</Text></View></View><View style={styles.separator} /><View style={styles.totalRow}><Text style={styles.totalTitle}>{booking.paymentMethod === 'PayAtProperty' ? 'Due at Property' : 'Demo Total'}</Text><Text style={styles.total}>{formatMoney(booking.quote.total, true)}</Text></View></View>
       </View>
       <Pressable style={styles.primaryButton} onPress={() => router.dismissTo('/(tabs)/bookings')} accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-bookings.svg')} width={18} height={20} nativeFallback={<CalendarDays size={20} color={COLORS.onPrimary} />} /><Text style={styles.primaryText}>View My Bookings</Text></Pressable>
       <Pressable style={styles.secondaryButton} onPress={() => router.dismissTo('/')} accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-home.svg')} width={16} height={18} nativeFallback={<Home size={19} color={COLORS.primary} />} /><Text style={styles.secondaryText}>Back to Home</Text></Pressable>
@@ -162,3 +171,5 @@ const styles = StyleSheet.create({
   secondaryButton: { alignSelf: 'stretch', minHeight: SIZES.button, marginTop: 16, borderRadius: RADII.full, borderWidth: 2, borderColor: COLORS.primaryActive, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   secondaryText: { color: COLORS.primaryActive, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
 });
+
+export { styles as receiptStyles };

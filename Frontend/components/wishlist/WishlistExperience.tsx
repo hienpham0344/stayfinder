@@ -14,13 +14,14 @@ import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 
 type Tab = 'all' | 'upcoming' | 'dream';
 
-type WishlistStay = {
+export type WishlistStay = {
   id: string;
   title: string;
   location: string;
   price: string;
-  rating: string;
-  image: import('react-native').ImageSourcePropType;
+  rating?: string | number;
+  hasPrice?: boolean;
+  image?: import('react-native').ImageSourcePropType;
 };
 
 const TABS: { key: Tab; title: string }[] = [
@@ -36,28 +37,28 @@ const WISHLIST_ASSETS = {
   ratingStar: require('../../assets/figma/se121-parity/wishlist/rating-star.svg'),
 };
 
-function WishlistCard({ stay, onRemove }: { stay: WishlistStay; onRemove: () => void }) {
+function WishlistCard({ stay, onRemove, onOpen, disabled }: { stay: WishlistStay; onRemove: () => void; onOpen: () => void; disabled: boolean }) {
   return (
     <View style={styles.card}>
-      <Pressable style={styles.cardTap} onPress={() => router.push(`/room/${stay.id}` as never)} accessibilityRole="button" accessibilityLabel={`View ${stay.title}`}>
+      <Pressable style={styles.cardTap} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`View ${stay.title}`}>
         <View style={styles.imageWrap}>
           <StayImage source={stay.image} style={styles.image} resizeMode="cover" />
 
-          <View style={styles.ratingBadge}>
+          {stay.rating && <View style={styles.ratingBadge}>
             <Se121SharedAsset source={WISHLIST_ASSETS.ratingStar} width={13.333} height={12.667} nativeFallback={<Star size={13} color={COLORS.warning} fill={COLORS.warning} />} />
             <Text style={styles.ratingText}>{stay.rating}</Text>
-          </View>
+          </View>}
         </View>
         <View style={styles.cardBody}>
           <Text style={styles.cardTitle} numberOfLines={1}>{stay.title}</Text>
-          <Text style={styles.city}>{stay.location}</Text>
+          {!!stay.location && <Text style={styles.city}>{stay.location}</Text>}
           <View style={styles.priceBlock}>
             <Text style={styles.price}>{stay.price}</Text>
-            <Text style={styles.night}>/ night</Text>
+            {stay.hasPrice !== false && <Text style={styles.night}>/ night</Text>}
           </View>
         </View>
       </Pressable>
-          <Pressable hitSlop={6} accessibilityRole="button" style={styles.heartButton} onPress={(event) => { event.stopPropagation(); onRemove(); }} accessibilityLabel={`Remove ${stay.title} from wishlist`}>
+          <Pressable hitSlop={6} disabled={disabled} accessibilityState={{ disabled }} accessibilityRole="button" style={styles.heartButton} onPress={(event) => { event.stopPropagation(); onRemove(); }} accessibilityLabel={`Remove ${stay.title} from wishlist`}>
             <Se121SharedAsset source={WISHLIST_ASSETS.heartSaved} width={20} height={18.35} nativeFallback={<Heart size={20} color="#FF5285" fill="#FF5285" />} />
           </Pressable>
     </View>
@@ -77,19 +78,30 @@ function EmptyWishlist() {
 }
 
 export function WishlistExperience() {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const tabsRef = useRef<ScrollViewInstance>(null);
-  const infoOpacity = useRef(new Animated.Value(0)).current;
   const [tab, setTab] = useState<Tab>('all');
   const { savedIds, toggleWishlist } = useWishlist();
   const { bookings } = useReservations();
   const [lastRemoved, setLastRemoved] = useState<string | null>(null);
   useEffect(() => { if (!lastRemoved) return; const timer = setTimeout(() => setLastRemoved(null), 4500); return () => clearTimeout(timer); }, [lastRemoved]);
-  const [showInfo, setShowInfo] = useState(false);
   const upcomingIds = bookings.filter((booking) => booking.status === 'upcoming').map((booking) => booking.stayId);
   const stays: WishlistStay[] = STAY_CATALOG.filter((stay) => savedIds.includes(stay.id) && (tab === 'all' || (tab === 'upcoming' ? upcomingIds.includes(stay.id) : !upcomingIds.includes(stay.id)))).map((stay) => ({ id: stay.id, title: stay.title, location: `${stay.location.city}, ${stay.location.province}`, price: formatMoney(stay.pricePerNight), rating: stay.rating.toFixed(2), image: stayImage(stay) }));
 
+  return <WishlistLayout stays={stays} tab={tab} setTab={setTab} onOpen={(id) => router.push(`/room/${id}` as never)}
+    onRemove={(id) => { toggleWishlist(id); setLastRemoved(id); }}
+    undo={lastRemoved ? () => { if (!savedIds.includes(lastRemoved)) toggleWishlist(lastRemoved); setLastRemoved(null); } : undefined} />;
+}
+
+export function WishlistLayout({ stays, onOpen, onRemove, undo, disabled = false, tab = 'all', setTab, empty, header, footer, refresh, refreshing = false }: {
+  stays: WishlistStay[]; onOpen: (id: string) => void; onRemove: (id: string) => void;
+  undo?: () => void; disabled?: boolean; tab?: Tab; setTab?: (value: Tab) => void;
+  empty?: React.ReactElement; header?: React.ReactElement; footer?: React.ReactElement;
+  refresh?: () => void; refreshing?: boolean;
+}) {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const tabsRef = useRef<ScrollViewInstance>(null);
+  const infoOpacity = useRef(new Animated.Value(0)).current;
+  const [showInfo, setShowInfo] = useState(false);
   useEffect(() => {
     if (!showInfo) { infoOpacity.setValue(0); return; }
     let cancelled = false;
@@ -112,28 +124,29 @@ export function WishlistExperience() {
           <Se121SharedAsset source={WISHLIST_ASSETS.more} width={4} height={16} nativeFallback={<View />} />
         </Pressable>
       </View>
-      <ScrollView ref={tabsRef} horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
+      {setTab && <ScrollView ref={tabsRef} horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
         {TABS.map((item) => (
           <Pressable key={item.key} onPress={() => { setTab(item.key); requestAnimationFrame(() => tabsRef.current?.scrollTo({ x: 0, animated: false })); }} style={styles.tabTouchTarget} accessibilityRole="tab" accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key}>
             <View style={[styles.tab, tab === item.key && styles.activeTab, tab === 'all' && item.key === 'all' && styles.activeAllTab]}><Text style={[styles.tabText, tab === item.key && styles.activeTabText]}>{item.title}</Text></View>
           </Pressable>
         ))}
-      </ScrollView>
+      </ScrollView>}
       <FlatList
         data={stays}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <WishlistCard stay={item} onRemove={() => { toggleWishlist(item.id); setLastRemoved(item.id); }} />}
+        renderItem={({ item }) => <WishlistCard stay={item} disabled={disabled} onOpen={() => onOpen(item.id)} onRemove={() => onRemove(item.id)} />}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={<EmptyWishlist />}
+        ListEmptyComponent={empty ?? <EmptyWishlist />}
+        ListHeaderComponent={header} ListFooterComponent={footer} refreshing={refreshing} onRefresh={refresh}
       />
-      {lastRemoved && <View style={{ position: 'absolute', bottom: 20, left: 20, right: 20, padding: 16, backgroundColor: COLORS.primaryContainer, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text accessibilityLiveRegion="polite" style={{ color: COLORS.textPrimary }}>Stay removed</Text><Pressable hitSlop={10} onPress={() => { if (!savedIds.includes(lastRemoved)) toggleWishlist(lastRemoved); setLastRemoved(null); }} accessibilityRole="button"><Text style={{ color: COLORS.primaryLight, fontFamily: TYPOGRAPHY.families.bold }}>Undo</Text></Pressable></View>}
+      {undo && <View style={{ position: 'absolute', bottom: 20, left: 20, right: 20, padding: 16, backgroundColor: COLORS.primaryContainer, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text accessibilityLiveRegion="polite" style={{ color: COLORS.textPrimary }}>Stay removed</Text><Pressable hitSlop={10} disabled={disabled} accessibilityState={{ disabled }} onPress={undo} accessibilityRole="button"><Text style={{ color: COLORS.primaryLight, fontFamily: TYPOGRAPHY.families.bold }}>Undo</Text></Pressable></View>}
       <Modal visible={showInfo} transparent animationType="none" onRequestClose={() => setShowInfo(false)}>
         <Animated.View style={[styles.infoOverlay, { opacity: infoOpacity }]}>
           <Pressable style={styles.infoScrim} onPress={() => setShowInfo(false)} accessibilityLabel="Close wishlist information" accessibilityRole="button" />
           <View style={[styles.infoCard, { width: Math.min(width - 40, 350) }]}>
             <Text style={styles.infoTitle}>Manage wishlist</Text>
-            <Text style={styles.infoDescription}>Tap a heart to remove a saved stay. Use the tabs to browse upcoming trips and dream destinations.</Text>
+            <Text style={styles.infoDescription}>{setTab ? 'Tap a heart to remove a saved stay. Use the tabs to browse upcoming trips and dream destinations.' : 'Open a saved stay to see its rooms and prices, or tap its heart to remove it.'}</Text>
             <Pressable style={styles.infoAction} onPress={() => setShowInfo(false)} accessibilityRole="button"><Text style={styles.infoActionText}>Done</Text></Pressable>
             <Pressable style={styles.infoCancel} onPress={() => setShowInfo(false)} accessibilityRole="button"><Text style={styles.infoCancelText}>Cancel</Text></Pressable>
           </View>

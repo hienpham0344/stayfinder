@@ -6,12 +6,13 @@ import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Building, Car, CheckCircle2, Coffee, Flame, Star, Tv, Umbrella, Waves, Wifi, Wind } from '../../constants/icons';
 import { router } from 'expo-router';
+import { liveCardData } from '../home/PropertyCardData';
+import type { ApiAccommodation } from '../../services/api';
 import { Stay } from '../../types/stay';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 
-interface SearchResultCardProps {
-  stay: Stay;
+type SearchResultCardProps = ({ stay: Stay; accommodation?: never } | { stay?: never; accommodation: ApiAccommodation }) & {
   presentation?: 'figma-search';
   figmaProperty?: 'villa' | 'colline' | 'terracotta';
   previewPressed?: boolean;
@@ -51,37 +52,42 @@ const FIGMA_CARDS = {
   },
 } as const;
 
-function SearchResultCardView({ stay, presentation, figmaProperty = 'villa', previewPressed = false, onPress }: SearchResultCardProps) {
+function SearchResultCardView({ stay, accommodation, presentation, figmaProperty = 'villa', previewPressed = false, onPress }: SearchResultCardProps) {
   const compact = useUserWindowDimensions().width <= 340;
   const figmaSearch = presentation === 'figma-search';
   const figmaCard = figmaSearch ? FIGMA_CARDS[figmaProperty] : null;
   const ratingAtTop = figmaCard?.ratingAtTop ?? false;
-  const rating = <View style={styles.rating}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/result-rating-star.svg')} width={11.6667} height={11.0833} nativeFallback={<Star size={11.6667} fill={COLORS.primary} color={COLORS.primary} />} /><Text style={styles.ratingText}>{(figmaCard?.rating ?? stay.rating).toFixed(1)}</Text></View>;
-  const displayTitle = figmaCard?.title ?? stay.title;
+  const apiCard = accommodation ? liveCardData(accommodation) : undefined;
+  const score = figmaCard?.rating ?? stay?.rating;
+  const rating = score == null ? null : <View style={styles.rating}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/result-rating-star.svg')} width={11.6667} height={11.0833} nativeFallback={<Star size={11.6667} fill={COLORS.primary} color={COLORS.primary} />} /><Text style={styles.ratingText}>{score.toFixed(1)}</Text></View>;
+  const displayTitle = figmaCard?.title ?? stay?.title ?? apiCard?.title;
+
+  const amenities = stay?.amenities ?? [];
+  const image = figmaCard?.image ?? (stay ? stayImage(stay) : apiCard?.image);
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${figmaSearch ? 'View' : 'Xem'} ${displayTitle}`}
-      onPress={onPress ?? (() => router.push(`/room/${stay.id}` as never))}
+      onPress={onPress ?? (stay ? () => router.push(`/room/${stay.id}` as never) : undefined)}
       style={({ pressed }) => [styles.card, (pressed || previewPressed) && styles.cardPressed]}
     >
       <View style={styles.surface}>
       <View style={styles.imageWrap}>
-        <StayImage source={figmaCard?.image ?? stayImage(stay)} style={styles.image} accessibilityLabel={displayTitle} />
-        {(figmaCard?.badge || (!figmaSearch && stay.isFeatured)) && <View style={styles.badge}><Text style={styles.badgeText}>{figmaCard?.badge ?? 'Nổi bật'}</Text></View>}
+        <StayImage source={image} style={styles.image} accessibilityLabel={displayTitle} />
+        {(figmaCard?.badge || (!figmaSearch && stay?.isFeatured)) && <View style={styles.badge}><Text style={styles.badgeText}>{figmaCard?.badge ?? 'Nổi bật'}</Text></View>}
       </View>
       <View style={styles.content}>
         <View style={styles.heading}>
           <View style={styles.titleRow}><Text numberOfLines={compact && !figmaSearch ? 2 : 1} style={[styles.title, compact && !figmaSearch && styles.compactTitle, compact && figmaSearch && styles.compactFigmaTitle]}>{displayTitle}</Text>{ratingAtTop && rating}</View>
-          <Text numberOfLines={1} style={[styles.location, compact && figmaProperty === 'terracotta' && figmaSearch && styles.compactTerracottaLocation]}>{figmaCard?.location ?? stay.location.city}</Text>
+          <Text numberOfLines={1} style={[styles.location, compact && figmaProperty === 'terracotta' && figmaSearch && styles.compactTerracottaLocation]}>{figmaCard?.location ?? stay?.location.city ?? apiCard?.location}</Text>
         </View>
-        <View style={[styles.amenities, figmaCard && !ratingAtTop && styles.figmaAmenities]} accessibilityRole="image" accessibilityLabel={figmaCard ? 'Amenities' : stay.amenities.map((amenity) => amenity.name).join(', ')}>
-          {figmaCard ? figmaCard.amenityImages.map((icon, index) => <Image key={index} source={icon.source} style={{ width: icon.width, height: icon.height }} />) : stay.amenities.map((amenity) => { const Icon = AMENITY_ICONS[amenity.icon] || CheckCircle2; return <Icon key={amenity.id} size={16} color={COLORS.textMuted} />; })}
-        </View>
+        {(!!figmaCard || amenities.length > 0) && <View style={[styles.amenities, figmaCard && !ratingAtTop && styles.figmaAmenities]} accessibilityRole="image" accessibilityLabel={figmaCard ? 'Amenities' : amenities.map((amenity) => amenity.name).join(', ')}>
+          {figmaCard ? figmaCard.amenityImages.map((icon, index) => <Image key={index} source={icon.source} style={{ width: icon.width, height: icon.height }} />) : amenities.map((amenity) => { const Icon = AMENITY_ICONS[amenity.icon] || CheckCircle2; return <Icon key={amenity.id} size={16} color={COLORS.textMuted} />; })}
+        </View>}
         <View style={[styles.footer, figmaCard && !ratingAtTop && styles.figmaFooter]}>
           {!ratingAtTop && rating}
-          <View style={[styles.price, compact && styles.compactPrice]}><Text numberOfLines={1} style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? `$${figmaCard.price}` : formatMoney(stay.pricePerNight)}</Text><Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{'/night'}</Text></View>
+          <View style={[styles.price, compact && styles.compactPrice]}><Text numberOfLines={1} style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? `$${figmaCard.price}` : stay ? formatMoney(stay.pricePerNight) : apiCard?.price}</Text>{(stay || apiCard?.hasPrice) && <Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{'/night'}</Text>}</View>
         </View>
       </View>
       </View>

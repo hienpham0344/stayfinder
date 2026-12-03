@@ -42,10 +42,12 @@ process.env.EXPO_PUBLIC_API_BASE_URL = 'http://localhost:8080';
 const { fetchAllPages, stayApi } = await import('../services/api.ts?live');
 assert.deepEqual(await stayApi.checkFavorites([], 't'), []);
 const urls = [];
+const requests = [];
 const realFetch = globalThis.fetch;
 const pageBody = (content, number, last) => ({ content, number, totalPages: 3, totalElements: 5, size: 2, first: number === 0, last });
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init) => {
   urls.push(String(url));
+  requests.push({ path: new URL(url).pathname, method: init.method, body: init.body && JSON.parse(init.body) });
   const u = String(url);
   const result = u.includes('/rewards/vouchers') ? pageBody(['v' + u.match(/page=(\d+)/)[1]], Number(u.match(/page=(\d+)/)[1]), u.includes('page=2'))
     : u.includes('/review') ? null : u.includes('/favorites/check') ? ['a'] : { id: 'x' };
@@ -59,4 +61,30 @@ try {
   assert.ok(urls.some((u) => u.endsWith('/api/accommodations/acc%201/rooms/r1')));
   assert.ok(urls.some((u) => u.endsWith('/api/bookings/b1/payments/pending')));
   assert.ok(urls.some((u) => u.endsWith('/api/favorites/check?accommodationIds=a&accommodationIds=b')));
+  const profile = { fullName: 'Thanh', phone: '' };
+  await stayApi.updateProfile('t', profile);
+  await stayApi.changePassword('t', 'before', 'after');
+  assert.deepEqual(requests.slice(-2), [
+    { path: '/api/users/me', method: 'PATCH', body: profile },
+    { path: '/api/users/me/password', method: 'PUT', body: { currentPassword: 'before', newPassword: 'after' } },
+  ]);
+  const draft = { accommodationId: 'stay', roomId: 'room', checkIn: '2027-02-01', checkOut: '2027-02-03',
+    quantity: 1, guests: 2, promotionCode: 'PARTNER20', voucherId: 'reward' };
+  await stayApi.quoteBooking(draft, 't');
+  await stayApi.createBooking(draft, 't');
+  assert.deepEqual(requests.slice(-2), [
+    { path: '/api/bookings/quote', method: 'POST', body: draft },
+    { path: '/api/bookings', method: 'POST', body: draft },
+  ], 'Preview and hold submit the same room, dates and both discounts');
+  await stayApi.partnerReviews('t', 2, { replied: false, rating: 4, accommodationId: 'stay & 1' });
+  const reviewQuery = new URL(urls.at(-1)).searchParams;
+  assert.equal(reviewQuery.get('replied'), 'false');
+  assert.equal(reviewQuery.get('accommodationId'), 'stay & 1');
+  assert.equal(reviewQuery.get('page'), '2');
+  await stayApi.replyPartnerReview('review/1', { reply: 'Cảm ơn bạn', version: 3 }, 't');
+  assert.deepEqual(requests.at(-1), { path: '/api/partner/reviews/review%2F1/reply', method: 'PUT', body: { reply: 'Cảm ơn bạn', version: 3 } });
+  await stayApi.partnerPayments('t', 0, 'booking/1');
+  assert.equal(new URL(urls.at(-1)).searchParams.get('bookingId'), 'booking/1');
+  await stayApi.setPartnerPromotionActive('promo/1', { active: false, version: 2 }, 't');
+  assert.deepEqual(requests.at(-1), { path: '/api/partner/promotions/promo%2F1/status', method: 'POST', body: { active: false, version: 2 } });
 } finally { globalThis.fetch = realFetch; }

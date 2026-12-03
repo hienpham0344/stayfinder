@@ -13,7 +13,8 @@ import { COLORS, RADII, SIZES, SPACING, TYPOGRAPHY } from '../../constants/token
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 
-type Tab = 'upcoming' | 'completed' | 'cancelled';
+export type BookingTab = 'upcoming' | 'completed' | 'cancelled';
+type Tab = BookingTab;
 type Booking = { id: string; title: string; location: string; checkIn: string; checkOut?: string; image: import('react-native').ImageSourcePropType; stayId: string; tierName: string; nights: number; total: number; review?: { rating: number; comment: string } };
 const TABS: { key: Tab; label: string }[] = [
   { key: 'upcoming', label: 'Upcoming' }, { key: 'completed', label: 'Completed' }, { key: 'cancelled', label: 'Cancelled' },
@@ -25,11 +26,23 @@ const EMPTY_COPY: Record<Tab, string> = {
 };
 
 
+export function BookingsHeader({ title, subtitle, tab, setTab, tabs }: {
+  title: string; subtitle?: string; tab: BookingTab; setTab: (tab: BookingTab) => void;
+  tabs: { key: BookingTab; label: string }[];
+}) {
+  const compact = useUserWindowDimensions().width <= 340;
+  return <>
+    <View style={styles.header}><Pressable style={styles.iconButton} onPress={() => router.replace('/')} accessibilityLabel="Back to home" accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/bookings-back.svg')} width={16} nativeFallback={<ArrowLeft size={16} color={COLORS.inkSoft} />} /></Pressable><Text style={styles.brand}>StayFinder</Text><Pressable style={styles.iconButton} onPress={() => router.push('/(tabs)/wishlist')} accessibilityLabel="Open wishlist" accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/bookings-heart.svg')} width={20} height={18.35} nativeFallback={<Heart size={20} color={COLORS.inkSoft} />} /></Pressable></View>
+    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+    {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+    <View style={styles.tabs}>{tabs.map((item) => <Pressable key={item.key} onPress={() => setTab(item.key)} hitSlop={{ top: 3, bottom: 3 }} style={[styles.tab, compact && styles.compactTab]} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key}><Text style={[styles.tabText, compact && styles.compactTabText, tab === item.key && styles.activeTabText]}>{item.label}</Text>{tab === item.key && <View style={styles.tabUnderline} />}</Pressable>)}</View>
+  </>;
+}
+
 export function MyBookingsExperience() {
   const { mockState } = useLocalSearchParams<{ mockState?: string }>();
   const insets = useSafeAreaInsets();
   const { bookings, cancelReservation, saveReview } = useReservations();
-  const compact = useUserWindowDimensions().width <= 340;
   const [tab, setTab] = useState<Tab>('upcoming');
   const [dialog, setDialog] = useState<{ type: 'cancel' | 'review'; booking: Booking } | null>(null);
   const dialogMotion = useOverlayMotion(dialog !== null, { kind: 'dialog' });
@@ -56,10 +69,7 @@ export function MyBookingsExperience() {
 
 
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
-    <View style={styles.header}><Pressable style={styles.iconButton} onPress={() => router.replace('/')} accessibilityLabel="Back to home" accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/bookings-back.svg')} width={16} nativeFallback={<ArrowLeft size={16} color={COLORS.inkSoft} />} /></Pressable><Text style={styles.brand}>StayFinder</Text><Pressable style={styles.iconButton} onPress={() => router.push('/(tabs)/wishlist')} accessibilityLabel="Open wishlist" accessibilityRole="button"><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/bookings-heart.svg')} width={20} height={18.35} nativeFallback={<Heart size={20} color={COLORS.inkSoft} />} /></Pressable></View>
-    <Text style={styles.title}>My Bookings</Text>
-    <Text style={styles.subtitle}>Your trips, all in one place.</Text>
-    <View style={styles.tabs}>{TABS.map((item) => <Pressable key={item.key} onPress={() => setTab(item.key)} hitSlop={{ top: 3, bottom: 3 }} style={[styles.tab, compact && styles.compactTab]} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: tab === item.key }} aria-selected={tab === item.key}><Text style={[styles.tabText, compact && styles.compactTabText, tab === item.key && styles.activeTabText]}>{item.label}</Text>{tab === item.key && <View style={styles.tabUnderline} />}</Pressable>)}</View>
+    <BookingsHeader title="My Bookings" subtitle="Your trips, all in one place." tab={tab} setTab={setTab} tabs={TABS} />
     <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
       {!visibleBookings.length ? <View style={styles.empty}><View style={styles.emptyIcon}><CalendarDays size={28} color={COLORS.primary} strokeWidth={1.5} /></View><Text style={styles.emptyTitle}>No {tab} stays</Text><Text style={styles.emptyText}>{EMPTY_COPY[tab]}</Text><Pressable style={styles.emptyAction} onPress={() => router.replace('/(tabs)/search')} accessibilityRole="button"><Text style={styles.emptyActionText}>Explore stays</Text></Pressable></View> : visibleBookings.map((booking) => <View key={booking.id} style={[styles.card]}>
           <View style={styles.cardImageWrap}>
@@ -203,3 +213,5 @@ const styles = StyleSheet.create({
   submitButton: { height: 48, borderRadius: RADII.promo, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
   submitText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
 });
+
+export { styles as bookingStyles };
