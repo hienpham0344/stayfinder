@@ -6,7 +6,7 @@ StayFinder is an accommodation booking app with a mobile guest experience and se
 
 ## Try a booking
 
-In the web demo, open **Search → Villa Azure Retreat → Book Now**, then select **StayFinder** in the [demo price comparison](assets/readme/compare-prices.webp). Keep the three-night stay, select **Premium Suite** at **$450/night**, and enter sample guest details. The room subtotal is **$1,350**. With demo fees, the total is **$1,485**. Redeem **2,500 points** at checkout and the total drops to **$1,460**. Confirm the booking and open **My Bookings** to find the same room, dates, and total. [See the reservation in My Bookings](assets/readme/upcoming-booking.webp).
+In the web demo, open **Search → Villa Azure Retreat → So sánh giá**. For **Deluxe Ocean View**, switch between **Cả hai có giá** and **Agoda chưa trả giá** to compare mock Booking.com and Agoda totals in VND for your selected dates. To book in the USD demo, choose **Tiếp tục đặt với StayFinder**. Keep the three-night stay, select **Premium Suite** at **$450/night**, and enter sample guest details. The room subtotal is **$1,350**. With demo fees, the total is **$1,485**. Redeem **2,500 points** at checkout and the total drops to **$1,460**. Confirm the booking and open **My Bookings** to find the same room, dates, and total. [See the reservation in My Bookings](assets/readme/upcoming-booking.webp).
 
 | Choose a room | Review the price | Get confirmation |
 | :---: | :---: | :---: |
@@ -15,6 +15,20 @@ In the web demo, open **Search → Villa Azure Retreat → Book Now**, then sele
 *These screenshots come from one booking in the USD web demo. Checkout is simulated, and the booking is saved for the current browser session.*
 
 ## Quick start
+
+To start the local full-stack setup on this machine, run from the repository root.
+
+```bash
+bash dev.sh
+```
+
+The launcher starts an isolated PostgreSQL database, Spring Boot and Expo web, seeds **River Hotel · Demo** and **Azure Villa · Demo** with six rooms, and opens [the app](http://127.0.0.1:49519). Booking.com and Agoda use local mock prices. On the first run, approve the official SePay CLI device login with your SePay account and enable Test Mode for your company. The launcher prepares a sandbox bank account and signed webhook and starts the CLI relay to the local backend. [SePay sandbox requirements](https://developer.sepay.vn/en/agents/cli/bat-dau-nhanh)
+
+Register a customer account, select future dates and book a room. After creating the SePay payment code, open [the sandbox payment page](http://127.0.0.1:49518) and submit the test payment for that booking. The page creates the transaction through the official SePay CLI. SePay delivers its signed webhook through the local relay and the app displays the resulting confirmation. [Sandbox runbook](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery)
+
+Use Ctrl+C to stop the services. Accounts, bookings and the CLI session persist in the ignored `.local/stayfinder` directory. `bash dev.sh --check` checks prerequisites. `bash dev.sh --no-open` starts the services without opening the app browser. The launcher uses Node dependencies already installed in `Frontend/node_modules`, Java 21, PostgreSQL 16 and SePay CLI available on this machine or in the repository's verification runtime cache. SePay sandbox needs an internet connection.
+
+### Frontend demo
 
 Install Node.js 22 LTS (22.13+) and run these commands from the repository root.
 
@@ -25,6 +39,29 @@ npm run web -- --host localhost --port 8081
 ```
 
 Open [localhost:8081](http://localhost:8081) with `EXPO_PUBLIC_API_BASE_URL` unset. You can browse the catalog, save stays, and complete a simulated booking without a database or account. Reloading clears the demo session.
+
+### Connect a price server
+
+Set the following public origins in `Frontend/.env.local` and restart Expo. Re-export static web builds after changing either value.
+
+| Configuration | Catalog | Room price comparison |
+| --- | --- | --- |
+| Both URLs empty | Demo catalog | Local mock with both-price and Agoda-timeout controls |
+| Only `EXPO_PUBLIC_PRICE_API_BASE_URL` set | Demo catalog | Your price server, using the contract fixture room ID for Villa Azure’s Deluxe Ocean View |
+| Only `EXPO_PUBLIC_API_BASE_URL` set | Spring Boot | The same origin, which must serve or proxy the offers endpoint |
+| Spring URL and `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` | Spring Boot | Local Booking.com and Agoda samples for the selected Spring room and dates |
+| Both set to HTTP(S) origins | Spring Boot | The separate price server, using the actual room UUID from Spring Boot |
+
+```dotenv
+EXPO_PUBLIC_API_BASE_URL=http://localhost:8080
+EXPO_PUBLIC_PRICE_API_BASE_URL=mock
+```
+
+With `mock`, open an available room and select **So sánh giá**. Switch between **Cả hai có giá** and **Agoda chưa trả giá**. Select **Tiếp tục đặt với StayFinder** to book at the StayFinder price. When the price server is ready, replace `mock` with its origin (for example `http://localhost:8090`) and restart Expo.
+
+Enter each server origin without `/api`. On web, each server must allow your Expo origin through CORS. On a phone, use the computer’s LAN address. The price server receives a public GET with the room UUID, both dates, adult count, room count and currency. Its room mapping must use the same UUIDs as the catalog. The app displays individual provider timeouts and offers a retry when a request fails. [Price server contract and examples](Backend/contracts/room-price-comparison.openapi.yaml)
+
+With `EXPO_PUBLIC_API_BASE_URL` set, sign in to save stays, edit your profile and view your bookings in the guest interface. You can resume a pending booking from the bookings tab. Checkout shows the transfer instructions and confirms the reservation when Spring records the SePay payment.
 
 Run `npm run preview` for a production web build served locally at [localhost:8082](http://localhost:8082). For a phone, run `npm start` and scan the QR code with a compatible Expo Go version. For a configured emulator or simulator, use `npm run android` or `npm run ios`.
 
@@ -80,7 +117,7 @@ sequenceDiagram
 | SePay delivers the same provider transaction again | The transaction is processed once. The booking and payment are not duplicated. |
 | A booking uses a reward voucher | The voucher is reserved for the hold, consumed on successful payment, and released if the booking is cancelled or expires. |
 
-[Demo walkthrough and test scenarios](DEMO.md#3-kịch-bản-trình-diễn-và-bằng-chứng) · [Booking, payment, and rewards rules](Backend/docs/OPERATIONS.md#bookingpaymentrewards-rules) · [Recorded SePay sandbox outcomes](Backend/docs/evidence/sepay-sandbox-e2e.json)
+[Demo walkthrough and test scenarios](DEMO.md#3-kịch-bản-trình-diễn-và-bằng-chứng) · [Three-role QA and stacked discounts](Backend/docs/evidence/three-role-qa.md) · [Booking, payment, and rewards rules](Backend/docs/OPERATIONS.md#bookingpaymentrewards-rules) · [Recorded SePay sandbox outcomes](Backend/docs/evidence/sepay-sandbox-e2e.json)
 
 ## Guest experience
 
