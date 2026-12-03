@@ -45,7 +45,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -55,7 +57,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -113,16 +131,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -330,16 +338,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       }
@@ -374,9 +372,47 @@
                       "type": "string"
                     },
                     "result": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ReviewResponse"
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ReviewResponse"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
                       }
                     }
                   }
@@ -433,16 +469,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -453,6 +479,35 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         ]
@@ -546,16 +601,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -583,7 +628,7 @@
     },
     "/api/accommodations/{accommodationId}/reviews/page": {
       "get": {
-        "operationId": "ReviewController_page",
+        "operationId": "ReviewController_pageAlias",
         "tags": [
           "Review"
         ],
@@ -615,7 +660,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -625,7 +672,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -690,16 +753,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -710,6 +763,35 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         ]
@@ -801,16 +883,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -856,166 +928,39 @@
                       "type": "string"
                     },
                     "result": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RoomResponse"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required or invalid webhook signature",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found or outside ownership scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "checkIn",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "checkOut",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "guests",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ]
-      }
-    },
-    "/api/admin/accommodations": {
-      "get": {
-        "operationId": "AdminController_accommodations",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "result"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "SUCCESS"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "result": {
                       "type": "object",
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/ManagementViewsAccommodation"
+                            "$ref": "#/components/schemas/RoomResponse"
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -1080,9 +1025,311 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          {
+            "name": "checkIn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "checkOut",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "guests",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/api/accommodations/{id}/rooms/{roomId}": {
+      "get": {
+        "operationId": "AccommodationController_room",
+        "tags": [
+          "Accommodation"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/RoomResponse"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/admin/accommodations": {
+      "get": {
+        "operationId": "AdminController_accommodations",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ManagementViewsAccommodation"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -1227,16 +1474,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -1343,16 +1580,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -1417,7 +1644,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -1427,7 +1656,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -1485,16 +1730,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1574,7 +1809,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -1584,7 +1821,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -1642,16 +1895,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1722,7 +1965,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -1732,7 +1977,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -1790,16 +2051,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -1945,16 +2196,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -1971,9 +2212,9 @@
         "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
       }
     },
-    "/api/admin/partner-applications": {
+    "/api/admin/jobs/bookings/quarantined": {
       "get": {
-        "operationId": "AdminController_applications",
+        "operationId": "AdminController_quarantinedBookings",
         "tags": [
           "Admin"
         ],
@@ -2009,17 +2250,35 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/ManagementViewsApplication"
+                            "$ref": "#/components/schemas/ManagementJobDtosQuarantinedBookingView"
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -2084,9 +2343,523 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/jobs/bookings/{bookingId}/requeue": {
+      "post": {
+        "operationId": "AdminController_requeueBooking",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ManagementJobDtosRequeueResult"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/jobs/rewards-outbox/quarantined": {
+      "get": {
+        "operationId": "AdminController_quarantinedRewards",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ManagementJobDtosQuarantinedRewardOutboxView"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/jobs/rewards-outbox/{bookingId}/requeue": {
+      "post": {
+        "operationId": "AdminController_requeueReward",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ManagementJobDtosRequeueResult"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/partner-applications": {
+      "get": {
+        "operationId": "AdminController_applications",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ManagementViewsApplication"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -2222,16 +2995,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -2296,17 +3059,35 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/ManagementViewsPaymentAnomaly"
+                            "$ref": "#/components/schemas/PaymentCaseViewsCaseView"
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -2371,26 +3152,15 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
           {
-            "name": "bookingId",
+            "name": "status",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           },
           {
@@ -2399,6 +3169,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "bookingId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -2457,7 +3236,7 @@
                       "type": "string"
                     },
                     "result": {
-                      "$ref": "#/components/schemas/ManagementViewsPaymentAnomaly"
+                      "$ref": "#/components/schemas/PaymentCaseViewsCaseDetail"
                     }
                   }
                 }
@@ -2513,14 +3292,120 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-anomalies/{id}/actions": {
+      "post": {
+        "operationId": "AdminController_paymentAnomalyAction",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentCaseViewsCaseView"
+                    }
+                  }
+                }
+              }
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          "400": {
+            "description": "Invalid request",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCaseCommandsCaseActionCommand"
               }
             }
           }
@@ -2539,9 +3424,125 @@
         "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
       }
     },
-    "/api/admin/payments": {
+    "/api/admin/payment-anomalies/{id}/refunds": {
+      "post": {
+        "operationId": "AdminController_createRefund",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentCaseViewsRefundView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCaseCommandsCreateRefundCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-reconciliation/runs": {
       "get": {
-        "operationId": "AdminController_payments",
+        "operationId": "AdminController_reconciliationRuns",
         "tags": [
           "Admin"
         ],
@@ -2577,17 +3578,35 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/ManagementViewsPayment"
+                            "$ref": "#/components/schemas/PaymentCaseViewsRunView"
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -2652,9 +3671,805 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      },
+      "post": {
+        "operationId": "AdminController_requestReconciliationRun",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentCaseViewsRunView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementJobDtosReconciliationRunRequest"
+              }
+            }
+          }
+        },
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-reconciliation/state": {
+      "get": {
+        "operationId": "AdminController_reconciliationState",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentCaseViewsReconciliationState"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-refunds": {
+      "get": {
+        "operationId": "AdminController_paymentRefunds",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PaymentCaseViewsRefundView"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-refunds/{id}/complete": {
+      "post": {
+        "operationId": "AdminController_completeRefund",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentCaseViewsRefundView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCaseCommandsCompleteRefundCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payment-transfers": {
+      "get": {
+        "operationId": "AdminController_paymentTransfers",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PaymentCaseViewsTransferView"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "disposition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
+      }
+    },
+    "/api/admin/payments": {
+      "get": {
+        "operationId": "AdminController_payments",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ManagementViewsPayment"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -2800,16 +4615,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -2864,7 +4669,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -2874,7 +4681,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -2932,16 +4755,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -3081,16 +4894,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -3155,7 +4958,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -3165,7 +4970,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -3223,16 +5044,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -3353,16 +5164,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -3461,16 +5262,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -3594,16 +5385,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
@@ -3647,7 +5428,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -3657,7 +5440,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -3715,16 +5514,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -3868,16 +5657,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -3975,16 +5754,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -4113,6 +5882,16 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client may retry",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                }
+              }
             }
           }
         },
@@ -4211,16 +5990,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -4328,6 +6097,16 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client may retry",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                }
+              }
             }
           }
         },
@@ -4433,16 +6212,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -4493,7 +6262,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -4503,7 +6274,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -4561,16 +6348,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -4692,16 +6469,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -4759,9 +6526,47 @@
                       "type": "string"
                     },
                     "result": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PaymentResponse"
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PaymentResponse"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
                       }
                     }
                   }
@@ -4818,9 +6623,238 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/api/bookings/{bookingId}/payments/pending": {
+      "get": {
+        "operationId": "PaymentController_pending",
+        "tags": [
+          "Payment"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaymentResponse"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/bookings/{bookingId}/review": {
+      "get": {
+        "operationId": "ReviewController_forBooking",
+        "tags": [
+          "Review"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ReviewResponse"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -4933,16 +6967,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -5048,16 +7072,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -5107,9 +7121,47 @@
                       "type": "string"
                     },
                     "result": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/FavoriteResponse"
+                      "type": "object",
+                      "required": [
+                        "content",
+                        "number",
+                        "size",
+                        "totalPages",
+                        "totalElements"
+                      ],
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/FavoriteResponse"
+                          }
+                        },
+                        "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "totalElements": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
                       }
                     }
                   }
@@ -5166,18 +7218,39 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
-        }
+        ]
       }
     },
     "/api/favorites/accommodations": {
@@ -5218,7 +7291,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -5228,7 +7303,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -5293,9 +7384,97 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/favorites/check": {
+      "get": {
+        "operationId": "FavoriteController_check",
+        "tags": [
+          "Favorite"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -5304,12 +7483,26 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "accommodationIds",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
       }
     },
     "/api/favorites/page": {
       "get": {
-        "operationId": "FavoriteController_page",
+        "operationId": "FavoriteController_pageAlias",
         "tags": [
           "Favorite"
         ],
@@ -5345,7 +7538,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -5355,7 +7550,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -5420,18 +7631,39 @@
                 }
               }
             }
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
-        }
+        ]
       }
     },
     "/api/favorites/{accommodationId}": {
@@ -5517,16 +7749,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -5630,16 +7852,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -5752,16 +7964,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -5867,16 +8069,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       }
@@ -5919,7 +8111,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -5929,7 +8123,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -5987,16 +8197,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -6130,16 +8330,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -6245,16 +8435,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "description": "Requires PARTNER; queries and writes are limited to owned properties."
@@ -6343,16 +8523,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -6457,16 +8627,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -6590,16 +8750,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -6664,7 +8814,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -6674,7 +8826,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -6732,16 +8900,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -6884,16 +9042,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -7003,16 +9151,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -7145,16 +9283,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -7228,7 +9356,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -7238,7 +9368,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -7303,16 +9449,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -7346,6 +9482,122 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          }
+        ],
+        "description": "Requires PARTNER; queries and writes are limited to owned properties."
+      }
+    },
+    "/api/partner/bookings/{bookingId}/defer-completion": {
+      "post": {
+        "operationId": "PartnerOperationsController_deferCompletion",
+        "tags": [
+          "PartnerOperations"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCESS"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ManagementJobDtosDeferredCompletionView"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid webhook signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or outside ownership scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, uniqueness or optimistic-version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementJobDtosDeferCompletionRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -7442,16 +9694,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -7506,7 +9748,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -7516,7 +9760,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -7574,16 +9834,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -7729,16 +9979,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -7845,16 +10085,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "description": "Requires PARTNER; queries and writes are limited to owned properties."
@@ -7931,16 +10161,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8102,16 +10322,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -8244,16 +10454,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -8367,16 +10567,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -8482,16 +10672,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       }
@@ -8534,7 +10714,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -8544,7 +10726,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -8602,16 +10800,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8681,7 +10869,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -8691,7 +10881,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -8749,16 +10955,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8880,16 +11076,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -8942,7 +11128,9 @@
                       "required": [
                         "content",
                         "number",
-                        "totalPages"
+                        "size",
+                        "totalPages",
+                        "totalElements"
                       ],
                       "properties": {
                         "content": {
@@ -8952,7 +11140,23 @@
                           }
                         },
                         "number": {
+                          "type": "integer",
+                          "description": "Zero-based page index"
+                        },
+                        "size": {
                           "type": "integer"
+                        },
+                        "numberOfElements": {
+                          "type": "integer"
+                        },
+                        "first": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "boolean"
+                        },
+                        "empty": {
+                          "type": "boolean"
                         },
                         "totalPages": {
                           "type": "integer"
@@ -9010,16 +11214,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -9141,16 +11335,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         }
       },
@@ -9236,16 +11420,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -9350,16 +11524,6 @@
           },
           "409": {
             "description": "State, uniqueness or optimistic-version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Authentication rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -9608,7 +11772,9 @@
             "maxLength": 72
           },
           "newPassword": {
-            "type": "string"
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72
           }
         },
         "required": [
@@ -9701,13 +11867,41 @@
         ],
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "VALIDATION_ERROR",
+              "UNAUTHORIZED",
+              "FORBIDDEN",
+              "USER_NOT_FOUND",
+              "ACCOMMODATION_NOT_FOUND",
+              "ROOM_NOT_AVAILABLE",
+              "BOOKING_NOT_FOUND",
+              "BOOKING_INVALID_STATE",
+              "BOOKING_SNAPSHOT_REQUIRED",
+              "PAYMENT_NOT_FOUND",
+              "DUPLICATE_RESOURCE",
+              "CONCURRENT_UPDATE",
+              "TOO_MANY_REQUESTS",
+              "RESOURCE_CONFLICT",
+              "PAYMENT_INTAKE_UNAVAILABLE",
+              "PAYMENT_CASE_INVALID_STATE",
+              "PAYMENT_RECONCILIATION_DISABLED",
+              "RESOURCE_NOT_FOUND",
+              "METHOD_NOT_ALLOWED",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "INTERNAL_SERVER_ERROR"
+            ]
           },
           "message": {
             "type": "string"
           },
           "status": {
             "type": "integer"
+          },
+          "diagnosticId": {
+            "type": "string",
+            "description": "Optional correlation id for unexpected server errors; match it with server logs"
           }
         }
       },
@@ -9757,12 +11951,172 @@
           },
           "password": {
             "type": "string",
-            "maxLength": 72
+            "maxLength": 72,
+            "description": "At most 72 UTF-8 bytes (bcrypt limit); multi-byte characters count per byte."
           }
         },
         "required": [
           "email",
           "password"
+        ]
+      },
+      "ManagementJobDtosDeferCompletionRequest": {
+        "type": "object",
+        "properties": {
+          "deferUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "deferUntil",
+          "reason"
+        ]
+      },
+      "ManagementJobDtosDeferredCompletionView": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "CANCELLED",
+              "COMPLETED"
+            ]
+          },
+          "deferredUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deferredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deferredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ManagementJobDtosQuarantinedBookingView": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "CANCELLED",
+              "COMPLETED"
+            ]
+          },
+          "retryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "quarantinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextRetryAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "retryCount"
+        ]
+      },
+      "ManagementJobDtosQuarantinedRewardOutboxView": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paidAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "retryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "quarantinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "retryCount"
+        ]
+      },
+      "ManagementJobDtosReconciliationRunRequest": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "advancesWatermark": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "advancesWatermark"
+        ]
+      },
+      "ManagementJobDtosRequeueResult": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requeued": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requeued"
         ]
       },
       "ManagementRequestsAccommodationModeration": {
@@ -10335,37 +12689,6 @@
           }
         }
       },
-      "ManagementViewsPaymentAnomaly": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "paymentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bookingId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "transactionId": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "amount": {
-            "type": "number",
-            "description": "Whole VND for monetary fields"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "ManagementViewsPropertyDetail": {
         "type": "object",
         "properties": {
@@ -10511,6 +12834,410 @@
           "completedBookings"
         ]
       },
+      "PaymentCaseCommandsCaseActionCommand": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "DISMISS",
+              "RESOLVE_MANUAL",
+              "LINK_DUPLICATE"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "evidenceReference": {
+            "type": "string"
+          },
+          "relatedTransferId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ]
+      },
+      "PaymentCaseCommandsCompleteRefundCommand": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundReference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "evidenceReference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ]
+      },
+      "PaymentCaseCommandsCreateRefundCommand": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": "string"
+          },
+          "evidenceReference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ]
+      },
+      "PaymentCaseViewsCaseDetail": {
+        "type": "object",
+        "properties": {
+          "caseView": {
+            "$ref": "#/components/schemas/PaymentCaseViewsCaseView"
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/PaymentCaseViewsTransferView"
+          },
+          "refund": {
+            "$ref": "#/components/schemas/PaymentCaseViewsRefundView"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentCaseViewsEventView"
+            }
+          }
+        }
+      },
+      "PaymentCaseViewsCaseView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string"
+          },
+          "caseReason": {
+            "type": "string"
+          },
+          "caseStatus": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "refundDueAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "PaymentCaseViewsEventView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "anomalyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "previousStatus": {
+            "type": "string"
+          },
+          "newStatus": {
+            "type": "string"
+          },
+          "resolutionNote": {
+            "type": "string"
+          },
+          "evidenceReference": {
+            "type": "string"
+          },
+          "relatedTransferId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refundReference": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaymentCaseViewsReconciliationState": {
+        "type": "object",
+        "properties": {
+          "providerScope": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "watermarkAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leaseUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fence": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "enabled",
+          "fence",
+          "failureCount"
+        ]
+      },
+      "PaymentCaseViewsRefundView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "anomalyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "status": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refundReference": {
+            "type": "string"
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "PaymentCaseViewsRunView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerScope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "windowFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "windowTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "advancesWatermark": {
+            "type": "boolean"
+          },
+          "runFence": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seenCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastErrorCode": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "advancesWatermark",
+          "seenCount"
+        ]
+      },
+      "PaymentCaseViewsTransferView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerScope": {
+            "type": "string"
+          },
+          "providerTxId": {
+            "type": "string"
+          },
+          "paymentCode": {
+            "type": "string"
+          },
+          "referenceCode": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "identityConflict": {
+            "type": "boolean"
+          },
+          "matchedPaymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "appliedAmount": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
+          },
+          "duplicateOf": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "identityConflict",
+          "attemptCount"
+        ]
+      },
       "PaymentResponse": {
         "type": "object",
         "properties": {
@@ -10566,7 +13293,10 @@
             "maxLength": 254
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "At most 72 UTF-8 bytes (bcrypt limit); multi-byte characters count per byte."
           }
         },
         "required": [
@@ -10612,7 +13342,7 @@
         "properties": {
           "points": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "currency": {
             "type": "string"
@@ -10726,7 +13456,7 @@
           },
           "balanceAfter": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "sourceType": {
             "type": "string"
@@ -10848,7 +13578,9 @@
         "type": "object",
         "properties": {
           "fullName": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           },
           "phone": {
             "type": "string"
@@ -10903,7 +13635,7 @@
           },
           "loyaltyPoints": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "loyaltyTier": {
             "type": "integer",

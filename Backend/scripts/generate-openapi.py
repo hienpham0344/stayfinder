@@ -4,6 +4,7 @@ No Java dependencies; review descriptions after changing API behavior.
 """
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +59,15 @@ ENUMS = {'UserRole': ['CUSTOMER','PARTNER','ADMIN'], 'AccommodationStatus': ['PE
          'BookingStatus': ['PENDING','CONFIRMED','CANCELLED','COMPLETED'], 'PaymentStatus': ['PENDING','SUCCESS','FAILED','REFUNDED'],
          'RoomStatus': ['AVAILABLE','MAINTENANCE','UNAVAILABLE'], 'PartnerApplication.Status': ['PENDING','APPROVED','REJECTED']}
 
+ERROR_CODES = re.findall(r'^\s+([A-Z][A-Z_]*)\("', (JAVA / 'common/exception/ErrorCode.java').read_text(), re.M)
+for _path in sorted(JAVA.rglob('*.java')):
+    if _path.stem == 'ErrorCode': continue
+    for _enum in re.finditer(r'public\s+enum\s+(\w+)\s*\{([^;}]*)', _path.read_text()):
+        _values = [v.strip() for v in _enum.group(2).split(',') if v.strip()]
+        _qualified = _enum.group(1) if _enum.group(1) == _path.stem else _path.stem + '.' + _enum.group(1)
+        ENUMS.setdefault(_qualified, _values)
+        if sum(1 for q in ENUMS if q.rsplit('.',1)[-1] == _enum.group(1)) == 1: ENUMS.setdefault(_enum.group(1), _values)
+
 def schema(kind):
     kind = re.sub(r'\s+', '', kind)
     kind = re.sub(r'(?:org|io|java)\.(?:[a-z][a-z0-9_]*\.)+', '', kind)
@@ -68,8 +78,9 @@ def schema(kind):
     if kind.startswith(('List<','Collection<','Set<')):
         return {'type':'array','items':schema(kind[kind.index('<')+1:-1])}
     if kind.startswith('Page<'):
-        return {'type':'object','required':['content','number','totalPages'],'properties':{
-            'content':{'type':'array','items':schema(kind[5:-1])},'number':{'type':'integer'},
+        return {'type':'object','required':['content','number','size','totalPages','totalElements'],'properties':{
+            'content':{'type':'array','items':schema(kind[5:-1])},'number':{'type':'integer','description':'Zero-based page index'},
+            'size':{'type':'integer'},'numberOfElements':{'type':'integer'},'first':{'type':'boolean'},'last':{'type':'boolean'},'empty':{'type':'boolean'},
             'totalPages':{'type':'integer'},'totalElements':{'type':'integer','format':'int64'}}}
     if kind.startswith('Map<'): return {'type':'object','additionalProperties':True}
     if kind in ENUMS: return {'type':'string','enum':ENUMS[kind]}
@@ -95,8 +106,14 @@ def schema(kind):
                 properties[name] = schema(field_type)
                 if any(tag in field for tag in ['@NotNull','@NotBlank']) or field_type in ['int','long','boolean']:
                     required.append(name)
-                size = re.search(r'@Size\(max\s*=\s*(\d+)\)',field)
-                if size: properties[name]['maxItems' if field_type.startswith('List') else 'maxLength'] = int(size.group(1))
+                size = re.search(r'@Size\(([^)]*)\)',field)
+                if size:
+                    low, high = re.search(r'min\s*=\s*(\d+)',size.group(1)), re.search(r'max\s*=\s*(\d+)',size.group(1))
+                    seq = field_type.startswith('List')
+                    if low: properties[name]['minItems' if seq else 'minLength'] = int(low.group(1))
+                    if high: properties[name]['maxItems' if seq else 'maxLength'] = int(high.group(1))
+                if name == 'password' and 'maxLength' in properties[name] and properties[name]['maxLength'] == 72:
+                    properties[name]['description'] = 'At most 72 UTF-8 bytes (bcrypt limit); multi-byte characters count per byte.'
                 if minimum := re.search(r'@Min\((\d+)\)',field): properties[name]['minimum']=int(minimum.group(1))
                 if maximum := re.search(r'@Max\((\d+)\)',field): properties[name]['maximum']=int(maximum.group(1))
             SCHEMAS[key] = {'type':'object','properties':properties}
@@ -150,12 +167,31 @@ for path in JAVA.rglob('*Controller.java'):
                 'id':{'type':'integer','format':'int64','minimum':1},'transferAmount':{'type':'integer','format':'int64','minimum':1},
                 'code':{'type':'string','description':'Payment code returned by payment creation'},'accountNumber':{'type':'string'},'transferType':{'type':'string','enum':['in']}}}
             operation['responses']['200']['content']['application/json']['schema']={'type':'object','required':['success'],'properties':{'success':{'type':'boolean','enum':[True]}}}
-        for code,description in [('400','Invalid request'),('401','Authentication required or invalid webhook signature'),('403','Forbidden'),('404','Resource not found or outside ownership scope'),('409','State, uniqueness or optimistic-version conflict'),('429','Authentication rate limit exceeded')]:
+        codes = [('400','Invalid request'),('401','Authentication required or invalid webhook signature'),('403','Forbidden'),('404','Resource not found or outside ownership scope'),('409','State, uniqueness or optimistic-version conflict')]
+        if route in ['/api/auth/login','/api/auth/register'] and http == 'post': codes.append(('429','Authentication rate limit exceeded'))
+        for code,description in codes:
             operation['responses'][code]={'description':description,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/ErrorResponse'}}}}
+        if '429' in operation['responses']:
+            operation['responses']['429']['headers']={'Retry-After':{'description':'Seconds until the client may retry','schema':{'type':'integer','format':'int32','minimum':1}}}
         paths.setdefault(route,{})[http]=operation
-SCHEMAS['ErrorResponse']={'type':'object','required':['code','message','status'],'properties':{'code':{'type':'string'},'message':{'type':'string'},'status':{'type':'integer'}}}
+SCHEMAS['ErrorResponse']={'type':'object','required':['code','message','status'],'properties':{'code':{'type':'string'},'message':{'type':'string'},'status':{'type':'integer'},
+    'diagnosticId':{'type':'string','description':'Optional correlation id for unexpected server errors; match it with server logs'}}}
+SCHEMAS['ErrorResponse']['properties']['code']['enum']=ERROR_CODES
 output={'openapi':'3.0.3','info':{'title':'StayFinder backend','version':'0.1.0','description':'CUSTOMER/PARTNER/ADMIN MVP. Single physical room per booking, VND, SePay sandbox. Legacy list routes remain compatible; prefer paginated routes.'},
         'servers':[{'url':'http://localhost:8080'}],'paths':dict(sorted(paths.items())),
         'components':{'securitySchemes':{'BearerAuth':{'type':'http','scheme':'bearer','bearerFormat':'JWT'}},'schemas':dict(sorted(SCHEMAS.items()))}}
-ROOT.joinpath('docs/openapi.yaml').write_text(json.dumps(output,ensure_ascii=False,indent=2)+'\n')
+rendered = json.dumps(output,ensure_ascii=False,indent=2)+'\n'
+target = ROOT / 'docs/openapi.yaml'
+if '--check' in sys.argv[1:]:
+    current = target.read_text() if target.exists() else ''
+    if current.encode() == rendered.encode():
+        print('OpenAPI spec is in sync')
+        sys.exit(0)
+    import difflib
+    diff = list(difflib.unified_diff(current.splitlines(), rendered.splitlines(), 'docs/openapi.yaml', 'generated', lineterm='', n=0))
+    print('OpenAPI spec is out of sync with controllers/DTOs ('+str(len(diff))+' diff lines). First lines:', file=sys.stderr)
+    print('\n'.join(diff[:20]), file=sys.stderr)
+    print('Run: python3 Backend/scripts/generate-openapi.py', file=sys.stderr)
+    sys.exit(1)
+target.write_text(rendered)
 print(f'OpenAPI: {len(paths)} paths, {sum(len(v) for v in paths.values())} operations, {len(SCHEMAS)} schemas')
