@@ -1,82 +1,61 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { AppText as Text } from '../../components/ui/AppText';
+import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
+import { useReducedMotion } from '../../components/ui/useReducedMotion';
+import React, { useCallback, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import {
   Lock,
   Search,
   ShieldCheck,
   Unlock,
 } from '../../constants/icons';
-import { ManagementAccount, stayApi } from '../../services/api';
+import { useSessionPage } from '../../components/dashboard/useSessionResource';
+import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
+import { ApiError, ManagementAccount, stayApi } from '../../services/api';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 
 type TabType = 'ALL' | 'CUSTOMER' | 'PARTNER' | 'ADMIN';
+const ROLE_LABELS = { CUSTOMER: 'Khách hàng', PARTNER: 'Đối tác', ADMIN: 'Quản trị viên' } as const;
 
 export default function UsersManagementScreen() {
+  const { width, fontScale, gutter, insets } = useScreenLayout();
+  const availableWidth = width - (width >= 1024 && fontScale < 1.3 ? 270 : 0) - gutter * 2;
+  const useCards = availableWidth < 960 || fontScale >= 1.3;
+  const reduced = useReducedMotion();
   const { token } = useLiveState();
-  const [users, setUsers] = useState<ManagementAccount[]>([]);
-  const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('ALL');
   const [page, setPage] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [reload, setReload] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<ManagementAccount | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [targetRole, setTargetRole] = useState<ManagementAccount['role']>('CUSTOMER');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
-  const [error, setError] = useState('');
+  const notify = useAppNotice();
+  const [actionError, setActionError] = useState('');
   const [modalError, setModalError] = useState('');
 
-  useEffect(() => {
-    setUsers([]);
-    setTotalPages(0);
-    setError('');
-    setLoading(Boolean(token));
-    if (!token) return;
-
-    let active = true;
-    void stayApi.adminUsers(token, page, activeTab === 'ALL' ? undefined : activeTab)
-      .then((result) => {
-        if (!active) return;
-        const lastPage = Math.max(0, result.totalPages - 1);
-        if (page > lastPage) {
-          setPage(lastPage);
-          return;
-        }
-        setUsers(result.content);
-        setTotalPages(result.totalPages);
-      })
-      .catch((failure: unknown) => {
-        if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải tài khoản.');
-      })
-      .finally(() => { if (active) setLoading(false); });
-
-    return () => { active = false; };
-  }, [token, activeTab, page, reload]);
+  const loadUsers = useCallback((session: string, currentPage: number) =>
+    stayApi.adminUsers(session, currentPage, activeTab === 'ALL' ? undefined : activeTab), [activeTab]);
+  const resource = useSessionPage(token, page, loadUsers, setPage);
+  const users = resource.data?.content ?? [];
+  const totalPages = resource.data?.totalPages ?? 0;
+  const loading = resource.loading || resource.refreshing;
+  const error = actionError || resource.error;
+  const actionsDisabled = submitting || loading || Boolean(resource.error);
 
   const query = searchQuery.trim().toLowerCase();
   const filteredUsers = users.filter((account) =>
     account.fullName.toLowerCase().includes(query) || account.email.toLowerCase().includes(query));
 
   const handleToggleLock = async (user: ManagementAccount) => {
-    if (!token || submitting) return;
+    if (!token || actionsDisabled) return;
     const enabled = !user.enabled;
     const actionName = enabled ? 'mở khóa' : 'khóa';
     setSubmitting(true);
-    setStatusMessage('');
-    setError('');
+    setActionError('');
 
     try {
       await stayApi.adminUpdateUser(user.id, {
@@ -85,10 +64,11 @@ export default function UsersManagementScreen() {
         reason: `${actionName} tài khoản qua trang quản trị`,
         version: user.version,
       }, token);
-      setStatusMessage(`Đã ${actionName} tài khoản ${user.fullName}`);
-      setReload((current) => current + 1);
+      notify(`Đã ${actionName} tài khoản ${user.fullName}`);
+      resource.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : `Không thể ${actionName} tài khoản.`);
+      setActionError(failure instanceof Error ? failure.message : `Không thể ${actionName} tài khoản.`);
+      if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') resource.refresh();
     } finally {
       setSubmitting(false);
     }
@@ -104,10 +84,9 @@ export default function UsersManagementScreen() {
 
   const handleSaveRole = async () => {
     const updateReason = reason.trim();
-    if (!selectedUser || !token || !updateReason || submitting || targetRole === selectedUser.role) return;
+    if (!selectedUser || !token || !updateReason || actionsDisabled || targetRole === selectedUser.role) return;
     setSubmitting(true);
     setModalError('');
-    setStatusMessage('');
     try {
       await stayApi.adminUpdateUser(selectedUser.id, {
         role: targetRole,
@@ -115,38 +94,39 @@ export default function UsersManagementScreen() {
         reason: updateReason,
         version: selectedUser.version,
       }, token);
-      setReload((current) => current + 1);
-      setStatusMessage(`Đã đổi vai trò của ${selectedUser.fullName} thành ${targetRole}`);
+      resource.refresh();
+      notify(`Đã đổi vai trò của ${selectedUser.fullName} thành ${ROLE_LABELS[targetRole]}`);
       setModalVisible(false);
     } catch (failure) {
-      setModalError(failure instanceof Error ? failure.message : 'Không thể cập nhật vai trò.');
+      if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') {
+        setModalVisible(false);
+        setActionError('Tài khoản vừa được cập nhật. Kiểm tra lại thông tin trước khi đổi vai trò.');
+        resource.refresh();
+      } else {
+        setModalError(failure instanceof Error ? failure.message : 'Không thể cập nhật vai trò.');
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
       {/* Header */}
       <View style={styles.headerRow}>
-        <View>
-          <Text style={styles.pageTitle}>Quản lý Người dùng & Đối tác</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text accessibilityRole="header" style={styles.pageTitle}>Quản lý tài khoản</Text>
           <Text style={styles.pageSubtitle}>
             Xem danh sách tài khoản, phân quyền vai trò và quản lý trạng thái hoạt động
           </Text>
         </View>
 
-        {statusMessage ? (
-          <View style={styles.statusToast}>
-            <Text accessibilityLiveRegion="polite" style={styles.statusToastText}>{statusMessage}</Text>
-          </View>
-        ) : null}
       </View>
 
       {!!error && (
         <View style={styles.pageControls}>
           <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => setReload((current) => current + 1)}>
+          <Pressable accessibilityRole="button" onPress={() => { setActionError(''); resource.refresh(); }}>
             <Text style={styles.pageAction}>Tải lại</Text>
           </Pressable>
         </View>
@@ -169,8 +149,7 @@ export default function UsersManagementScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: activeTab === tab.key }}
               onPress={() => {
-                setUsers([]);
-                setStatusMessage('');
+                setActionError('');
                 setPage(0);
                 setActiveTab(tab.key as TabType);
               }}
@@ -189,18 +168,38 @@ export default function UsersManagementScreen() {
             onChangeText={setSearchQuery}
             accessibilityLabel="Lọc trang hiện tại theo tên hoặc email"
             placeholder="Lọc trong trang này..."
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor="#6B7280"
             style={styles.searchInput}
           />
         </View>
       </View>
 
+      {resource.refreshing && <RefreshStatus light label="Đang cập nhật danh sách tài khoản…" />}
       {/* Users Table Card */}
       <View style={styles.tableCard}>
-        {!token || (error && users.length === 0) ? null : loading ? (
-          <View style={styles.loadingWrapper}>
-            <ActivityIndicator color="#4648D4" />
-            <Text style={styles.loadingText}>Đang tải danh sách tài khoản...</Text>
+        {!token || (error && users.length === 0) ? null : resource.loading ? (
+          <LoadingSkeleton light label="Đang tải danh sách tài khoản…" />
+        ) : useCards ? (
+          <View testID="admin-account-cards" style={styles.accountList}>
+            {filteredUsers.length === 0 && <Text style={styles.emptyText}>Không tìm thấy tài khoản phù hợp.</Text>}
+            {filteredUsers.map((account) => <View key={account.id} style={styles.accountCard}>
+              <Text style={styles.userNameText}>{account.fullName}</Text>
+              <Text selectable style={styles.userEmailText}>{account.email}</Text>
+              <View style={styles.accountDetails}>
+                <Text style={styles.fieldLabel}>Vai trò</Text><Text style={styles.userPhoneText}>{ROLE_LABELS[account.role]}</Text>
+                <Text style={styles.fieldLabel}>Trạng thái</Text><Text style={account.enabled ? styles.statusActiveText : styles.statusLockedText}>{account.enabled ? 'Đang hoạt động' : 'Đã khóa'}</Text>
+                <Text style={styles.fieldLabel}>Số điện thoại</Text><Text selectable style={styles.userPhoneText}>{account.phone || 'Chưa cập nhật'}</Text>
+              </View>
+              <View style={styles.accountActions}>
+                <Pressable accessibilityRole="button" accessibilityState={{ disabled: actionsDisabled }} style={styles.actionBtn} disabled={actionsDisabled} onPress={() => handleOpenRoleModal(account)}>
+                  <ShieldCheck size={18} color="#4648D4" /><Text style={styles.actionBtnText}>Đổi vai trò</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityState={{ disabled: actionsDisabled }} style={[styles.actionBtn, account.enabled ? styles.lockBtn : styles.unlockBtn]} disabled={actionsDisabled} onPress={() => void handleToggleLock(account)}>
+                  {account.enabled ? <Lock size={18} color="#B91C1C" /> : <Unlock size={18} color="#047857" />}
+                  <Text style={[styles.actionBtnText, { color: account.enabled ? '#B91C1C' : '#047857' }]}>{account.enabled ? 'Khóa tài khoản' : 'Mở khóa'}</Text>
+                </Pressable>
+              </View>
+            </View>)}
           </View>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -237,7 +236,7 @@ export default function UsersManagementScreen() {
                             {u.fullName.charAt(0).toUpperCase()}
                           </Text>
                         </View>
-                        <View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.userNameText}>{u.fullName}</Text>
                           <Text style={styles.userEmailText}>{u.email}</Text>
                         </View>
@@ -255,7 +254,7 @@ export default function UsersManagementScreen() {
                           ]}
                         >
                           <Text style={[styles.roleBadgeText, { color: roleBadgeColor.text }]}>
-                            {u.role}
+                            {ROLE_LABELS[u.role]}
                           </Text>
                         </View>
                       </View>
@@ -288,7 +287,9 @@ export default function UsersManagementScreen() {
                       <View style={[styles.td, { width: 220, flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }]}>
                         <Pressable
                           style={styles.actionBtn}
-                          disabled={submitting || loading}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: actionsDisabled }}
+                          disabled={actionsDisabled}
                           onPress={() => handleOpenRoleModal(u)}
                         >
                           <ShieldCheck size={14} color="#4648D4" />
@@ -296,11 +297,13 @@ export default function UsersManagementScreen() {
                         </Pressable>
 
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: actionsDisabled }}
                           style={[
                             styles.actionBtn,
                             u.enabled ? styles.lockBtn : styles.unlockBtn,
                           ]}
-                          disabled={submitting || loading}
+                          disabled={actionsDisabled}
                           onPress={() => void handleToggleLock(u)}
                         >
                           {u.enabled ? (
@@ -342,24 +345,26 @@ export default function UsersManagementScreen() {
       )}
 
       {/* Modal: Change Role */}
-      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => { if (!submitting) setModalVisible(false); }}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+      <Modal visible={modalVisible} transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={() => { if (!submitting) setModalVisible(false); }}>
+        <KeyboardAvoidingView style={[styles.modalOverlay, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]} enabled={Platform.OS !== 'web'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
             <Text style={styles.modalTitle}>Phân quyền vai trò người dùng</Text>
             <Text style={styles.modalSubtitle}>
               Tài khoản: {selectedUser?.fullName} ({selectedUser?.email})
             </Text>
 
-            <View style={styles.roleSelectRow}>
+            <View style={[styles.roleSelectRow, (width < 400 || fontScale >= 1.3) && styles.stack]}>
               {(['CUSTOMER', 'PARTNER', 'ADMIN'] as const).map((r) => (
                 <Pressable
                   key={r}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: targetRole === r, disabled: submitting }}
                   style={[styles.roleSelectOption, targetRole === r && styles.roleSelectOptionActive]}
                   disabled={submitting}
                   onPress={() => setTargetRole(r)}
                 >
                   <Text style={[styles.roleSelectText, targetRole === r && styles.roleSelectTextActive]}>
-                    {r === 'CUSTOMER' ? 'Khách hàng' : r === 'PARTNER' ? 'Đối tác' : 'Admin'}
+                    {ROLE_LABELS[r]}
                   </Text>
                 </Pressable>
               ))}
@@ -367,9 +372,11 @@ export default function UsersManagementScreen() {
 
             <Text style={styles.fieldLabel}>Lý do điều chỉnh vai trò:</Text>
             <TextInput
+              accessibilityLabel="Lý do điều chỉnh vai trò"
               value={reason}
               onChangeText={setReason}
               placeholder="Nhập lý do thay đổi vai trò..."
+              placeholderTextColor="#6B7280"
               style={styles.reasonInput}
               editable={!submitting}
               maxLength={1000}
@@ -378,8 +385,9 @@ export default function UsersManagementScreen() {
 
             {!!modalError && <Text accessibilityRole="alert" style={styles.errorText}>{modalError}</Text>}
 
-            <View style={styles.modalActions}>
+            <View style={[styles.modalActions, (width < 400 || fontScale >= 1.3) && styles.stack]}>
               <Pressable
+                accessibilityRole="button"
                 style={styles.cancelModalBtn}
                 onPress={() => setModalVisible(false)}
                 disabled={submitting}
@@ -387,25 +395,32 @@ export default function UsersManagementScreen() {
                 <Text style={styles.cancelModalBtnText}>Hủy</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ busy: submitting, disabled: actionsDisabled || !reason.trim() || targetRole === selectedUser?.role }}
                 style={styles.confirmModalBtn}
                 onPress={() => void handleSaveRole()}
-                disabled={submitting || !reason.trim() || targetRole === selectedUser?.role}
+                disabled={actionsDisabled || !reason.trim() || targetRole === selectedUser?.role}
               >
                 <Text style={styles.confirmModalBtnText}>
                   {submitting ? 'Đang lưu…' : 'Xác nhận thay đổi'}
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  stack: { flexDirection: 'column' },
+  accountList: { padding: 16 },
+  accountCard: { gap: 8, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#E5E7EB', minWidth: 0 },
+  accountDetails: { gap: 4, marginVertical: 4 },
+  accountActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pageControls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
-  pageAction: { color: '#4648D4', fontWeight: '700', paddingVertical: 8 },
+  pageAction: { color: '#4648D4', fontWeight: '600', paddingVertical: 12, minHeight: 48 },
   pageActionDisabled: { opacity: 0.55 },
   errorText: { color: '#B91C1C' },
   scroll: {
@@ -427,8 +442,8 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   pageTitle: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 24,
+    fontWeight: '600',
     color: '#111827',
     letterSpacing: -0.5,
   },
@@ -437,19 +452,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     marginTop: 4,
   },
-  statusToast: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  statusToastText: {
-    fontSize: 13,
-    color: '#065F46',
-    fontWeight: '600',
-  },
+
   filterBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -459,12 +462,17 @@ const styles = StyleSheet.create({
   },
   tabsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     backgroundColor: '#E5E7EB',
     padding: 3,
     borderRadius: 8,
     gap: 4,
   },
   tabButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    maxWidth: '100%',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 6,
@@ -476,7 +484,7 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
   },
   tabText: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#4B5563',
     fontWeight: '500',
   },
@@ -492,13 +500,15 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
     borderRadius: 8,
     paddingHorizontal: 12,
-    height: 38,
-    minWidth: 260,
+    minHeight: 48,
+    width: '100%',
+    maxWidth: 440,
+    minWidth: 0,
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 16,
     color: '#111827',
   },
   tableCard: {
@@ -521,7 +531,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   th: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#6B7280',
     letterSpacing: 0.5,
@@ -538,16 +548,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tableAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    minWidth: 40,
+    minHeight: 40,
+    padding: 4,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tableAvatarText: {
     color: '#FFFFFF',
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 14,
   },
   userNameText: {
     fontSize: 14,
@@ -567,7 +578,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   roleBadgeText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   statusBadge: {
@@ -583,7 +594,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
   },
   statusBadgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.5,
   },
@@ -594,10 +605,12 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
   },
   userPhoneText: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#374151',
   },
   actionBtn: {
+    minHeight: 48,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -609,7 +622,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
   },
   actionBtnText: {
-    fontSize: 12,
+    fontSize: 14,
+    flexShrink: 1,
     fontWeight: '600',
     color: '#374151',
   },
@@ -621,21 +635,13 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
     backgroundColor: '#F0FDF4',
   },
-  loadingWrapper: {
-    padding: 40,
-    alignItems: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    color: '#6B7280',
-    fontSize: 14,
-  },
+
   emptyWrapper: {
     padding: 40,
     alignItems: 'center',
   },
   emptyText: {
-    color: '#9CA3AF',
+    color: '#4B5563',
     fontSize: 14,
   },
   modalOverlay: {
@@ -650,16 +656,17 @@ const styles = StyleSheet.create({
     maxWidth: 440,
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    padding: 24,
+    padding: 16,
     gap: 14,
   },
+  modalScroll: { width: '100%', maxWidth: 440, flexGrow: 0, flexShrink: 1, backgroundColor: '#FFFFFF', borderRadius: 12 },
   modalTitle: {
     fontSize: 18,
     fontWeight: '700',
     color: '#111827',
   },
   modalSubtitle: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#6B7280',
   },
   roleSelectRow: {
@@ -669,6 +676,9 @@ const styles = StyleSheet.create({
   },
   roleSelectOption: {
     flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
@@ -681,7 +691,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#EEF2FF',
   },
   roleSelectText: {
-    fontSize: 12,
+    fontSize: 14,
+    textAlign: 'center',
     fontWeight: '600',
     color: '#4B5563',
   },
@@ -689,7 +700,7 @@ const styles = StyleSheet.create({
     color: '#4648D4',
   },
   fieldLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: '#374151',
     marginTop: 6,
@@ -699,7 +710,7 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
     borderRadius: 8,
     padding: 10,
-    fontSize: 13,
+    fontSize: 16,
     color: '#111827',
     minHeight: 70,
     textAlignVertical: 'top',
@@ -711,6 +722,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   cancelModalBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 8,
@@ -718,18 +731,23 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
   },
   cancelModalBtnText: {
-    fontSize: 13,
+    fontSize: 14,
+    textAlign: 'center',
     fontWeight: '600',
     color: '#4B5563',
   },
   confirmModalBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
+    flexShrink: 1,
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 8,
     backgroundColor: '#4648D4',
   },
   confirmModalBtnText: {
-    fontSize: 13,
+    fontSize: 14,
+    textAlign: 'center',
     fontWeight: '600',
     color: '#FFFFFF',
   },

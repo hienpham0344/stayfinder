@@ -2,36 +2,44 @@ import { StyleSheet } from 'react-native-css-interop';
 (StyleSheet as unknown as { setFlag?: (name: string, value: string) => void }).setFlag?.('darkMode', 'class');
 
 import '../global.css';
+import { useEffect, useState } from 'react';
 import { Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useFonts } from 'expo-font';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { FontDisplay, useFonts } from 'expo-font';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { COLORS } from '../constants/tokens';
 import { AppStateProvider } from '../state/AppState';
 import { LiveStateProvider } from '../state/LiveState';
 import { apiEnabled } from '../services/api';
 import { PerformanceProbe } from '../components/ui/PerformanceProbe';
-import { MotionPreferenceProvider } from '../components/ui/useReducedMotion';
+import { MotionPreferenceProvider, useReducedMotion } from '../components/ui/useReducedMotion';
+import { AppNoticeProvider } from '../components/ui/AppNotice';
+import { FontAvailability } from '../components/ui/AppText';
+import { ScreenError } from '../components/ui/AsyncFeedback';
 
 function RootNavigator() {
+  const reduced = useReducedMotion();
   const segments = useSegments();
   const firstSegment = segments[0] as string | undefined;
   const isDashboard = firstSegment === 'admin' || firstSegment === 'partner';
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDashboard ? (firstSegment === 'admin' ? '#F9FAFB' : '#F8FAFC') : COLORS.canvas }}>
+    <View dataSet={{ theme: isDashboard ? 'light' : 'dark' }} style={{ flex: 1, backgroundColor: isDashboard ? (firstSegment === 'admin' ? '#F9FAFB' : '#F8FAFC') : COLORS.canvas }}>
+      <StatusBar style={isDashboard ? 'dark' : 'light'} />
       <View
         style={{
           flex: 1,
           width: '100%',
-          maxWidth: Platform.OS === 'web' && !isDashboard ? 520 : undefined,
+          maxWidth: !isDashboard ? 600 : undefined,
           alignSelf: 'center',
           backgroundColor: isDashboard ? 'transparent' : COLORS.bgMain,
         }}
       >
         <Stack
+          unstable_screenErrorBoundary={ScreenError}
           screenOptions={{
             headerShown: false,
+            animation: reduced ? 'none' : 'default',
             contentStyle: { backgroundColor: isDashboard ? 'transparent' : COLORS.bgMain },
           }}
         >
@@ -48,26 +56,31 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    'PlusJakartaSans-Regular': require('../assets/fonts/PlusJakartaSans-Regular.ttf'),
-    'PlusJakartaSans-Medium': require('../assets/fonts/PlusJakartaSans-Medium.ttf'),
-    'PlusJakartaSans-SemiBold': require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'),
-    'PlusJakartaSans-Bold': require('../assets/fonts/PlusJakartaSans-Bold.ttf'),
+    'PlusJakartaSans-Regular': { uri: require('../assets/fonts/PlusJakartaSans-Regular.ttf'), display: FontDisplay.SWAP },
+    'PlusJakartaSans-Medium': { uri: require('../assets/fonts/PlusJakartaSans-Medium.ttf'), display: FontDisplay.SWAP },
+    'PlusJakartaSans-SemiBold': { uri: require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'), display: FontDisplay.SWAP },
+    'PlusJakartaSans-Bold': { uri: require('../assets/fonts/PlusJakartaSans-Bold.ttf'), display: FontDisplay.SWAP },
   });
 
-  if (!fontsLoaded && !fontError) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgMain }}>
-        <ActivityIndicator color={COLORS.primary} />
-      </View>
-    );
-  }
+  const [fontDeadline, setFontDeadline] = useState(false);
+  useEffect(() => {
+    if (fontsLoaded || fontError) return;
+    const timer = setTimeout(() => setFontDeadline(true), 3000);
+    return () => clearTimeout(timer);
+  }, [fontsLoaded, fontError]);
 
   const app = (
-    <>
-      <StatusBar style="light" />
+    <FontAvailability.Provider value={fontsLoaded}>
+    <AppNoticeProvider>
       <PerformanceProbe />
-      <RootNavigator />
-    </>
+      {fontsLoaded || fontError || fontDeadline ? <RootNavigator /> : (
+        <View accessibilityState={{ busy: true }} style={{ flex: 1, gap: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgMain }}>
+          <ActivityIndicator color={COLORS.primary} />
+          <Text accessibilityLiveRegion="polite" style={{ color: COLORS.textPrimary }}>Đang mở StayFinder…</Text>
+        </View>
+      )}
+    </AppNoticeProvider>
+    </FontAvailability.Provider>
   );
 
   return (

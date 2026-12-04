@@ -1,8 +1,8 @@
 import React from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SIZES } from '../../constants/tokens';
+import { ScrollView, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { useLiveState } from '../../state/LiveState';
 import { bookingPath } from '../../utils/liveCheckout';
 import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from '../booking/PaymentExperience';
@@ -13,10 +13,10 @@ import { MotionScreen } from '../ui/MotionScreen';
 function BookingPrompt({ title, text, action, onPress, step }: {
   title: string; text: string; action: string; onPress: () => void; step: 2 | 3;
 }) {
-  const insets = useSafeAreaInsets();
+  const { insets, gutter } = useScreenLayout();
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
     <CheckoutHeader step={step} />
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SIZES.stickyCta + insets.bottom + 32 }]}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.content, { paddingHorizontal: gutter, paddingBottom: 24 }]}>
       <View style={[styles.summaryCard, { minHeight: 0 }]}>
         <Text accessibilityRole="header" style={styles.summaryTitle}>{title}</Text><Text style={styles.methodSubtitle}>{text}</Text>
       </View>

@@ -1,3 +1,52 @@
+# Kiểm tra màu ngày 04/12/2026 — R2
+
+Sau phản hồi chữ chìm/màu sai, đã sửa các panel/gallery còn dùng nền trắng với chữ kem; chip, nút, toast dùng chữ tối trên nền kem. Tăng độ sáng chữ phụ/placeholder, đưa nền customer về charcoal trung tính, tăng lớp phủ chữ trên ảnh Home/confirmation và thêm nền cho chấm carousel. Admin dùng color-scheme sáng, màu chữ/placeholder nhập lý do rõ ràng. Không thay đổi luồng dữ liệu.
+
+QR app đầy đủ trong lượt R2 trỏ trực tiếp vào Trang chủ với năm tab; API thật và dữ liệu demo chạy trên môi trường cục bộ, so sánh nhà cung cấp giữ chế độ mock. Mục kiểm tra chẩn đoán R1 bên dưới là lịch sử kiểm tra.
+
+Kiểm tra R2: `npm run typecheck`, `git diff --check`, ba file test tập trung (`paletteContrast`, `uiFoundation`, `frontendState`) và export web demo/API đạt. Sau chỉnh sửa cuối, Chromium kiểm tra 24 màn và 14 trạng thái gallery/modal/nút: không còn cặp chữ/nền đặc thiếu tương phản trong phạm vi đo, không có page error. Test palette kiểm tra chữ thông thường ≥4,5:1 trên các nền chung và chữ trên ảnh trắng qua lớp phủ chung. Bằng chứng đo và ảnh ở `.local/stayfinder/color-audit-r2/`; phép đo DOM nền đặc không thay thế kiểm tra pixel ảnh hoặc thiết bị thật.
+
+# Kiểm tra frontend ngày 04/12/2026 — R1
+
+Các mục bên dưới là kết quả mới nhất. Phần ngày 05/11 được giữ để tra cứu lịch sử, bao gồm các giới hạn demo và số đo dung lượng ở thời điểm đó.
+
+## Thay đổi đã triển khai
+
+- Chuẩn hóa chữ và ô nhập qua `AppText`, `AppTextInput`, `Input`, `Button`. Giữ font scaling của hệ thống, khoảng đệm font Android và chiều cao tự nhiên; bổ sung fallback khi font lỗi/chậm và `font-display: swap` trên web.
+- Login/signup dùng safe area, form tối đa 440 dp, lề theo chiều rộng khả dụng và nội dung cuộn khi màn hình thấp/bàn phím mở. Nhãn đặt ngoài ô nhập; lỗi xác thực tập trung vào trường sai; Next/Done chuyển focus/gửi form. Khóa gửi lặp và không đổi kích thước nút khi đang xử lý.
+- Đồng bộ chữ, lề, nội dung tiếng Việt trên Home, Search, Room, Wishlist, Booking, Bookings, Profile, Rewards và các màn Admin/Partner. Sidebar quản trị thu gọn trên màn hẹp; bảng người dùng chuyển thành thẻ; form xếp một cột khi cần.
+- Rút gọn hero, bỏ khẩu hiệu/trang trí và số liệu giả; bỏ các thao tác tài khoản chưa kết nối khỏi UI sử dụng thật. Bỏ chuyển động ảnh nền lặp, thống nhất phản hồi nhấn và tôn trọng reduced motion, kể cả thư viện UI.
+- UI tải trước dữ liệu: skeleton lần đầu, trạng thái cập nhật riêng, giữ dữ liệu khi lỗi mạng có thể thử lại, lỗi/rỗng/thử lại rõ ràng. Thông báo có lịch sử và phạm vi tài khoản. Các form Partner khóa trường khi gửi và giữ bản nháp sau lỗi.
+- Sửa khởi tạo web theo query của auth và trang chẩn đoán để tránh hydration mismatch.
+
+Không thêm dependency; không thay đổi source backend, API contract hoặc schema. Giữ các thay đổi chưa commit có sẵn.
+
+## Xác minh bản cuối
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| `npm run typecheck` | Đạt |
+| `node --experimental-default-type=module --test --test-concurrency=1 --test-reporter=spec utils/*.test.mjs components/partner/*.test.mjs` | 21/21, 0 lỗi |
+| Expo export web, demo và API thật, `--max-workers 1` | Đạt |
+| Bundle Android và iOS tải từ Expo đang chạy | Đạt; SDK 58, khớp cấu hình bản dựng và địa chỉ API thử nghiệm; chưa chạy UI trên thiết bị |
+| Chromium: auth 320–768 px, màn thấp 390×320, chữ CSS 1,3×/1,6×/2×, validation/focus/pending/lỗi, font dự phòng, trang chẩn đoán và reduced motion | 37/37, 0 page error |
+| API thật trên cụm PostgreSQL demo mới: health, catalog/detail, register/login/logout, sai mật khẩu, đơn rỗng, quote/lỗi ưu đãi/thử lại | 13/13; catalog 2 chỗ ở; báo giá 3.600.000đ |
+| `git diff --check` | Đạt |
+
+Kiểm tra font dự phòng giữ các yêu cầu `.ttf` chưa hoàn tất và dùng Chromium `CSS.getPlatformFontsForNode` để xác nhận font hệ thống thực sự được render; kiểm tra cả `font-display: swap`. Kiểm tra pending xác nhận một request, ô nhập khóa và chiều cao nút giữ nguyên khi chữ phóng lớn.
+
+Các nhóm màn đã được kiểm tra trong lượt triển khai trước khi phiên bị gián đoạn: catalog demo 27/27; lượt chạy lại cuối demo 10/10 và live 10/10 (sửa đủ bốn lỗi bộ lọc); Admin/Partner 39/40 ban đầu, bốn ca booking chạy lại 4/4 và ba form pending 3/3. Luồng web với backend thật 9/9 gồm đăng ký/đăng nhập/hồ sơ/chọn phòng/báo giá. Báo cáo tạm của lượt trước không còn sau gián đoạn; bản kiểm tra cuối ở bảng trên được chạy lại và lưu trong workspace.
+
+Bằng chứng hiện tại: `.local/stayfinder/ui-r1-evidence/` (được Git bỏ qua) chứa `smoke-results.json`, `real-api-results.json`, `native-bundles.json`, log typecheck/tests/export và ảnh login 393 px/signup 320 px/trang chẩn đoán. Các script kiểm tra tạm được chạy cục bộ ngoài repository. Kiểm tra API chỉ tạo tài khoản QA trong cơ sở dữ liệu demo; không gửi request tạo booking hoặc thanh toán, không lưu mật khẩu/token.
+
+## Expo và kiểm tra trên Redmi
+
+- Trang chẩn đoán UI (`/ui-gallery?diagnostics=1`) chỉ bật trong chế độ phát triển (`__DEV__`), mở qua Expo LAN cục bộ khi kiểm tra thiết bị.
+- API thật và máy chủ ảnh mẫu chạy trên cổng cục bộ với cơ sở dữ liệu demo riêng (giữ nguyên dữ liệu PostgreSQL cũ). Điện thoại cần cùng mạng Wi-Fi với máy chạy Expo.
+- Dịch vụ so sánh giá nhà cung cấp vẫn dùng chế độ `mock`; chưa xác minh giá bên ngoài hoặc thanh toán SePay trong lượt này.
+- Trên Redmi K50 Ultra: kiểm tra ảnh trang chẩn đoán ở cỡ chữ mặc định/lớn; login và signup khi bàn phím đóng/mở; Next/Done, thông báo lỗi dài và trạng thái loading. Trang chẩn đoán hiển thị kích thước dp, fontScale và safe-area để đối chiếu.
+- Chưa xác minh trực tiếp bàn phím, fontScale hệ thống, glyph clipping và FPS trên Redmi hoặc iPhone. Các ca CSS phóng chữ và bundle native không thay thế kiểm thử thiết bị thật. Chưa kiểm tra giao dịch thanh toán thật trong lượt này.
+
 # Kiểm tra frontend ngày 05/11/2026
 
 Giữ các thay đổi chưa commit có sẵn; không thêm dependency, sửa backend, commit hoặc push.

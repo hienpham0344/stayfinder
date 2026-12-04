@@ -1,8 +1,13 @@
 import { MotionScreen } from '../ui/MotionScreen';
+import { useAppNotice } from '../ui/AppNotice';
 import { useRewards } from '../../state/AppState';
 import { OVERLAY_MOTION, useOverlayMotion } from '../ui/useOverlayMotion';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, ViewStyle } from 'react-native';
+import { Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View, ViewStyle } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { Input } from '../ui/Input';
+import { Button } from '../ui/Button';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { router } from 'expo-router';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, ChevronRight, CircleHelp, Globe2, Heart, LogOut, Settings, ShieldCheck, Star, Wallet } from '../../constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,7 +24,7 @@ type AccountActions = {
 };
 
 type Dialog = 'edit' | 'settings' | 'password' | 'report' | 'category' | 'language' | 'logout' | null;
-const CATEGORIES = ['Booking', 'Payment', 'Account', 'Rewards', 'Other'];
+const CATEGORIES = ['Đặt phòng', 'Thanh toán', 'Tài khoản', 'Điểm thưởng', 'Khác'];
 const PROFILE_ASSETS = {
   back: require('../../assets/figma/se121-parity/profile/profile-back.svg'),
   avatar: require('../../assets/figma/se121-parity/profile/alex-johnson.jpeg'),
@@ -43,13 +48,14 @@ function MenuRow({ title, icon: Icon, asset, onPress, value }: { title: string; 
 }
 
 function ProfileSheet({ visible, title, children, height, titleGap = 16, category = false }: { visible: boolean; onClose: () => void; title: string; children: React.ReactNode; height?: number; titleGap?: number; category?: boolean }) {
+  const insets = useSafeAreaInsets();
   if (!visible) return null;
-  return <View style={[styles.sheetCard, category && styles.categorySheetCard, height ? { minHeight: height } : undefined]}><Text accessibilityRole="header" style={[styles.sheetTitle, { marginBottom: titleGap }]}>{title}</Text>{children}</View>;
+  return <View style={[styles.sheetCard, category && styles.categorySheetCard, { paddingBottom: Math.max(24, insets.bottom) }, height ? { minHeight: height } : undefined]}><Text accessibilityRole="header" style={[styles.sheetTitle, { marginBottom: titleGap }]}>{title}</Text>{children}</View>;
 }
 
 function LogoutDialog({ visible, onClose, confirm, busy, error }: { visible: boolean; onClose: () => void; confirm: () => void; busy: boolean; error: string }) {
   if (!visible) return null;
-  return <View style={styles.contextCard}><Text accessibilityRole="header" style={styles.contextTitle}>Log out?</Text><Text style={styles.contextDescription}>You can sign in again to view your bookings, rewards and saved stays.</Text>{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}<Pressable disabled={busy} accessibilityState={{ disabled: busy }} style={styles.contextConfirm} onPress={confirm} accessibilityRole="button" accessibilityLabel="Log out"><Text style={styles.contextConfirmText}>Log out</Text></Pressable><Pressable style={styles.cancelButton} onPress={onClose} accessibilityRole="button"><Text style={styles.cancelText}>Cancel</Text></Pressable></View>;
+  return <View style={styles.contextCard}><Text accessibilityRole="header" style={styles.contextTitle}>Đăng xuất?</Text><Text style={styles.contextDescription}>Bạn có thể đăng nhập lại để xem đơn đặt phòng, điểm thưởng và chỗ ở đã lưu.</Text>{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}<Pressable disabled={busy} accessibilityState={{ disabled: busy }} style={styles.contextConfirm} onPress={confirm} accessibilityRole="button" accessibilityLabel="Đăng xuất"><Text style={styles.contextConfirmText}>Đăng xuất</Text></Pressable><Pressable style={styles.cancelButton} onPress={onClose} accessibilityRole="button"><Text style={styles.cancelText}>Đóng</Text></Pressable></View>;
 }
 
 export function ProfileExperience() {
@@ -60,7 +66,7 @@ export function ProfileExperience() {
 export function ProfilePanel({ points, account, children, feedback }: {
   points: number | null; account?: AccountActions; children?: React.ReactNode; feedback?: React.ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
+  const { insets, gutter, compact } = useScreenLayout();
   const [demoName, setName] = useState('Alex Johnson');
   const [demoEmail, setEmail] = useState('alex.johnson@example.com');
   const name = account ? account.user.fullName : demoName;
@@ -72,7 +78,7 @@ export function ProfilePanel({ points, account, children, feedback }: {
   const [draftEmail, setDraftEmail] = useState(email);
   const [notifications, setNotifications] = useState(true);
   const [draftNotifications, setDraftNotifications] = useState(true);
-  const [language, setLanguage] = useState('English (US)');
+  const [language, setLanguage] = useState('Tiếng Việt');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [displayDialog, setDisplayDialog] = useState<Dialog>(null);
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -87,12 +93,13 @@ export function ProfilePanel({ points, account, children, feedback }: {
     const timer = setTimeout(() => { setDisplayDialog(dialog); setOverlayVisible(true); }, motion.reduced ? 0 : OVERLAY_MOTION.exit);
     return () => clearTimeout(timer);
   }, [dialog, displayDialog, motion.presented, motion.reduced]);
-  const [category, setCategory] = useState('Booking');
+  const [category, setCategory] = useState('Đặt phòng');
   const [description, setDescription] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
   const [error, setError] = useState('');
   const closeDialog = () => { if (pending.current) return;  setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setDialog(null); };
   const openEdit = () => { setDraftName(name); setDraftEmail(email); setDraftPhone(account?.user.phone ?? ''); setError(''); setDialog('edit'); };
@@ -101,25 +108,25 @@ export function ProfilePanel({ points, account, children, feedback }: {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError('');
     try { await operation(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to update your account. Please try again.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Không thể cập nhật tài khoản. Vui lòng thử lại."); }
     finally { pending.current = false; setBusy(false); }
   };
   const saveProfile = () => {
-    if (!draftName.trim()) { setError('Enter your full name.'); return; }
+    if (!draftName.trim()) { setError("Nhập họ và tên của bạn."); return; }
     if (account) {
-      if (!/^[+0-9 ()-]{0,30}$/.test(draftPhone.trim())) { setError('Enter a valid phone number.'); return; }
+      if (!/^[+0-9 ()-]{0,30}$/.test(draftPhone.trim())) { setError("Nhập số điện thoại hợp lệ."); return; }
       void perform(async () => {
         await account.updateProfile({ fullName: draftName.trim(), phone: draftPhone.trim() });
-        setNotice('Your profile has been updated.'); setDialog(null);
+        setNotice(''); notify("Đã cập nhật hồ sơ."); setDialog(null);
       });
     } else {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draftEmail.trim())) { setError('Enter a valid email address.'); return; }
-      setName(draftName.trim()); setEmail(draftEmail.trim()); setNotice('Your profile was updated for this demo session.'); setDialog(null);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draftEmail.trim())) { setError("Nhập địa chỉ email hợp lệ."); return; }
+      setName(draftName.trim()); setEmail(draftEmail.trim()); setNotice(''); notify("Đã cập nhật hồ sơ trong phiên thử nghiệm."); setDialog(null);
     }
   };
   const savePassword = () => {
-    if (!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword) { setError('Enter your current password and a matching new password of at least 8 characters.'); return; }
-    if (!account) { setNotice('Your password is unchanged in this demo.'); closeDialog(); return; }
+    if (!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword) { setError("Nhập mật khẩu hiện tại và xác nhận mật khẩu mới có ít nhất 8 ký tự."); return; }
+    if (!account) { setNotice("Mật khẩu không thay đổi trong bản thử nghiệm."); closeDialog(); return; }
     void perform(async () => {
       await account.changePassword(currentPassword, newPassword);
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setDialog(null);
@@ -134,69 +141,98 @@ export function ProfilePanel({ points, account, children, feedback }: {
     });
   };
   const submitReport = () => {
-    if (!description.trim()) { setError('Please describe the issue before submitting.'); return; }
-    setNotice('Demo only: no report was sent.'); setDialog(null); setCategory('Booking'); setDescription('');
+    if (!description.trim()) { setError("Vui lòng mô tả vấn đề trước khi gửi."); return; }
+    setNotice("Bản thử nghiệm: chưa gửi báo cáo."); setDialog(null); setCategory('Đặt phòng'); setDescription('');
   };
 
-  return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
-    <View style={styles.header}><Pressable style={styles.back} onPress={() => router.replace('/')} accessibilityLabel="Back to home" accessibilityRole="button"><Se121SharedAsset source={PROFILE_ASSETS.back} width={16} nativeFallback={<ArrowLeft size={16} color={COLORS.primary} />} /></Pressable><Text style={styles.brand}>StayFinder</Text><View style={styles.back} /></View>
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={styles.profileCard}><View style={styles.avatarShadow}>{account && !account.user.avatarUrl ? <View style={[styles.avatar, styles.initialAvatar]}><Text style={styles.initialText}>{name.trim().slice(0, 1).toLocaleUpperCase() || '·'}</Text></View>
-        : <Image source={account ? { uri: account.user.avatarUrl! } : PROFILE_ASSETS.avatar} style={styles.avatar} />}</View><View style={styles.profileInfo}><Text style={styles.name} numberOfLines={1}>{name}</Text><Text style={styles.email} numberOfLines={1}>{email}</Text><Pressable style={styles.editButton} onPress={openEdit} accessibilityRole="button" accessibilityLabel="Edit profile"><Text style={styles.editText}>Edit Profile</Text></Pressable></View></View>
-      {account && <View style={styles.identityDetails}><Text style={styles.identityMeta}>{account.user.role}</Text>{!!account.user.phone && <Text style={styles.email}>{account.user.phone}</Text>}</View>}
+  return <MotionScreen style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View style={styles.header}><Pressable style={styles.back} onPress={() => router.replace('/')} accessibilityLabel="Về trang chủ" accessibilityRole="button"><Se121SharedAsset source={PROFILE_ASSETS.back} width={16} nativeFallback={<ArrowLeft size={16} color={COLORS.primary} />} /></Pressable><Text style={styles.brand}>StayFinder</Text><View style={styles.back} /></View>
+    <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]} showsVerticalScrollIndicator={false}>
+      <View style={[styles.profileCard, compact && styles.profileStack]}><View style={styles.avatarShadow}>{account && !account.user.avatarUrl ? <View style={[styles.avatar, styles.initialAvatar]}><Text style={styles.initialText}>{name.trim().slice(0, 1).toLocaleUpperCase() || '·'}</Text></View>
+        : <Image source={account ? { uri: account.user.avatarUrl! } : PROFILE_ASSETS.avatar} style={styles.avatar} />}</View><View style={styles.profileInfo}><Text style={styles.name}>{name}</Text><Text style={styles.email}>{email}</Text><Pressable style={styles.editButton} onPress={openEdit} accessibilityRole="button" accessibilityLabel="Chỉnh sửa hồ sơ"><Text style={styles.editText}>Chỉnh sửa hồ sơ</Text></Pressable></View></View>
+      {account && <View style={styles.identityDetails}><Text style={styles.identityMeta}>{{ CUSTOMER: 'Khách hàng', PARTNER: 'Đối tác', ADMIN: 'Quản trị viên' }[account.user.role] ?? account.user.role}</Text>{!!account.user.phone && <Text style={styles.email}>{account.user.phone}</Text>}</View>}
       {feedback}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-      <Pressable style={styles.rewardCard} onPress={() => router.push('/rewards')} accessibilityLabel="View rewards wallet" accessibilityRole="button"><View pointerEvents="none" style={styles.rewardGlow} /><View style={styles.rewardTop}><Text style={styles.rewardLabel}>StayFinder Rewards</Text><Se121SharedAsset source={PROFILE_ASSETS.rewardStar} width={20} nativeFallback={<Star size={20} color={COLORS.primaryLight} />} /></View>{points !== null && <View style={styles.pointsLine}><Text style={styles.points}>{points.toLocaleString('en-US')}</Text><Text style={styles.pointsUnit}>pts</Text></View>}<View style={styles.walletButton}><Text style={styles.walletText}>View Wallet</Text><Se121SharedAsset source={PROFILE_ASSETS.walletArrow} width={9.33333} nativeFallback={<ChevronRight size={9.33333} color={COLORS.primaryActive} />} /></View></Pressable>
+      <Pressable style={styles.rewardCard} onPress={() => router.push('/rewards')} accessibilityLabel="Xem điểm thưởng" accessibilityRole="button"><View style={styles.rewardTop}><Text style={styles.rewardLabel}>Điểm thưởng StayFinder</Text><Se121SharedAsset source={PROFILE_ASSETS.rewardStar} width={20} nativeFallback={<Star size={20} color={COLORS.primaryLight} />} /></View>{points !== null && <View style={styles.pointsLine}><Text style={styles.points}>{points.toLocaleString('vi-VN')}</Text><Text style={styles.pointsUnit}>điểm</Text></View>}<View style={styles.walletButton}><Text style={styles.walletText}>Xem điểm thưởng</Text><Se121SharedAsset source={PROFILE_ASSETS.walletArrow} width={9.33333} nativeFallback={<ChevronRight size={9.33333} color={COLORS.primaryActive} />} /></View></Pressable>
       <View style={styles.menuCard}>
-        <MenuRow title="My Bookings" icon={CalendarDays} asset={PROFILE_ASSETS.bookings} onPress={() => router.push('/(tabs)/bookings')} />
-        <MenuRow title="Wishlist" icon={Heart} asset={PROFILE_ASSETS.wishlist} onPress={() => router.push('/(tabs)/wishlist')} />
-        <MenuRow title="Rewards Wallet" icon={Wallet} asset={PROFILE_ASSETS.wallet} onPress={() => router.push('/rewards')} />
-        {!account && <><MenuRow title="Language" icon={Globe2} asset={PROFILE_ASSETS.language} value={language} onPress={() => setDialog('language')} />
-        <MenuRow title="Settings" icon={Settings} asset={PROFILE_ASSETS.settings} onPress={() => { setDraftNotifications(notifications); setDialog('settings'); }} />
-        <MenuRow title="Report an Issue" icon={CircleHelp} asset={PROFILE_ASSETS.report} onPress={() => { setCategory('Booking'); setDescription(''); setError(''); setDialog('report'); }} />
+        <MenuRow title="Đơn đặt phòng" icon={CalendarDays} asset={PROFILE_ASSETS.bookings} onPress={() => router.push('/(tabs)/bookings')} />
+        <MenuRow title="Yêu thích" icon={Heart} asset={PROFILE_ASSETS.wishlist} onPress={() => router.push('/(tabs)/wishlist')} />
+        <MenuRow title="Điểm thưởng" icon={Wallet} asset={PROFILE_ASSETS.wallet} onPress={() => router.push('/rewards')} />
+        {!account && __DEV__ && <><MenuRow title="Ngôn ngữ" icon={Globe2} asset={PROFILE_ASSETS.language} value={language} onPress={() => setDialog('language')} />
+        <MenuRow title="Cài đặt" icon={Settings} asset={PROFILE_ASSETS.settings} onPress={() => { setDraftNotifications(notifications); setDialog('settings'); }} />
+        <MenuRow title="Báo lỗi" icon={CircleHelp} asset={PROFILE_ASSETS.report} onPress={() => { setCategory('Đặt phòng'); setDescription(''); setError(''); setDialog('report'); }} />
         </>}
-        {account && <MenuRow title="Change password" icon={ShieldCheck} asset={PROFILE_ASSETS.settings} onPress={openPassword} />}
+        {account && <MenuRow title="Đổi mật khẩu" icon={ShieldCheck} asset={PROFILE_ASSETS.settings} onPress={openPassword} />}
       </View>
       {(!account || account.user.role === 'ADMIN' || account.user.role === 'PARTNER') && <View style={styles.menuCard}>
-        {(!account || account.user.role === 'PARTNER') && <Pressable style={styles.menuRow} onPress={() => router.push('/partner')} accessibilityRole="button" accessibilityLabel={account ? "Partner dashboard" : "Partner Dashboard Demo"}>
+        {(!account || account.user.role === 'PARTNER') && <Pressable style={styles.menuRow} onPress={() => router.push('/partner')} accessibilityRole="button" accessibilityLabel={account ? "Trang đối tác" : "Trang đối tác thử nghiệm"}>
           <View style={styles.menuIcon}><Building2 size={20} color={COLORS.primary} /></View>
-          <Text style={styles.menuText}>{account ? 'Partner Dashboard' : 'Partner Dashboard (Demo)'}</Text>
+          <Text style={styles.menuText}>{account ? "Trang đối tác" : "Trang đối tác (thử nghiệm)"}</Text>
           <ChevronRight size={20} color={COLORS.inkSubtle} />
         </Pressable>}
-        {(!account || account.user.role === 'ADMIN') && <Pressable style={styles.menuRow} onPress={() => router.push('/admin')} accessibilityRole="button" accessibilityLabel={account ? "Admin dashboard" : "Admin Dashboard Demo"}>
+        {(!account || account.user.role === 'ADMIN') && <Pressable style={styles.menuRow} onPress={() => router.push('/admin')} accessibilityRole="button" accessibilityLabel={account ? "Trang quản trị" : "Trang quản trị thử nghiệm"}>
           <View style={styles.menuIcon}><ShieldCheck size={20} color={COLORS.primary} /></View>
-          <Text style={styles.menuText}>{account ? 'Admin Dashboard' : 'Admin Dashboard (Demo)'}</Text>
+          <Text style={styles.menuText}>{account ? "Trang quản trị" : "Trang quản trị (thử nghiệm)"}</Text>
           <ChevronRight size={20} color={COLORS.inkSubtle} />
         </Pressable>}
       </View>}
       {children}
-      <Pressable style={styles.signedOutButton} onPress={() => setDialog('logout')} accessibilityLabel="Log out" accessibilityRole="button"><Se121SharedAsset source={PROFILE_ASSETS.logout} width={18} nativeFallback={<LogOut size={18} color={COLORS.validation} />} /><Text style={styles.signedOutText}>Log Out</Text></Pressable>
+      <Pressable style={styles.signedOutButton} onPress={() => setDialog('logout')} accessibilityLabel="Đăng xuất" accessibilityRole="button"><Se121SharedAsset source={PROFILE_ASSETS.logout} width={18} nativeFallback={<LogOut size={18} color={COLORS.validation} />} /><Text style={styles.signedOutText}>Đăng xuất</Text></Pressable>
     </ScrollView>
 
     <Modal visible={motion.presented} transparent animationType="none" onRequestClose={closeDialog}>
-      <KeyboardAvoidingView style={{ flex: 1, justifyContent: isSheet ? 'flex-end' : 'center', alignItems: 'center', paddingHorizontal: isSheet ? 0 : 20 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Animated.View style={[StyleSheet.absoluteFill, motion.backdropStyle]}><Pressable accessibilityRole="button" accessibilityLabel="Close dialog" onPress={closeDialog} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.56)' }]} /></Animated.View>
-        <Animated.View key={displayDialog} accessibilityViewIsModal testID="profile-overlay-panel" style={[{ width: '100%', maxWidth: isSheet ? 520 : 420, maxHeight: '92%' }, motion.panelStyle]}>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-    <ProfileSheet visible={displayDialog === 'settings'} onClose={closeDialog} title="Settings" height={348}>
-      <View style={styles.settingRow}><Text style={styles.notificationLabel}>Booking notifications</Text>{Platform.OS === 'web' && draftNotifications ? <Pressable onPress={() => setDraftNotifications(false)} accessibilityRole="switch" accessibilityLabel="Toggle booking notifications" accessibilityState={{ checked: true }} aria-checked={true} style={styles.notificationToggle}><Se121SharedAsset source={PROFILE_ASSETS.settingsOn} width={50} height={28} nativeFallback={<Switch value={draftNotifications} onValueChange={setDraftNotifications} trackColor={{ false: COLORS.borderSage, true: COLORS.actionTeal }} thumbColor={COLORS.bgWhite} />} /></Pressable> : <Switch value={draftNotifications} onValueChange={setDraftNotifications} accessibilityLabel="Toggle booking notifications" trackColor={{ false: COLORS.borderSage, true: COLORS.actionTeal }} thumbColor={COLORS.bgWhite} />}</View>
-      <Pressable style={[styles.settingRow, styles.changePasswordRow]} onPress={openPassword} accessibilityRole="button" accessibilityLabel="Change password"><View><Text style={styles.settingText}>Change Password</Text><Text style={styles.settingHint}>Update your account password</Text></View><Se121SharedAsset source={PROFILE_ASSETS.settingsChevron} width={18} nativeFallback={<ChevronRight size={18} color={COLORS.inkSubtle} />} /></Pressable>
-      <Pressable accessibilityRole="button" style={styles.sheetPrimaryButton} onPress={() => { setNotifications(draftNotifications); setNotice('Settings were saved for this demo session.'); closeDialog(); }}><Text style={styles.settingsSubmitText}>Save settings</Text></Pressable>
-      <Pressable accessibilityRole="button" style={styles.settingsCancelButton} onPress={closeDialog}><Text style={styles.settingsCancelText}>Cancel</Text></Pressable>
+      <KeyboardAvoidingView style={{ flex: 1, justifyContent: isSheet ? 'flex-end' : 'center', alignItems: 'center', paddingHorizontal: isSheet ? 0 : gutter, paddingTop: insets.top + 12, paddingBottom: isSheet ? 0 : insets.bottom + 12 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
+        <Animated.View style={[StyleSheet.absoluteFill, motion.backdropStyle]}><Pressable accessibilityRole="button" accessibilityLabel="Đóng hộp thoại" onPress={closeDialog} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.56)' }]} /></Animated.View>
+        <Animated.View key={displayDialog} accessibilityViewIsModal testID="profile-overlay-panel" style={[{ width: '100%', maxWidth: isSheet ? 600 : 440, maxHeight: '100%' }, motion.panelStyle]}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false}>
+    <ProfileSheet visible={displayDialog === 'settings'} onClose={closeDialog} title="Cài đặt" height={348}>
+      <View style={styles.settingRow}><Text style={styles.notificationLabel}>Thông báo đặt phòng</Text>{Platform.OS === 'web' && draftNotifications ? <Pressable onPress={() => setDraftNotifications(false)} accessibilityRole="switch" accessibilityLabel="Bật hoặc tắt thông báo đặt phòng" accessibilityState={{ checked: true }} aria-checked={true} style={styles.notificationToggle}><Se121SharedAsset source={PROFILE_ASSETS.settingsOn} width={50} height={28} nativeFallback={<Switch value={draftNotifications} onValueChange={setDraftNotifications} trackColor={{ false: COLORS.borderSage, true: COLORS.actionTeal }} thumbColor={COLORS.bgWhite} />} /></Pressable> : <Switch value={draftNotifications} onValueChange={setDraftNotifications} accessibilityLabel="Bật hoặc tắt thông báo đặt phòng" trackColor={{ false: COLORS.borderSage, true: COLORS.actionTeal }} thumbColor={COLORS.bgWhite} />}</View>
+      <Pressable style={[styles.settingRow, styles.changePasswordRow]} onPress={openPassword} accessibilityRole="button" accessibilityLabel="Đổi mật khẩu"><View><Text style={styles.settingText}>Đổi mật khẩu</Text><Text style={styles.settingHint}>Cập nhật mật khẩu tài khoản</Text></View><Se121SharedAsset source={PROFILE_ASSETS.settingsChevron} width={18} nativeFallback={<ChevronRight size={18} color={COLORS.inkSubtle} />} /></Pressable>
+      <Pressable accessibilityRole="button" style={styles.sheetPrimaryButton} onPress={() => { setNotifications(draftNotifications); setNotice(''); notify("Đã lưu cài đặt trong phiên thử nghiệm."); closeDialog(); }}><Text style={styles.settingsSubmitText}>Lưu cài đặt</Text></Pressable>
+      <Pressable accessibilityRole="button" style={styles.settingsCancelButton} onPress={closeDialog}><Text style={styles.settingsCancelText}>Đóng</Text></Pressable>
     </ProfileSheet>
-    <ProfileSheet visible={displayDialog === 'category'} onClose={() => setDialog('report')} title="Choose category" height={388} titleGap={12} category>
+    <ProfileSheet visible={displayDialog === 'category'} onClose={() => setDialog('report')} title="Chọn danh mục" height={388} titleGap={12} category>
       {CATEGORIES.map((item) => <Pressable key={item} style={styles.categoryRow} onPress={() => { setCategory(item); setDialog('report'); }} accessibilityRole="button"><Text style={styles.settingText}>{item}</Text></Pressable>)}
     </ProfileSheet>
-    <ProfileSheet visible={displayDialog === 'language'} onClose={closeDialog} title="Language" height={268} titleGap={12}>
-      {['English (US)', 'Tiếng Việt', 'Français'].map((option, index) => <Pressable key={option} style={[styles.choiceRow, index === 2 && styles.lastChoiceRow]} disabled={index > 0} accessibilityState={{ disabled: index > 0 }} onPress={() => { setLanguage(option); closeDialog(); }} accessibilityRole="button" accessibilityLabel={option} aria-disabled={index > 0}><Text style={styles.choiceText}>{option}{index > 0 ? ' · Coming soon' : ''}</Text></Pressable>)}
+    <ProfileSheet visible={displayDialog === 'language'} onClose={closeDialog} title="Ngôn ngữ" height={268} titleGap={12}>
+      {['Tiếng Việt'].map((option, index) => <Pressable key={option} style={[styles.choiceRow, index === 2 && styles.lastChoiceRow]} disabled={index > 0} accessibilityState={{ disabled: index > 0 }} onPress={() => { setLanguage(option); closeDialog(); }} accessibilityRole="button" accessibilityLabel={option} aria-disabled={index > 0}><Text style={styles.choiceText}>{option}</Text></Pressable>)}
     </ProfileSheet>
     <LogoutDialog visible={displayDialog === 'logout'} onClose={closeDialog} confirm={logOut} busy={busy} error={error} />
 
     {(displayDialog === 'edit' || displayDialog === 'password' || displayDialog === 'report') && <View style={[styles.modalCard, displayDialog === 'edit' ? styles.editModalCard : styles.tallModalCard]}>
-      {displayDialog === 'edit' && <><Text style={styles.modalTitle}>Edit profile</Text><Text style={styles.modalHint}>Keep your contact information up to date.</Text><View style={[styles.formTile, styles.editFormTile]}><Text style={[styles.formLabel, styles.editFormLabel]}>Full name</Text><TextInput accessibilityLabel="Full name" editable={!busy} maxLength={100} value={draftName} onChangeText={setDraftName} style={[styles.formInput, styles.editFormInput]} /></View><View style={[styles.formTile, styles.editFormTile]}><Text style={[styles.formLabel, styles.editFormLabel]}>{account ? 'Phone' : 'Email'}</Text><TextInput accessibilityLabel={account ? 'Phone' : 'Email'} value={account ? draftPhone : draftEmail} editable={!busy} maxLength={account ? 30 : 254} onChangeText={account ? setDraftPhone : setDraftEmail} keyboardType={account ? 'phone-pad' : 'email-address'} autoCapitalize="none" style={[styles.formInput, styles.editFormInput]} /></View>{!!error && <Text style={styles.error}>{error}</Text>}<Pressable accessibilityRole="button" style={styles.submitButton} disabled={busy} accessibilityState={{ disabled: busy }} onPress={saveProfile}><Text style={[styles.submitText, styles.editSubmitText]}>Save changes</Text></Pressable></>}
-      {displayDialog === 'password' && <><Text style={styles.modalTitle}>Change password</Text><Text style={styles.modalHint}>Use a strong password you don’t use elsewhere.</Text>{([{ label: 'Current password', value: currentPassword, setter: setCurrentPassword }, { label: 'New password', value: newPassword, setter: setNewPassword }, { label: 'Confirm new password', value: confirmPassword, setter: setConfirmPassword }] as const).map((field) => <View key={field.label} style={styles.formTile}><Text style={styles.formLabel}>{field.label}</Text><TextInput accessibilityLabel={field.label} editable={!busy} maxLength={72} value={field.value} onChangeText={field.setter} secureTextEntry style={styles.formInput} /></View>)}{!!error && <Text style={styles.error}>{error}</Text>}<Pressable accessibilityRole="button" style={styles.submitButton} disabled={busy} accessibilityState={{ disabled: busy }} onPress={savePassword}><Text style={styles.submitText}>Change password</Text></Pressable></>}
-      {displayDialog === 'report' && <><Text style={styles.modalTitle}>Report an issue</Text><Text style={styles.modalHint}>Review the details before confirming.</Text><Pressable style={[styles.formTile, styles.reportCategoryTile]} onPress={() => setDialog('category')} accessibilityRole="button" accessibilityLabel="Choose report category"><Text style={styles.formLabel}>Category</Text><View style={styles.categoryValue}><Text style={styles.formValue}>{category}</Text><ChevronDown size={20} color={COLORS.inkSoft} /></View></Pressable><View style={[styles.formTile, styles.reportDescriptionTile]}><Text style={[styles.formLabel, styles.reportDescriptionLabel]}>Description</Text><TextInput accessibilityLabel="Description" value={description} onChangeText={setDescription} multiline placeholderTextColor={COLORS.inkSubtle} style={[styles.formInput, styles.descriptionInput]} /></View>{!!error && <Text style={styles.error}>{error}</Text>}<Pressable accessibilityRole="button" style={styles.submitButton} onPress={submitReport}><Text style={styles.submitText}>Submit report</Text></Pressable></>}
-      <Pressable accessibilityRole="button" style={[styles.cancelButton, displayDialog === 'edit' && styles.editCancelButton]} onPress={closeDialog}><Text style={[styles.cancelText, displayDialog === 'edit' && styles.editCancelText]}>Cancel</Text></Pressable>
+      {displayDialog === 'edit' && <>
+        <Text accessibilityRole="header" style={styles.modalTitle}>Chỉnh sửa hồ sơ</Text>
+        <Text style={styles.modalHint}>Cập nhật thông tin liên hệ để nhận hỗ trợ khi cần.</Text>
+        <Input label="Họ và tên" accessibilityLabel="Họ và tên" editable={!busy} maxLength={100} value={draftName} onChangeText={setDraftName} autoComplete="name" />
+        <Input label={account ? 'Số điện thoại' : 'Email'} accessibilityLabel={account ? 'Số điện thoại' : 'Email'}
+          value={account ? draftPhone : draftEmail} editable={!busy} maxLength={account ? 30 : 254}
+          onChangeText={account ? setDraftPhone : setDraftEmail} keyboardType={account ? 'phone-pad' : 'email-address'} autoCapitalize="none" />
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <Button title="Lưu thay đổi" loading={busy} fullWidth onPress={saveProfile} />
+      </>}
+      {displayDialog === 'password' && <>
+        <Text accessibilityRole="header" style={styles.modalTitle}>Đổi mật khẩu</Text>
+        <Text style={styles.modalHint}>Mật khẩu mới cần có ít nhất 8 ký tự.</Text>
+        {([{ label: 'Mật khẩu hiện tại', value: currentPassword, setter: setCurrentPassword },
+          { label: 'Mật khẩu mới', value: newPassword, setter: setNewPassword },
+          { label: 'Xác nhận mật khẩu mới', value: confirmPassword, setter: setConfirmPassword }] as const).map((field, index) =>
+          <Input key={field.label} label={field.label} accessibilityLabel={field.label} editable={!busy} maxLength={72}
+            value={field.value} onChangeText={field.setter} secureTextEntry autoCapitalize="none" autoCorrect={false}
+            autoComplete={index === 0 ? 'current-password' : 'new-password'} />)}
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <Button title="Đổi mật khẩu" loading={busy} fullWidth onPress={savePassword} />
+      </>}
+      {displayDialog === 'report' && <>
+        <Text accessibilityRole="header" style={styles.modalTitle}>Báo lỗi (thử nghiệm)</Text>
+        <Text style={styles.modalHint}>Mô tả vấn đề bạn gặp phải. Bản thử nghiệm chưa gửi báo cáo.</Text>
+        <Pressable style={styles.categoryRow} onPress={() => setDialog('category')} accessibilityRole="button" accessibilityLabel="Chọn loại vấn đề">
+          <Text style={styles.formValue}>{category}</Text>
+        </Pressable>
+        <Input label="Mô tả" accessibilityLabel="Mô tả" value={description} onChangeText={setDescription} multiline />
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <Button title="Xem thử báo cáo" fullWidth onPress={submitReport} />
+      </>}
+      <Pressable accessibilityRole="button" style={[styles.cancelButton, displayDialog === 'edit' && styles.editCancelButton]} onPress={closeDialog}><Text style={[styles.cancelText, displayDialog === 'edit' && styles.editCancelText]}>Đóng</Text></Pressable>
     </View>}
           </ScrollView>
         </Animated.View>
@@ -208,90 +244,69 @@ export function ProfilePanel({ points, account, children, feedback }: {
 const styles = StyleSheet.create({
   initialAvatar: { alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceSage },
   initialText: { fontFamily: TYPOGRAPHY.families.semibold, fontSize: 28, color: COLORS.primary },
-  identityDetails: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  identityDetails: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
   identityMeta: { fontFamily: TYPOGRAPHY.families.semibold, color: COLORS.primary, fontSize: 12 },
   screen: { flex: 1, backgroundColor: COLORS.bgMain },
-  header: { height: SIZES.appBar, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
+  header: { minHeight: SIZES.appBar, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
   back: { width: SIZES.iconButton, height: SIZES.iconButton, alignItems: 'center', justifyContent: 'center' },
   brand: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.bold, fontSize: 24, lineHeight: 32, letterSpacing: -0.24 },
-  content: { paddingHorizontal: SPACING.xl, paddingTop: 24, paddingBottom: 100 },
-  profileCard: { minHeight: 120, padding: 16, borderRadius: RADII.promo, backgroundColor: COLORS.bgSurface, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  content: { paddingHorizontal: SPACING.xl, paddingTop: 16, paddingBottom: 24 },
+  profileStack: { flexDirection: 'column', alignItems: 'flex-start' },
+  profileCard: { minHeight: 120, paddingVertical: 16, borderRadius: RADII.md, backgroundColor: COLORS.bgMain, flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatarShadow: { width: 72, height: 72, borderRadius: RADII.full, backgroundColor: COLORS.bgSurface, ...Platform.select({ web: { boxShadow: '0px 3px 8px rgba(0,0,0,0.07)' }, default: { shadowColor: '#000000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.07, shadowRadius: 4, elevation: 2 } }) },
   avatar: { width: 72, height: 72, borderRadius: RADII.full, borderWidth: 2, borderColor: COLORS.borderLight },
-  profileInfo: { flex: 1, minWidth: 0, height: 88, alignItems: 'flex-start', gap: 4 },
-  name: { color: COLORS.textPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 24 },
-  email: { height: 22, color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 13, lineHeight: 18 },
-  editButton: { width: 116, height: 44, marginTop: 0, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderControl, backgroundColor: COLORS.bgSecondary, alignItems: 'center', justifyContent: 'center' },
-  editText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 13, lineHeight: 20 },
+  profileInfo: { flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'flex-start', gap: 4 },
+  name: { width: '100%', color: COLORS.textPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 24 },
+  email: { width: '100%', color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 13, lineHeight: 18 },
+  editButton: { maxWidth: '100%', minWidth: 116, minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, marginTop: 0, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderControl, backgroundColor: COLORS.bgSecondary, alignItems: 'center', justifyContent: 'center' },
+  editText: { textAlign: 'center', color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 13, lineHeight: 20 },
   notice: { marginTop: 12, color: COLORS.actionTeal, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 18 },
-  rewardCard: { height: 144, marginTop: 16, padding: 16, borderRadius: RADII.promo, overflow: 'hidden', backgroundColor: COLORS.primaryContainer },
-  rewardGlow: { position: 'absolute', top: -40, right: -40, width: 160, height: 160, borderRadius: RADII.full, backgroundColor: COLORS.primaryHover, opacity: 0.12, ...(Platform.OS === 'web' ? { filter: 'blur(20px)' } as ViewStyle : {}) },
+  rewardCard: { minHeight: 120, marginTop: 16, padding: 16, borderRadius: RADII.promo, overflow: 'hidden', backgroundColor: COLORS.primaryContainer },
   rewardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rewardLabel: { color: COLORS.primary, opacity: 0.9, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
-  pointsLine: { height: 48, flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 8 },
+  rewardLabel: { flexShrink: 1, color: COLORS.primary, opacity: 0.9, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
+  pointsLine: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, marginTop: 8 },
   points: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 32, lineHeight: 40, letterSpacing: -0.64 },
   pointsUnit: { color: COLORS.primary, opacity: 0.8, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
-  walletButton: { height: 44, alignSelf: 'flex-start', marginTop: 0, paddingHorizontal: 16, borderRadius: RADII.md, backgroundColor: COLORS.bgSecondary, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  walletText: { color: COLORS.primaryActive, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
-  menuCard: { marginTop: 16, paddingHorizontal: 15, paddingVertical: 7, borderRadius: RADII.promo, backgroundColor: COLORS.bgSurface },
-  menuRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16 },
+  walletButton: { maxWidth: '100%', minHeight: 48, paddingVertical: 10, alignSelf: 'flex-start', marginTop: 0, paddingHorizontal: 16, borderRadius: RADII.md, backgroundColor: COLORS.bgSecondary, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  walletText: { flexShrink: 1, color: COLORS.primaryActive, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
+  menuCard: { marginTop: 24, paddingVertical: 4, borderTopWidth: 1, borderColor: COLORS.borderLight },
+  menuRow: { minHeight: 56, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 16 },
   menuIcon: { width: 36, height: 36, borderRadius: RADII.md, backgroundColor: COLORS.surfaceMint, alignItems: 'center', justifyContent: 'center' },
   menuText: { flex: 1, color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 24 },
-  menuValue: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 20 },
-  signedOutButton: { height: SIZES.button, marginTop: 20, borderRadius: 20, borderWidth: 1, borderColor: COLORS.errorBg, backgroundColor: COLORS.errorBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  menuValue: { flexShrink: 1, maxWidth: '40%', textAlign: 'right', color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 20 },
+  signedOutButton: { minHeight: SIZES.button, paddingVertical: 12, marginTop: 20, borderRadius: 20, borderWidth: 1, borderColor: COLORS.errorBg, backgroundColor: COLORS.errorBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   signedOutText: { color: COLORS.validation, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
   settingRow: { minHeight: 64, marginBottom: 16, paddingHorizontal: 16, borderRadius: SPACING.md, backgroundColor: COLORS.surfaceSage, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   notificationLabel: { flexShrink: 1, color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22 },
-  notificationToggle: { minWidth: 50, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  notificationToggle: { minWidth: 50, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   changePasswordRow: { minHeight: 56, borderWidth: 1, borderColor: COLORS.borderLight, borderRadius: 14, backgroundColor: COLORS.bgSurface },
   settingText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 20 },
-  settingHint: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 11, lineHeight: 14 },
-  sheetPrimaryButton: { height: 44, borderRadius: 12, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
+  settingHint: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, lineHeight: 14 },
+  sheetPrimaryButton: { paddingVertical: 10, minHeight: 48, borderRadius: 12, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
   settingsSubmitText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22 },
-  settingsCancelButton: { height: 44, marginTop: 16, alignItems: 'center', justifyContent: 'center' },
+  settingsCancelButton: { paddingVertical: 10, minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center' },
   settingsCancelText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22 },
   categoryRow: { minHeight: 48, paddingHorizontal: 16, marginBottom: 12, borderRadius: 14, borderWidth: 1, borderColor: COLORS.borderLight, backgroundColor: COLORS.surfacePale, justifyContent: 'center' },
-  choiceRow: { height: 52, paddingHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: COLORS.borderLight, borderRadius: 14, backgroundColor: COLORS.bgSurface, justifyContent: 'center' },
+  choiceRow: { minHeight: 52, paddingVertical: 12, paddingHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: COLORS.borderLight, borderRadius: 14, backgroundColor: COLORS.bgSurface, justifyContent: 'center' },
   lastChoiceRow: { marginBottom: 0 },
   choiceText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
-  contextRoot: { flex: 1, alignItems: 'center', backgroundColor: 'rgba(0, 0, 0, 0.35)' },
   contextCard: { padding: 24, gap: 16, borderRadius: 24, backgroundColor: COLORS.bgSurface, alignItems: 'center' },
   contextTitle: { width: '100%', color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, textAlign: 'center' },
   contextDescription: { width: '100%', color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 22, textAlign: 'center' },
-  contextConfirm: { width: '100%', height: 48, borderRadius: 24, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
+  contextConfirm: { width: '100%', minHeight: 48, paddingVertical: 12, borderRadius: 24, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
   contextConfirmText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
-  contextCancel: { width: '100%', height: 44, alignItems: 'center', justifyContent: 'center' },
-  contextCancelText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
-  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
-  sheetBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: COLORS.bgSecondary },
   sheetCard: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, borderTopLeftRadius: RADII.promo, borderTopRightRadius: RADII.promo, backgroundColor: COLORS.bgSurface, ...Platform.select<ViewStyle>({ web: { boxShadow: '0px -7px 26px rgba(5,41,33,0.08)' }, default: { shadowColor: COLORS.textSecondary, shadowOffset: { width: 0, height: -7 }, shadowOpacity: 0.08, shadowRadius: 13, elevation: 14 } }) },
   categorySheetCard: { ...Platform.select<ViewStyle>({ web: { boxShadow: '0px -7px 26px rgba(5,31,26,0.10)' }, default: { shadowColor: COLORS.textSecondary, shadowOpacity: 0.10 } }) },
   sheetTitle: { marginBottom: 16, color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 28 },
-  modalBackdrop: { flex: 1, backgroundColor: COLORS.bgSecondary },
-  modalCenter: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 24 },
   modalCard: { padding: 24, borderRadius: RADII.promo, backgroundColor: COLORS.bgSurface, ...Platform.select<ViewStyle>({ web: { boxShadow: '0px 10px 28px rgba(5,31,26,0.12)' }, default: { shadowColor: COLORS.textSecondary, shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.12, shadowRadius: 14, elevation: 12 } }) },
-  editModalCard: { minHeight: 398 },
-  tallModalCard: { minHeight: 456 },
+  editModalCard: { gap: 8 },
+  tallModalCard: { gap: 8 },
   modalTitle: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 28, textAlign: 'center' },
   modalHint: { marginTop: 14, marginBottom: 14, color: COLORS.inkSubtle, fontFamily: TYPOGRAPHY.families.regular, fontSize: 13, lineHeight: 20, textAlign: 'center' },
-  formTile: { minHeight: 64, marginBottom: 14, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: COLORS.borderTealSoft, backgroundColor: COLORS.surfaceMint, justifyContent: 'center' },
-  formLabel: { color: COLORS.inkSubtle, fontFamily: TYPOGRAPHY.families.regular, fontSize: 11 },
-  formInput: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 13, padding: 0, minHeight: 28, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } as unknown as ViewStyle : {}) },
-  editFormTile: { borderColor: COLORS.borderLight, backgroundColor: COLORS.bgSurface, gap: 2 },
-  editFormLabel: { fontSize: 12, lineHeight: 16 },
-  editFormInput: { height: 22, minHeight: 22, padding: 0, borderWidth: 0, borderColor: 'transparent', backgroundColor: 'transparent', color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 22, ...(Platform.OS === 'web' ? { outlineWidth: 0, outlineColor: 'transparent' } : {}) },
-  editSubmitText: { lineHeight: 20 },
   editCancelButton: { marginTop: 14 },
   editCancelText: { lineHeight: 20 },
   formValue: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 13 },
-  categoryValue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 7 },
-  descriptionInput: { minHeight: 90, textAlignVertical: 'top', paddingTop: 32 },
-  reportDescriptionTile: { height: 124, paddingVertical: 12, gap: 6 },
-  reportCategoryTile: { height: 68, minHeight: 68 },
-  reportDescriptionLabel: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 16 },
-  error: { color: COLORS.validation, fontFamily: TYPOGRAPHY.families.regular, fontSize: 11, marginBottom: 12 },
-  submitButton: { height: 48, borderRadius: RADII.full, backgroundColor: COLORS.primaryActive, alignItems: 'center', justifyContent: 'center' },
-  submitText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
-  cancelButton: { height: 44, marginTop: 8, alignItems: 'center', justifyContent: 'center' },
+  error: { color: COLORS.validation, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, marginBottom: 12 },
+  cancelButton: { paddingVertical: 10, minHeight: 48, marginTop: 8, alignItems: 'center', justifyContent: 'center' },
   cancelText: { color: COLORS.inkNavy, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14 },
 });

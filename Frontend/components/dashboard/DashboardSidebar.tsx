@@ -1,5 +1,6 @@
+import { AppText as Text } from '../ui/AppText';
 import React, { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import {
   Building2,
@@ -65,7 +66,7 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
         <View style={styles.brandRow}>
           <Text style={styles.brandName}>{brandTitle}</Text>
           <View style={[styles.roleTag, { backgroundColor: theme.tagBg }]}>
-            <Text style={styles.roleTagText}>{role.toUpperCase()}</Text>
+            <Text style={styles.roleTagText}>{isAdmin ? 'Quản trị' : 'Đối tác'}</Text>
           </View>
         </View>
         <Text style={[styles.brandSubtitle, { color: theme.text }]}>
@@ -103,7 +104,6 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
                     { color: isActive ? theme.activeText : theme.text },
                     isActive && styles.navItemTextActive,
                   ]}
-                  numberOfLines={1}
                 >
                   {item.label}
                 </Text>
@@ -122,11 +122,20 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
               </Pressable>
             );
           })}
+          {compact && <>
+            <Pressable style={styles.navItem} accessibilityRole="button" accessibilityLabel="Về ứng dụng khách hàng" onPress={() => router.push('/(tabs)')}>
+              <ArrowLeft size={19} color={theme.text} /><Text style={[styles.navItemText, { color: theme.text }]}>Khám phá chỗ ở</Text>
+            </Pressable>
+            <Pressable style={styles.navItem} accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={() => void handleLogout()}>
+              <LogOut size={19} color={theme.text} /><Text style={[styles.navItemText, { color: theme.text }]}>Đăng xuất</Text>
+            </Pressable>
+          </>}
         </View>
       </ScrollView>
+      {compact && !!logoutError && <Text accessibilityRole="alert" style={{ color: theme.activeText, padding: 12 }}>{logoutError}</Text>}
 
       {/* Footer / Account & Exit */}
-      <View style={[styles.footer, compact && styles.compactFooter, { borderTopColor: theme.border }]}>
+      {!compact && <View style={[styles.footer, { borderTopColor: theme.border }]}>
         {!compact && <View style={styles.userInfoRow}>
           <View style={[styles.avatarMini, { backgroundColor: theme.activeBg }]}>
             <Text style={styles.avatarMiniText}>
@@ -135,7 +144,7 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
           </View>
           <View style={styles.userDetails}>
             <Text style={styles.userNameText} numberOfLines={1}>
-              {user?.fullName || (isAdmin ? 'Administrator' : 'Property Partner')}
+              {user?.fullName || (isAdmin ? 'Quản trị viên' : 'Đối tác')}
             </Text>
             <Text style={[styles.userEmailText, { color: theme.text }]} numberOfLines={1}>
               {user?.email || (isAdmin ? 'admin@stayfinder.com' : 'partner@stayfinder.com')}
@@ -152,7 +161,7 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
             accessibilityLabel="Về ứng dụng khách hàng"
           >
             <ArrowLeft size={15} color="#94A3B8" />
-            <Text style={styles.switchAppText}>Về App Khách</Text>
+            <Text style={styles.switchAppText}>Khám phá chỗ ở</Text>
           </Pressable>
 
           <Pressable
@@ -164,7 +173,7 @@ export function DashboardSidebar({ role, compact = false, brandTitle = 'StayFind
             <LogOut size={15} color="#EF4444" />
           </Pressable>
         </View>
-      </View>
+      </View>}
     </View>
   );
 }
@@ -177,7 +186,7 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     justifyContent: 'space-between',
   },
-  compactSidebar: { width: '100%', height: 'auto', borderRightWidth: 0 },
+  compactSidebar: { width: '100%', height: 'auto', flexShrink: 0, borderRightWidth: 0 },
   compactNav: { flexDirection: 'row', padding: 6, gap: 4 },
   compactFooter: { paddingVertical: 4 },
   brandContainer: {
@@ -189,6 +198,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexWrap: 'wrap',
   },
   brandName: {
     fontSize: 22,
@@ -202,7 +212,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   roleTagText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: 0.5,
@@ -219,6 +229,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   navItem: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -240,7 +251,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   itemBadgeText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   footer: {
@@ -254,27 +265,29 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   avatarMini: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    minWidth: 40,
+    minHeight: 40,
+    padding: 4,
+    flexShrink: 0,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarMiniText: {
     color: '#FFFFFF',
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 14,
   },
   userDetails: {
     flex: 1,
   },
   userNameText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
   },
   userEmailText: {
-    fontSize: 11,
+    fontSize: 12,
   },
   footerButtons: {
     flexDirection: 'row',
@@ -282,6 +295,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   switchAppBtn: {
+    minHeight: 48,
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -297,8 +311,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   logoutBtn: {
-    width: 36,
-    height: 32,
+    width: 48,
+    height: 48,
     backgroundColor: '#1E293B',
     alignItems: 'center',
     justifyContent: 'center',

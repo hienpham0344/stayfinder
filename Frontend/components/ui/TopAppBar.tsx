@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { AppText as Text } from './AppText';
 import { useRouter } from 'expo-router';
 import { Se121SharedAsset } from './Se121SharedAssets';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -25,6 +26,8 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
       onBackPress();
     } else if (router.canGoBack()) {
       router.back();
+    } else {
+      router.dismissTo('/');
     }
   };
 
@@ -38,7 +41,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
         <View style={styles.placeholder} />
       )}
 
-      <Text style={styles.title} numberOfLines={1}>
+      <Text style={styles.title} >
         {title}
       </Text>
 
@@ -53,7 +56,8 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    height: SIZES.appBar,
+    minHeight: SIZES.appBar,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -67,9 +71,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
+    minWidth: 0,
+
     fontFamily: TYPOGRAPHY.families.bold,
-    fontSize: TYPOGRAPHY.sizes.xl,
-    lineHeight: TYPOGRAPHY.lineHeights.xl,
+    fontSize: TYPOGRAPHY.sizes.lg,
+    lineHeight: TYPOGRAPHY.lineHeights.lg,
     letterSpacing: -0.24,
     color: COLORS.primary,
     textAlign: 'center',

@@ -4,9 +4,11 @@ import { Heart } from '../../constants/icons';
 import { useWishlist } from '../../state/AppState';
 import { COLORS } from '../../constants/tokens';
 import { useReducedMotion } from './useReducedMotion';
+import { useAppNotice } from './AppNotice';
 
 export function HeartButton({ stayId, style, size = 20 }: { stayId: string; style?: StyleProp<ViewStyle>; size?: number }) {
   const { savedIds, toggleWishlist } = useWishlist();
+  const notify = useAppNotice();
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
   useEffect(() => () => scale.stopAnimation(), [scale]);
@@ -15,8 +17,9 @@ export function HeartButton({ stayId, style, size = 20 }: { stayId: string; styl
   useEffect(() => () => { if (pulseTimer.current) clearTimeout(pulseTimer.current); }, []);
   const Frame = Platform.OS === 'web' ? View : Animated.View;
   const saved = savedIds.includes(stayId);
-  return <Pressable style={style} hitSlop={6} accessibilityRole="button" accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'} accessibilityState={{ selected: saved }} onPress={(event) => {
+  return <Pressable style={style} hitSlop={6} accessibilityRole="button" accessibilityLabel={saved ? 'Bỏ lưu khỏi yêu thích' : 'Lưu vào yêu thích'} accessibilityState={{ selected: saved }} onPress={(event) => {
     event.stopPropagation(); toggleWishlist(stayId);
+    notify(saved ? 'Đã bỏ lưu chỗ ở.' : 'Đã lưu vào danh sách yêu thích.');
     if (Platform.OS === 'web') {
       if (reduced) return;
       if (pulseTimer.current) clearTimeout(pulseTimer.current);

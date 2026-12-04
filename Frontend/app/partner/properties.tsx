@@ -1,5 +1,7 @@
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
+import { AppText as Text } from '../../components/ui/AppText';
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   PARTNER_THEME,
@@ -21,6 +23,8 @@ import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { ArrowRight, BedDouble, Building2, MapPin, Plus, X } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
 import { ApiError, apiEnabled, stayApi } from '../../services/api';
+import { LoadingSkeleton } from '../../components/ui/AsyncFeedback';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 import { propertyWrite, type PropertyEditDetail } from '../../components/partner/partnerForms';
 
@@ -41,6 +45,8 @@ const STATUS_META: Record<string, { label: string; tone: PartnerBadgeTone }> = {
 const emptyForm = { name: '', address: '', description: '', price: '', typeId: '', image: '' };
 
 export default function PartnerPropertiesScreen() {
+  const { width, fontScale } = useScreenLayout();
+  const stacked = width < 768 || fontScale >= 1.3;
   const { token } = useLiveState();
   const [status, setStatus] = useState<PropertyFilter>('ALL');
   const [page, setPage] = useState(0);
@@ -48,22 +54,27 @@ export default function PartnerPropertiesScreen() {
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
+  const [loadingEdit, setLoadingEdit] = useState(false);
   const [editing, setEditing] = useState<PropertyEditDetail | null>(null);
   const [actionError, setActionError] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState('');
 
   const loadProperties = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerAccommodations(currentToken, currentPage, status === 'ALL' ? undefined : status), [status]);
-  const properties = usePartnerPage(token, page, loadProperties);
+  const properties = usePartnerPage(token, page, loadProperties, setPage);
   const catalog = usePartnerResource(showForm ? token : null, stayApi.partnerCatalogOptions);
+  const staleProperties = properties.refreshing || !!properties.error;
   const accommodationTypes = catalog.data?.accommodationTypes ?? [];
 
-  const update = (field: keyof typeof form, value: string) => setForm((current) => ({ ...current, [field]: value }));
+  const update = (field: keyof typeof form, value: string) => {
+    if (!submitting) setForm((current) => ({ ...current, [field]: value }));
+  };
 
   const edit = async (id: string) => {
-    if (!token || submitting) return;
-    setSubmitting(true); setActionError(''); setFormError(''); setNotice('');
+    if (!token || submitting || staleProperties) return;
+    setLoadingEdit(true); setShowForm(false);
+    setSubmitting(true); setActionError(''); setFormError('');
     try {
       const found = await stayApi.partnerAccommodation(id, token);
       setEditing(found);
@@ -72,15 +83,15 @@ export default function PartnerPropertiesScreen() {
         typeId: found.accommodation.typeId ?? '', image: found.imageUrls[0] ?? '' });
       setShowForm(true);
     } catch (error) { setActionError(partnerError(error, 'Không thể tải thông tin chỗ nghỉ.')); }
-    finally { setSubmitting(false); }
+    finally { setSubmitting(false); setLoadingEdit(false); }
   };
 
   const deactivate = async (id: string, version: number) => {
-    if (!token || submitting) return;
-    setSubmitting(true); setActionError(''); setNotice('');
+    if (!token || submitting || staleProperties) return;
+    setSubmitting(true); setActionError('');
     try {
       await stayApi.partnerDeactivateAccommodation(id, { version }, token);
-      setConfirmDeactivate(''); setNotice('Đã ngừng hoạt động chỗ nghỉ. Các đơn đã đặt được giữ nguyên.');
+      setConfirmDeactivate(''); notify('Đã ngừng hoạt động chỗ nghỉ. Các đơn đã đặt được giữ nguyên.');
       if (editing?.accommodation.id === id) { setShowForm(false); setEditing(null); }
       properties.refresh();
     } catch (error) {
@@ -90,14 +101,13 @@ export default function PartnerPropertiesScreen() {
   };
 
   const create = async () => {
-    if (!token || submitting) return;
+    if (!token || submitting || (editing && staleProperties)) return;
     const basePrice = Number(form.price);
     if (!form.name.trim() || !form.address.trim() || !form.typeId || !Number.isSafeInteger(basePrice) || basePrice <= 0) {
       setFormError('Điền tên, địa chỉ, loại chỗ nghỉ và giá VND nguyên lớn hơn 0.');
       return;
     }
     setFormError('');
-    setNotice('');
     setSubmitting(true);
     try {
       const payload = propertyWrite(form, editing);
@@ -106,7 +116,7 @@ export default function PartnerPropertiesScreen() {
       setStatus('PENDING');
       setPage(0);
       properties.refresh();
-      setNotice('Đã gửi chỗ nghỉ để quản trị viên kiểm duyệt.');
+      notify('Đã gửi chỗ nghỉ để quản trị viên kiểm duyệt.');
       setShowForm(false);
       setForm(emptyForm);
       setEditing(null);
@@ -141,12 +151,12 @@ export default function PartnerPropertiesScreen() {
             title="Thêm chỗ nghỉ mới"
             icon={<Plus size={16} color="#FFFFFF" />}
             disabled={submitting}
-            onPress={() => { setNotice(''); setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
+            onPress={() => { setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
           />
         )
       }
     >
-      {notice ? <PartnerNotice text={notice} tone="success" /> : null}
+      {loadingEdit && <LoadingSkeleton light label="Đang tải thông tin chỗ nghỉ…" variant="compact" />}
       {actionError ? <PartnerNotice text={actionError} tone="danger" /> : null}
 
       {showForm && (
@@ -156,31 +166,31 @@ export default function PartnerPropertiesScreen() {
             <PartnerNotice text="Chưa có loại chỗ nghỉ trong danh mục." tone="warning" />
           ) : null}
           {accommodationTypes.length > 0 && (
-            <PartnerChoices
+            <PartnerChoices disabled={submitting}
               label="Loại chỗ nghỉ"
               options={accommodationTypes.map((type) => [type.id, type.name])}
               selected={form.typeId}
               onSelect={(id) => update('typeId', id)}
             />
           )}
-          <View style={styles.formGrid}>
-            <View style={styles.formCol}>
-              <LiveField label="Tên chỗ nghỉ" value={form.name} onChangeText={(value) => update('name', value)} />
+          <View style={[styles.formGrid, stacked && styles.stack]}>
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Tên chỗ nghỉ" value={form.name} onChangeText={(value) => update('name', value)} />
             </View>
-            <View style={styles.formCol}>
-              <LiveField label="Giá từ mỗi đêm (VND)" keyboardType="numeric" value={form.price} onChangeText={(value) => update('price', value)} />
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Giá từ mỗi đêm (VND)" keyboardType="numeric" value={form.price} onChangeText={(value) => update('price', value)} />
             </View>
           </View>
-          <LiveField label="Địa chỉ chi tiết" value={form.address} onChangeText={(value) => update('address', value)} />
-          <LiveField label="Mô tả nổi bật" value={form.description} onChangeText={(value) => update('description', value)} />
-          <LiveField label="URL ảnh bìa (không bắt buộc)" value={form.image} onChangeText={(value) => update('image', value)} />
+          <LiveField light editable={!submitting} label="Địa chỉ chi tiết" value={form.address} onChangeText={(value) => update('address', value)} />
+          <LiveField light editable={!submitting} label="Mô tả nổi bật" value={form.description} onChangeText={(value) => update('description', value)} />
+          <LiveField light editable={!submitting} label="URL ảnh bìa (không bắt buộc)" value={form.image} onChangeText={(value) => update('image', value)} />
           {editing && <Text style={styles.descText}>Các ảnh còn lại và tiện ích hiện có được giữ nguyên.</Text>}
           {formError ? <PartnerNotice text={formError} tone="danger" /> : null}
           <View style={styles.formActions}>
             <PartnerActionButton
               title={submitting ? 'Đang gửi…' : 'Gửi kiểm duyệt'}
               onPress={() => void create()}
-              disabled={submitting || !form.typeId || !catalog.data}
+              disabled={submitting || (!!editing && staleProperties) || !form.typeId || !catalog.data}
             />
             <PartnerActionButton
               title="Hủy"
@@ -193,10 +203,10 @@ export default function PartnerPropertiesScreen() {
       )}
 
       <View style={styles.toolbar}>
-        <PartnerChoices
+        <PartnerChoices disabled={submitting}
           options={FILTERS}
           selected={status}
-          onSelect={(next) => { setStatus(next); setPage(0); }}
+          onSelect={(next) => { if (!submitting) { setStatus(next); setPage(0); setConfirmDeactivate(''); } }}
         />
         {properties.data ? (
           <Text style={styles.countText}>{items.length} chỗ nghỉ</Text>
@@ -205,7 +215,7 @@ export default function PartnerPropertiesScreen() {
 
       <PartnerLoadState {...properties} retry={properties.refresh} />
 
-      {!properties.loading && properties.data && items.length === 0 ? (
+      {!properties.error && properties.data && items.length === 0 ? (
         <PartnerEmptyState
           icon={Building2}
           title="Chưa có chỗ nghỉ ở trạng thái này"
@@ -214,16 +224,16 @@ export default function PartnerPropertiesScreen() {
             <PartnerActionButton
               title="Thêm chỗ nghỉ"
               icon={<Plus size={15} color="#FFFFFF" />}
-              onPress={() => { setNotice(''); setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
+              onPress={() => { setEditing(null); setForm(emptyForm); setFormError(''); setShowForm(true); }}
             />
           ) : undefined}
         />
       ) : (
-        <View style={styles.grid}>
+        <View style={[styles.grid, stacked && styles.stack]}>
           {items.map((property) => {
             const badge = STATUS_META[property.status] ?? { label: property.status, tone: 'neutral' as PartnerBadgeTone };
             return (
-              <PartnerPanel key={property.id} style={styles.propertyCard}>
+              <PartnerPanel key={property.id} style={[styles.propertyCard, stacked && styles.stackItem]}>
                 <View style={styles.cardTop}>
                   <View style={styles.iconWrap}>
                     <Building2 size={20} color={PARTNER_THEME.primary} />
@@ -258,13 +268,13 @@ export default function PartnerPropertiesScreen() {
                   />
                 </View>
                 {apiEnabled && <View style={styles.formActions}>
-                  <PartnerActionButton title="Chỉnh sửa" variant="secondary" disabled={submitting} onPress={() => void edit(property.id)} />
-                  {property.status !== 'INACTIVE' && <PartnerActionButton title="Ngừng hoạt động" variant="secondary" disabled={submitting}
+                  <PartnerActionButton title="Chỉnh sửa" variant="secondary" disabled={submitting || staleProperties} onPress={() => void edit(property.id)} />
+                  {property.status !== 'INACTIVE' && <PartnerActionButton title="Ngừng hoạt động" variant="secondary" disabled={submitting || staleProperties}
                     onPress={() => setConfirmDeactivate(property.id)} />}
                 </View>}
                 {confirmDeactivate === property.id && <View style={styles.formActions}>
                   <Text style={styles.descText}>Ngừng nhận đơn mới cho chỗ nghỉ này?</Text>
-                  <PartnerActionButton title="Xác nhận ngừng" disabled={submitting} onPress={() => void deactivate(property.id, property.version)} />
+                  <PartnerActionButton title="Xác nhận ngừng" disabled={submitting || staleProperties} onPress={() => void deactivate(property.id, property.version)} />
                   <PartnerActionButton title="Hủy" variant="secondary" disabled={submitting} onPress={() => setConfirmDeactivate('')} />
                 </View>}
               </PartnerPanel>
@@ -273,21 +283,23 @@ export default function PartnerPropertiesScreen() {
         </View>
       )}
 
-      <PartnerPageControls page={page} totalPages={properties.data?.totalPages ?? 0} onPage={setPage} />
+      <PartnerPageControls page={page} totalPages={properties.data?.totalPages ?? 0} onPage={(next) => { if (!submitting) { setPage(next); setConfirmDeactivate(''); } }} />
     </PartnerScreen>
   );
 }
 
 const family = TYPOGRAPHY.families;
 const styles = StyleSheet.create({
+  stack: { flexDirection: 'column' },
+  stackItem: { flex: 0, flexBasis: 'auto', width: '100%', minWidth: 0 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
-  countText: { color: PARTNER_THEME.muted, fontFamily: family.medium, fontSize: 13 },
+  countText: { color: PARTNER_THEME.muted, fontFamily: family.medium, fontSize: 14 },
   formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   formCol: { flex: 1, minWidth: 240 },
   formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-  propertyCard: { flexGrow: 1, flexBasis: 340, justifyContent: 'space-between' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  propertyCard: { flexGrow: 1, flexBasis: 340, flexShrink: 1, maxWidth: '100%', justifyContent: 'space-between' },
+  cardTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   iconWrap: {
     width: 42,
     height: 42,
@@ -301,8 +313,8 @@ const styles = StyleSheet.create({
   cardBody: { gap: 8 },
   propertyName: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 17, lineHeight: 24 },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  addressText: { color: PARTNER_THEME.subtle, fontFamily: family.regular, fontSize: 13, flex: 1 },
-  descText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 13, lineHeight: 20 },
+  addressText: { color: PARTNER_THEME.subtle, fontFamily: family.regular, fontSize: 14, flex: 1 },
+  descText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14, lineHeight: 20 },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -313,7 +325,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: PARTNER_THEME.border,
   },
-  priceLabel: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 11 },
+  priceLabel: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
   priceValue: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 18, fontVariant: ['tabular-nums'] },
   priceUnit: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
 });

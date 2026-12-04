@@ -13,7 +13,7 @@ interface ImageCarouselProps {
 }
 
 function CarouselSlide({ source, width, index, count, transform, onOpen }: { source: ImageSourcePropType; width: number; index: number; count: number; transform?: ImageStyle; onOpen?: () => void }) {
-  return <Pressable onPress={onOpen} style={[styles.slide, { width }]} accessibilityRole="button" accessibilityLabel={`Open photo ${index + 1} of ${count}`}>
+  return <Pressable onPress={onOpen} style={[styles.slide, { width }]} accessibilityRole="button" accessibilityLabel={`Mở ảnh ${index + 1} trong ${count} ảnh`}>
     <StayImage source={source} style={transform ? [styles.transformedImage, transform] : styles.image} resizeMode={transform ? 'stretch' : 'cover'} />
   </Pressable>;
 }
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   slide: { height: 256, flexShrink: 0, overflow: 'hidden', backgroundColor: COLORS.bgCard, alignItems: 'center', justifyContent: 'center' },
   image: { width: '100%', height: '100%' },
   transformedImage: { position: 'absolute' },
-  dots: { position: 'absolute', bottom: 16, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: RADII.full, backgroundColor: COLORS.bgSurface, opacity: 0.5 },
-  activeDot: { opacity: 1 },
+  dots: { position: 'absolute', bottom: 16, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: RADII.full, backgroundColor: COLORS.photoScrim },
+  dot: { width: 8, height: 8, borderRadius: RADII.full, backgroundColor: 'rgba(255,255,255,0.65)' },
+  activeDot: { backgroundColor: COLORS.photoText },
 });

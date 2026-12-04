@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { useLiveState } from '../../state/LiveState';
+import { useAppNotice } from '../ui/AppNotice';
+import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
+import { useSessionResource } from '../dashboard/useSessionResource';
+import { useCatalogPages } from '../room/useCatalogPages';
 import { LiveButton, LiveField, LiveMessage, LiveScreen } from './LiveUi';
-import { ApiRewardAccount, ApiRewardCatalog, ManagementApplication, stayApi } from '../../services/api';
+import { accessDenied, ApiError, ApiRewardCatalog, ManagementApplication, stayApi } from '../../services/api';
 
 import { AuthExperience } from '../auth/AuthDemoExperience';
 import { ProfilePanel } from '../profile/ProfileExperience';
@@ -34,6 +39,7 @@ export function LiveAuthScreen() {
 }
 
 function PartnerApplicationForm({ token }: { token: string }) {
+  const notify = useAppNotice();
   const [application, setApplication] = useState<ManagementApplication | null>(null);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -41,48 +47,74 @@ function PartnerApplicationForm({ token }: { token: string }) {
   const [businessName, setBusinessName] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const readVersion = useRef(0);
+  const submitSession = useRef(0);
+  const submitting = useRef(false);
 
   useFocusEffect(useCallback(() => {
-    let active = true;
+    submitSession.current += 1;
+    submitting.current = false;
+    setBusy(false);
+    return () => { submitSession.current += 1; };
+  }, [token]));
+
+  useFocusEffect(useCallback(() => {
+    const revision = ++readVersion.current;
     setLoading(true);
-    setLoaded(false);
-    setError('');
+    setReadError('');
     void stayApi.myPartnerApplication(token).then((current) => {
-      if (active) { setApplication(current); setLoaded(true); }
+      if (revision === readVersion.current) { setApplication(current); setLoaded(true); }
     }).catch((failure) => {
-      if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải hồ sơ.');
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      if (revision !== readVersion.current) return;
+      if (accessDenied(failure) || (failure instanceof ApiError && failure.status === 404)) {
+        setApplication(null);
+        setLoaded(false);
+      }
+      setReadError(failure instanceof Error ? failure.message : 'Không thể tải hồ sơ.');
+    }).finally(() => { if (revision === readVersion.current) setLoading(false); });
+    return () => { readVersion.current += 1; };
   }, [token, retry]));
 
   const submit = async () => {
-    if (busy || !businessName.trim() || !description.trim()) return;
+    if (submitting.current || busy || loading || readError || !businessName.trim() || !description.trim()) return;
+    submitting.current = true;
+    const session = submitSession.current;
     setBusy(true);
-    setError('');
+    setSubmitError('');
     try {
-      setApplication(await stayApi.submitPartnerApplication({ businessName: businessName.trim(), description: description.trim() }, token));
+      const submitted = await stayApi.submitPartnerApplication({ businessName: businessName.trim(), description: description.trim() }, token);
+      if (session !== submitSession.current) return;
+      readVersion.current += 1;
+      setApplication(submitted);
+      setLoading(false);
+      setReadError('');
+      notify('Đã gửi hồ sơ đối tác.');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không thể gửi hồ sơ.');
+      if (session === submitSession.current) setSubmitError(failure instanceof Error ? failure.message : 'Không thể gửi hồ sơ.');
     } finally {
-      setBusy(false);
+      if (session === submitSession.current) {
+        submitting.current = false;
+        setBusy(false);
+      }
     }
   };
 
-  if (loading) return <LiveMessage text="Đang tải hồ sơ đối tác…" loading />;
   return <View style={styles.profile}>
     <Text style={styles.name}>Hồ sơ đối tác</Text>
-    {!!error && <LiveMessage text={error} />}
-    {!loaded ? <LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry(retry + 1)} /> :
-      application && application.status !== 'REJECTED' ? <Text style={styles.meta}>
-        {application.status === 'APPROVED' ? 'Hồ sơ đã được duyệt. Đăng nhập lại để vào dashboard đối tác.' : 'Hồ sơ đang chờ quản trị viên xét duyệt.'}
+    {loading && (loaded ? <RefreshStatus label="Đang cập nhật hồ sơ đối tác…" /> : <LoadingSkeleton label="Đang tải hồ sơ đối tác…" variant="compact" />)}
+    {!!readError && <><LiveMessage text={readError} /><LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></>}
+    {!!submitError && <LiveMessage text={submitError} />}
+    {loaded && (application && application.status !== 'REJECTED' ? <Text style={styles.meta}>
+        {application.status === 'APPROVED' ? 'Hồ sơ đã được duyệt. Đăng nhập lại để vào trang đối tác.' : 'Hồ sơ đang chờ quản trị viên xét duyệt.'}
       </Text> : <>
         {application?.reason && <Text style={styles.meta}>Lý do từ chối: {application.reason}</Text>}
-        <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} />
-        <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} />
+        <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} editable={!busy} />
+        <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} editable={!busy} />
         <LiveButton title={busy ? 'Đang gửi…' : 'Gửi hồ sơ đối tác'}
-          disabled={busy || !businessName.trim() || !description.trim()} onPress={() => void submit()} />
-      </>}
+          disabled={busy || loading || !!readError || !businessName.trim() || !description.trim()} onPress={() => void submit()} />
+      </>)}
   </View>;
 }
 
@@ -90,69 +122,48 @@ export function LiveProfileScreen() {
   const { token, user, logout, updateProfile, changePassword, refreshProfile } = useLiveState();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => {
     let current = true;
     setError('');
+    setRefreshing(Boolean(token));
     if (token) void refreshProfile().catch((failure) => {
-      if (current) setError(failure instanceof Error ? failure.message : 'Unable to refresh your account.');
-    });
+      if (current) setError(failure instanceof Error ? failure.message : "Không thể cập nhật tài khoản.");
+    }).finally(() => { if (current) setRefreshing(false); });
     return () => { current = false; };
   }, [token, refreshProfile, retry]));
 
   if (!user || !token) return <AuthExperience guestProfile />;
   return <ProfilePanel key={user.id} account={{ user, updateProfile, changePassword, logout }} points={user.loyaltyPoints}
-    feedback={error ? <View><LiveMessage text={error} /><LiveButton title="Retry profile" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
-    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={user.id} token={token} />}
+    feedback={refreshing ? <RefreshStatus label="Đang cập nhật hồ sơ…" /> : error ? <View><LiveMessage text={error} /><LiveButton title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
+    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} />}
   </ProfilePanel>;
 }
 
 export function LiveRewardsScreen() {
   const { user, token } = useLiveState();
   return <LiveScreen title="Điểm thưởng" back>
-    {token && user ? <AccountRewards key={user.id} token={token} /> : <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />}
+    {token && user ? <AccountRewards key={token} token={token} /> : <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />}
   </LiveScreen>;
 }
 
 function AccountRewards({ token }: { token: string }) {
-  const [account, setAccount] = useState<ApiRewardAccount | null>(null);
-  const [catalog, setCatalog] = useState<ApiRewardCatalog[]>([]);
-  const [catalogPage, setCatalogPage] = useState({ number: 0, hasMore: false, loading: false });
+  const account = useSessionResource(token, stayApi.rewardAccount);
+  const loadCatalog = useCallback((page: number) => stayApi.rewardCatalog(token, page), [token]);
+  const catalog = useCatalogPages(token, loadCatalog);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const notify = useAppNotice();
   const [busy, setBusy] = useState(false);
   const retryKeys = useRef<Record<string, string>>({});
   const session = useRef(0);
+  useEffect(() => () => { session.current += 1; }, []);
 
-  useEffect(() => {
-    const current = ++session.current;
-    void Promise.all([stayApi.rewardAccount(token), stayApi.rewardCatalog(token)]).then(([balance, rewards]) => {
-      if (session.current === current) {
-        setAccount(balance); setCatalog(rewards.content);
-        setCatalogPage({ number: rewards.number, hasMore: !rewards.last && rewards.number + 1 < rewards.totalPages, loading: false });
-      }
-    }).catch((failure) => { if (session.current === current) setError(failure instanceof Error ? failure.message : 'Không thể tải điểm thưởng.'); });
-    return () => { session.current += 1; };
-  }, [token]);
-
-  const loadMoreCatalog = () => {
-    if (catalogPage.loading || !catalogPage.hasMore) return;
-    const currentSession = session.current;
-    setCatalogPage((current) => ({ ...current, loading: true }));
-    void stayApi.rewardCatalog(token, catalogPage.number + 1).then((page) => {
-      if (session.current !== currentSession) return;
-      setCatalog((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
-      setCatalogPage({ number: page.number, hasMore: !page.last && page.number + 1 < page.totalPages, loading: false });
-    }).catch((failure) => {
-      if (session.current !== currentSession) return;
-      setError(failure instanceof Error ? failure.message : 'Không thể tải thêm phần thưởng.');
-      setCatalogPage((current) => ({ ...current, loading: false }));
-    });
-  };
-
+  const canRedeem = (item: ApiRewardCatalog) => !busy && catalog.verified && !account.refreshing
+    && !account.error && account.data !== undefined && account.data.points >= item.pointsCost;
   const redeem = async (item: ApiRewardCatalog) => {
-    if (busy) return;
+    if (!canRedeem(item)) return;
     const currentSession = session.current;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError('');
     // These UUIDs identify retries; they are not authentication secrets.
     const key = retryKeys.current[item.id] ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
       const value = Math.floor(Math.random() * 16);
@@ -163,30 +174,36 @@ function AccountRewards({ token }: { token: string }) {
       const voucher = await stayApi.redeemReward(item.id, key, token);
       if (session.current !== currentSession) return;
       delete retryKeys.current[item.id];
-      setAccount((current) => current ? { ...current, points: current.points - item.pointsCost } : current);
-      setMessage(`Đã đổi voucher giảm ${voucher.discountAmount.toLocaleString('vi-VN')} VND, hạn ${new Date(voucher.expiresAt).toLocaleDateString('vi-VN')}.`);
-      const balance = await stayApi.rewardAccount(token);
-      if (session.current === currentSession) setAccount(balance);
+      notify(`Đã đổi voucher giảm ${voucher.discountAmount.toLocaleString('vi-VN')} VND, hạn ${new Date(voucher.expiresAt).toLocaleDateString('vi-VN')}.`);
+      account.refresh();
     } catch (failure) { if (session.current === currentSession) setError(failure instanceof Error ? failure.message : 'Không thể đổi thưởng.'); }
     finally { if (session.current === currentSession) setBusy(false); }
   };
 
   return <>
-      {account && <Text style={styles.name}>{account.points} điểm</Text>}
-      <LiveMessage text="Điểm được cộng sau khi hoàn tất lưu trú. Voucher áp dụng cho một booking, theo điều kiện trong danh mục." />
+      {account.loading && <LoadingSkeleton label="Đang tải số dư điểm…" variant="compact" />}
+      {account.data && <Text style={styles.name}>{account.data.points} điểm</Text>}
+      {account.refreshing && <RefreshStatus label="Đang cập nhật số dư điểm…" />}
+      {!!account.error && <><LiveMessage text={account.error} /><LiveButton secondary title="Tải lại số dư" onPress={account.refresh} /></>}
+      <LiveMessage text="Điểm được cộng sau khi hoàn tất lưu trú. Voucher áp dụng cho một đơn đặt phòng, theo điều kiện trong danh mục." />
       {!!error && <LiveMessage text={error} />}
-      {!!message && <LiveMessage text={message} />}
-      {catalog.map((item) => <View key={item.id} style={styles.profile}>
+      {catalog.loading && !catalog.verified && (catalog.items.length > 0
+        ? <RefreshStatus label="Đang cập nhật danh mục phần thưởng…" />
+        : <LoadingSkeleton label="Đang tải danh mục phần thưởng…" />)}
+      {catalog.verified && !catalog.error && !catalog.more && catalog.items.length === 0 && <Text style={styles.meta}>Chưa có phần thưởng để đổi.</Text>}
+      {catalog.items.map((item) => <View key={item.id} style={styles.profile}>
         <Text style={styles.name}>{item.name}</Text>
         <Text style={styles.meta}>{item.pointsCost} điểm · đơn tối thiểu {item.minSpend.toLocaleString('vi-VN')} VND · {item.validityDays} ngày</Text>
-        <LiveButton title="Đổi voucher" disabled={busy || !account || account.points < item.pointsCost} onPress={() => void redeem(item)} />
+        <LiveButton title="Đổi voucher" disabled={!canRedeem(item)} onPress={() => void redeem(item)} />
       </View>)}
-      {catalogPage.hasMore && <LiveButton secondary title={catalogPage.loading ? 'Đang tải…' : 'Xem thêm phần thưởng'} disabled={catalogPage.loading} onPress={loadMoreCatalog} />}
+      {!!catalog.error && <LiveMessage text={catalog.error} />}
+      {catalog.error ? <LiveButton secondary title={catalog.verified ? 'Thử tải tiếp' : 'Tải lại danh mục'} onPress={catalog.loadMore} />
+        : catalog.verified && catalog.more && <LiveButton secondary title={catalog.loading ? 'Đang tải…' : 'Xem thêm phần thưởng'} disabled={catalog.loading} onPress={catalog.loadMore} />}
   </>;
 }
 
 const styles = StyleSheet.create({
-  profile: { backgroundColor: COLORS.bgSurface, borderRadius: 18, padding: 20, gap: 8, marginBottom: 16 },
+  profile: { backgroundColor: COLORS.bgSurface, borderRadius: 12, padding: 16, gap: 8, marginBottom: 16 },
   name: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 22 },
   meta: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 15 },
 });

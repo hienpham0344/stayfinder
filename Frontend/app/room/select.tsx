@@ -10,6 +10,6 @@ export default function RoomSelectionRoute() {
   useEffect(() => setReady(true), []);
   // Static HTML cannot know ?id=. Mount after hydration so its first render
   // matches the server, and room selection initializes from the actual stay.
-  if (!ready) return <View accessibilityLabel="Loading rooms" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgMain }}><ActivityIndicator color={COLORS.primary} /></View>;
+  if (!ready) return <View accessibilityLabel="Đang tải phòng" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgMain }}><ActivityIndicator color={COLORS.primary} /></View>;
   return apiEnabled ? <LiveRoomSelectionScreen /> : <RoomSelectionExperience />;
 }

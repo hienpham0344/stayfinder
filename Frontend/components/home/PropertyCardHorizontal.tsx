@@ -1,7 +1,9 @@
+import { useScreenLayout } from '../ui/useScreenLayout';
+import { AppText as Text } from '../ui/AppText';
 import { StayImage } from '../ui/StayImage';
 import { PropertyFavorite, type FavoriteAction, type PropertyCardData } from './PropertyCardData';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Star, MapPin } from '../../constants/icons';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 
@@ -18,9 +20,10 @@ export const PropertyCardHorizontal: React.FC<PropertyCardHorizontalProps> = ({
   favorite,
   imageCrop,
 }) => {
-
+  const { width, gutter, fontScale } = useScreenLayout();
+  const cardWidth = Math.min(600, width) - gutter * 2;
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { width: Math.min(cardWidth, fontScale > 1.2 ? 320 : 240) }]}>
     <TouchableOpacity
       dataSet={{ interactive: 'card' }}
       activeOpacity={0.88}
@@ -38,7 +41,7 @@ export const PropertyCardHorizontal: React.FC<PropertyCardHorizontalProps> = ({
       {/* Card Info */}
       <View style={styles.content}>
         <View style={styles.contentHeader}>
-          <Text style={styles.title} numberOfLines={1}>
+          <Text style={styles.title} numberOfLines={fontScale > 1.2 ? undefined : 2}>
             {stay.title}
           </Text>
           {stay.rating != null && <View style={styles.ratingBadge}>
@@ -57,7 +60,7 @@ export const PropertyCardHorizontal: React.FC<PropertyCardHorizontalProps> = ({
         <View style={styles.footerRow}>
           <View style={styles.priceContainer}>
             <Text style={styles.priceText}>{stay.price}</Text>
-            {stay.hasPrice && <Text style={styles.perNightText}>/night</Text>}
+            {stay.hasPrice && <Text style={styles.perNightText}>/ đêm</Text>}
           </View>
         </View>
       </View>
@@ -70,18 +73,18 @@ export const PropertyCardHorizontal: React.FC<PropertyCardHorizontalProps> = ({
 const styles = StyleSheet.create({
   card: {
     width: 188,
-    height: 250,
+    minHeight: 250,
     padding: 0,
-    borderRadius: RADII.xl,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.bgSurface,
     overflow: 'hidden',
   },
-  cardTap: { flex: 1 },
+  cardTap: { flexGrow: 1 },
   imageContainer: {
     width: '100%',
     height: 132,
     marginBottom: 0,
-    borderRadius: 16,
+    borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: COLORS.bgSecondary,
     position: 'relative',
@@ -132,15 +135,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: RADII.full,
     backgroundColor: COLORS.bgSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     padding: 12,
   },
   title: {
@@ -156,12 +159,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 20,
-    marginTop: 5,
+    minHeight: 20,
+    marginTop: 6,
   },
   locationText: {
     fontFamily: TYPOGRAPHY.families.regular,
     fontSize: TYPOGRAPHY.sizes.xs,
+    lineHeight: TYPOGRAPHY.lineHeights.sm,
     color: COLORS.textMuted,
     flex: 1,
   },
@@ -169,11 +173,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 7,
+    marginTop: 8,
   },
   priceContainer: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    flexWrap: 'wrap',
+    columnGap: 4,
+    flex: 1,
   },
   priceText: {
     fontFamily: TYPOGRAPHY.families.bold,

@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccommodationQuery, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, registerDemoManagementApi, stayApi } from '../services/api';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { accessDenied, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, registerDemoManagementApi, stayApi } from '../services/api';
 import { demoManagementApi } from '../services/demoManagementApi';
+import { createCatalogCache } from './catalogCache';
 import { createDraft } from '../utils/frontendState';
 
 registerDemoManagementApi(demoManagementApi);
@@ -8,17 +9,17 @@ registerDemoManagementApi(demoManagementApi);
 type TripDraft = { accommodationId: string; roomId: string; checkIn: string; checkOut: string; guests: number };
 type LiveStateValue = {
   user: ApiUser | null; token: string | null;
-  catalog: ApiAccommodation[]; catalogLoading: boolean; catalogError: string;
-  favoriteIds: string[]; checkFavoriteStatus: (ids: string[]) => Promise<void>; bookings: ApiBooking[]; privateLoading: boolean; privateError: string;
+  catalog: ApiAccommodation[]; catalogCache: ReturnType<typeof createCatalogCache>;
+  favoriteIds: string[]; checkFavoriteStatus: (ids: string[]) => Promise<void>; bookings: ApiBooking[]; bookingsReady: boolean; privateLoading: boolean; privateError: string;
   trip: TripDraft; setTrip: React.Dispatch<React.SetStateAction<TripDraft>>;
   login: (email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
   register: (name: string, email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
   refreshProfile: () => Promise<void>;
   updateProfile: (profile: { fullName: string; phone: string }) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  logout: () => Promise<void>; refreshCatalog: (filters?: AccommodationQuery) => Promise<void>; refreshBookings: () => Promise<void>;
-  catalogHasMore: boolean; bookingsHasMore: boolean;
-  loadMoreCatalog: () => Promise<void>; loadMoreBookings: () => Promise<void>;
+  logout: () => Promise<void>; refreshBookings: () => Promise<void>;
+  bookingsHasMore: boolean;
+  loadMoreBookings: () => Promise<void>;
   refreshPrivate: () => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   addFavorite: (id: string) => Promise<void>;
@@ -34,53 +35,25 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const [auth, setAuth] = useState<ApiAuth | null>(null);
   const token = auth?.token;
   const [catalog, setCatalog] = useState<ApiAccommodation[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState('');
+  const [catalogCache] = useState(() => createCatalogCache(stayApi.accommodationsPage, setCatalog));
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [bookings, setBookings] = useState<ApiBooking[]>([]);
+  const [bookingsReady, setBookingsReady] = useState(false);
   const [privateLoading, setPrivateLoading] = useState(false);
   const [privateError, setPrivateError] = useState('');
   const session = useRef(0);
   const authAttempt = useRef(0);
   const profileGeneration = useRef(0);
   const favoriteMutations = useRef(new Map<string, Promise<void>>());
-  const catalogGeneration = useRef(0);
-  const catalogCursor = useRef(0);
-  const catalogFilters = useRef<AccommodationQuery>({});
-  const catalogBusy = useRef(false);
   const bookingCursor = useRef(0);
   const bookingGeneration = useRef(0);
   const bookingBusy = useRef(false);
   const latestFavoriteRead = useRef(new Map<string, symbol>());
-  const [catalogHasMore, setCatalogHasMore] = useState(false);
   const [bookingsHasMore, setBookingsHasMore] = useState(false);
-
-  const refreshCatalog = useCallback(async (filters: AccommodationQuery = catalogFilters.current) => {
-    const generation = ++catalogGeneration.current;
-    catalogFilters.current = filters;
-    setCatalogLoading(true); setCatalogError('');
-    try {
-      const page = await stayApi.accommodationsPage(0, filters);
-      if (generation !== catalogGeneration.current) return;
-      setCatalog(page.content); catalogCursor.current = page.number;
-      setCatalogHasMore(page.number + 1 < page.totalPages);
-    } catch (error) {
-      if (generation === catalogGeneration.current) setCatalogError(error instanceof Error ? error.message : 'Could not load stays.');
-    } finally { if (generation === catalogGeneration.current) setCatalogLoading(false); }
+  const clearBookings = useCallback(() => {
+    bookingCursor.current = 0;
+    setBookings([]); setBookingsReady(false); setBookingsHasMore(false);
   }, []);
-  const loadMoreCatalog = useCallback(async () => {
-    if (catalogBusy.current || catalogLoading || !catalogHasMore) return;
-    catalogBusy.current = true;
-    const generation = catalogGeneration.current;
-    try {
-      const page = await stayApi.accommodationsPage(catalogCursor.current + 1, catalogFilters.current);
-      if (generation !== catalogGeneration.current) return;
-      setCatalog((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
-      catalogCursor.current = page.number; setCatalogHasMore(page.number + 1 < page.totalPages);
-    } catch (error) {
-      if (generation === catalogGeneration.current) setCatalogError(error instanceof Error ? error.message : 'Cannot load more stays.');
-    } finally { catalogBusy.current = false; }
-  }, [catalogHasMore, catalogLoading]);
 
   const refreshBookings = useCallback(async () => {
     if (!token) return;
@@ -90,33 +63,33 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     try {
       const currentBookings = await stayApi.bookingsPage(token);
       if (session.current === currentSession && generation === bookingGeneration.current) {
-        setBookings(currentBookings.content); bookingCursor.current = currentBookings.number;
+        setBookings(currentBookings.content); setBookingsReady(true); bookingCursor.current = currentBookings.number;
         setBookingsHasMore(currentBookings.number + 1 < currentBookings.totalPages);
       }
     } catch (error) {
       if (session.current === currentSession && generation === bookingGeneration.current) {
-        setPrivateError(error instanceof Error ? error.message : 'Could not load bookings.');
+        if (accessDenied(error)) clearBookings();
+        setPrivateError(error instanceof Error ? error.message : 'Không thể tải đơn đặt phòng.');
         throw error;
       }
     } finally {
       if (session.current === currentSession && generation === bookingGeneration.current) setPrivateLoading(false);
     }
-  }, [token]);
+  }, [token, clearBookings]);
   const refreshPrivate = useCallback(() => refreshBookings().catch(() => {}), [refreshBookings]);
-  useEffect(() => { void refreshPrivate(); }, [refreshPrivate]);
 
   const replaceSession = useCallback((next: ApiAuth | null) => {
     session.current += 1;
+    bookingBusy.current = false;
     profileGeneration.current += 1;
     bookingGeneration.current += 1;
-    bookingCursor.current = 0;
     latestFavoriteRead.current.clear();
     authAttempt.current += 1;
     favoriteMutations.current = new Map();
-    setFavoriteIds([]); setBookings([]); setBookingsHasMore(false);
+    setFavoriteIds([]); clearBookings();
     setPrivateLoading(false); setPrivateError('');
     setAuth(next);
-  }, []);
+  }, [clearBookings]);
 
   const startSession = useCallback(async (request: Promise<ApiAuth>, signal?: AbortSignal) => {
     const attempt = ++authAttempt.current;
@@ -175,8 +148,13 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
         setBookings((current) => [...current, ...page.content.filter((item) => !current.some((old) => old.id === item.id))]);
         bookingCursor.current = page.number; setBookingsHasMore(page.number + 1 < page.totalPages);
       }
-    } finally { bookingBusy.current = false; }
-  }, [token, bookingsHasMore, privateLoading]);
+    } catch (failure) {
+      if (session.current !== currentSession || generation !== bookingGeneration.current) return;
+      if (!accessDenied(failure)) throw failure;
+      clearBookings();
+      setPrivateError(failure instanceof Error ? failure.message : 'Không thể tải đơn đặt phòng.');
+    } finally { if (session.current === currentSession) bookingBusy.current = false; }
+  }, [token, bookingsHasMore, privateLoading, clearBookings]);
   const checkFavoriteStatus = useCallback(async (ids: string[]) => {
     if (!token) return;
     const currentSession = session.current;
@@ -223,17 +201,18 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const value = useMemo<LiveStateValue>(() => ({
-    user: auth?.user ?? null, token: auth?.token ?? null, catalog, catalogLoading, catalogError,
-    favoriteIds, bookings, privateLoading, privateError, trip, setTrip, login, register, logout, refreshCatalog, refreshBookings, refreshPrivate, checkFavoriteStatus,
-    refreshProfile, updateProfile, changePassword, toggleFavorite, addFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings,
-  }), [auth, catalog, catalogLoading, catalogError, favoriteIds, bookings, privateLoading, privateError, trip, login, register,
-    logout, refreshCatalog, refreshBookings, refreshPrivate, refreshProfile, updateProfile, changePassword, checkFavoriteStatus, toggleFavorite, addFavorite, removeFavorite, cancelBooking, catalogHasMore, bookingsHasMore, loadMoreCatalog, loadMoreBookings]);
+    user: auth?.user ?? null, token: auth?.token ?? null, catalog, catalogCache,
+    favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, setTrip, login, register, logout, refreshBookings, refreshPrivate, checkFavoriteStatus,
+    refreshProfile, updateProfile, changePassword, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings,
+  }), [auth, catalog, catalogCache, favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, login, register,
+    logout, refreshBookings, refreshPrivate, refreshProfile, updateProfile, changePassword, checkFavoriteStatus, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
 
 export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'ADMIN'; children: React.ReactNode }) {
   const initial = useMemo(() => createDraft(), []);
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
+  const [catalogCache] = useState(() => createCatalogCache(stayApi.accommodationsPage, () => {}));
   const value = useMemo<LiveStateValue>(() => {
     const user: ApiUser = role === 'ADMIN'
       ? { id: 'demo-admin-1', fullName: 'Trần Quản Trị (Demo Admin)', email: 'admin@stayfinder.vn', phone: '0909888777', role: 'ADMIN', avatarUrl: null, loyaltyPoints: 0, loyaltyTier: 1 }
@@ -243,10 +222,10 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       user,
       token: role === 'ADMIN' ? 'demo-admin-token' : 'demo-partner-token',
       catalog: [],
-      catalogLoading: false,
-      catalogError: '',
+      catalogCache,
       favoriteIds: [], checkFavoriteStatus: async () => undefined,
       bookings: [],
+      bookingsReady: true,
       privateLoading: false,
       privateError: '',
       trip,
@@ -255,11 +234,8 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       register: async () => user,
       logout: noop,
       refreshProfile: noop, updateProfile: noop, changePassword: noop,
-      refreshCatalog: noop,
       refreshBookings: noop,
-      catalogHasMore: false,
       bookingsHasMore: false,
-      loadMoreCatalog: noop,
       loadMoreBookings: noop,
       refreshPrivate: noop,
       toggleFavorite: noop,
@@ -267,7 +243,7 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       removeFavorite: noop,
       cancelBooking: noop,
     };
-  }, [role, trip]);
+  }, [role, trip, catalogCache]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
 

@@ -15,5 +15,6 @@ export function useUserWindowDimensions() {
     }
   }, [dimensions]);
 
-  return Platform.OS === 'web' ? { ...webDimensions, width: Math.min(520, webDimensions.width) } : dimensions;
+  const current = Platform.OS === 'web' ? webDimensions : dimensions;
+  return { ...current, width: Math.min(600, current.width) };
 }

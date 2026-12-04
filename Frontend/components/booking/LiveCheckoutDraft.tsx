@@ -1,30 +1,42 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { Input } from '../ui/Input';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { BedDouble, Gift, Wallet } from '../../constants/icons';
-import { COLORS, SIZES } from '../../constants/tokens';
-import { ApiError, fetchAllPages, stayApi, type ApiBookingQuote, type ApiRewardVoucher, type BookingRequest } from '../../services/api';
+import { COLORS } from '../../constants/tokens';
+import { ApiError, stayApi, type ApiBookingQuote, type ApiRewardVoucher, type BookingRequest } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { travelNights, validTravelDates } from '../../utils/frontendState';
 import { bookingPath } from '../../utils/liveCheckout';
+import { reconcileSelectedVoucher, toggleVoucherSelection, visibleCheckoutVouchers } from '../../utils/voucherSelection';
 import { formatVnd } from '../live/LiveUi';
 import { isBookableRoom, type PricedRoom } from '../room/liveRoomChoice';
 import { MotionScreen } from '../ui/MotionScreen';
+import { RefreshStatus } from '../ui/AsyncFeedback';
+import { useAppNotice } from '../ui/AppNotice';
+import { useCatalogPages } from '../room/useCatalogPages';
 import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from './PaymentExperience';
 
 export function LiveCheckoutDraft({ token }: { token: string }) {
   const { trip, catalog, refreshBookings } = useLiveState();
   const { accommodationId, roomId, checkIn, checkOut, guests } = trip;
   const property = catalog.find((item) => item.id === accommodationId);
-  const insets = useSafeAreaInsets();
+  const { insets, gutter } = useScreenLayout();
   const [room, setRoom] = useState<PricedRoom | null>(null);
-  const [vouchers, setVouchers] = useState<ApiRewardVoucher[]>([]);
-  const [voucherId, setVoucherId] = useState('');
+  const notify = useAppNotice();
+  const loadVouchers = useCallback((page: number) => stayApi.rewardVouchers(token, page), [token]);
+  const wallet = useCatalogPages(token, loadVouchers);
+  const [selectedVoucherState, setSelectedVoucherState] = useState<{ token: string; voucher: ApiRewardVoucher } | null>(null);
+  const selectedVoucher = selectedVoucherState?.token === token ? selectedVoucherState.voucher : null;
+  const now = Date.now();
+  const activeVoucher = reconcileSelectedVoucher(selectedVoucher, wallet, now);
+  const voucherId = activeVoucher?.id ?? '';
+  const vouchers = visibleCheckoutVouchers(activeVoucher, wallet, now);
   const [promotionCode, setPromotionCode] = useState('');
   const [quoteState, setQuoteState] = useState<{ key: string; value: ApiBookingQuote } | null>(null);
   const [quoteError, setQuoteError] = useState('');
-  const [voucherError, setVoucherError] = useState('');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -46,6 +58,12 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   }, []));
 
   useEffect(() => {
+    if (selectedVoucherState && (selectedVoucherState.token !== token || activeVoucher !== selectedVoucherState.voucher)) {
+      setSelectedVoucherState(activeVoucher ? { token, voucher: activeVoucher } : null);
+    }
+  }, [selectedVoucherState, token, activeVoucher]);
+
+  useEffect(() => {
     if (!valid) return;
     let active = true;
     setRoom(null);
@@ -63,14 +81,6 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   }, [accommodationId, roomId, guests, valid, revision]);
 
   useEffect(() => {
-    let active = true;
-    void fetchAllPages((page) => stayApi.rewardVouchers(token, page)).then((all) => {
-      if (active) setVouchers(all.filter((voucher) => voucher.status === 'AVAILABLE' && Date.parse(voucher.expiresAt) > Date.now()));
-    }).catch(() => { if (active) setVoucherError('Chưa tải được voucher của bạn.'); });
-    return () => { active = false; };
-  }, [token]);
-
-  useEffect(() => {
     setQuoteState(null);
     setQuoteError('');
     if (!valid) return;
@@ -81,7 +91,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
       }).catch((failure) => {
         if (abort.signal.aborted) return;
         const messages: Record<string, string> = {
-          PROMOTION_NOT_AVAILABLE: 'Mã Partner không áp dụng được cho đơn này: kiểm tra chỗ ở, đơn tối thiểu, hạn dùng hoặc số lượt còn lại.',
+          PROMOTION_NOT_AVAILABLE: 'Mã đối tác không áp dụng được cho đơn này: kiểm tra chỗ ở, đơn tối thiểu, hạn dùng hoặc số lượt còn lại.',
           DISCOUNT_EXCEEDS_TOTAL: 'Tổng ưu đãi phải nhỏ hơn tiền phòng. Hãy bỏ một ưu đãi để tiếp tục.',
           VALIDATION_ERROR: 'Thông tin đặt phòng hoặc voucher chưa hợp lệ. Kiểm tra điều kiện và thử lại.',
           ROOM_NOT_AVAILABLE: 'Phòng không còn trống hoặc chưa phù hợp với chuyến đi.',
@@ -102,6 +112,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
       const created = await stayApi.createBooking(request, token);
       heldBookingId.current = created.id;
       if (!focused.current) return;
+      notify('Đã tạo đơn giữ phòng. Bạn có thể xem hướng dẫn thanh toán.');
       void refreshBookings().catch(() => {});
       router.replace(bookingPath('checkout', created.id) as never);
     } catch (failure) {
@@ -116,9 +127,10 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   }
 
   const amount = quote ? formatVnd(quote.totalPrice) : '—';
-  return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
+  return <MotionScreen style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
     <CheckoutHeader />
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SIZES.stickyCta + insets.bottom + 32 }]}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={[styles.content, { paddingHorizontal: gutter, paddingBottom: 24 }]}>
       <View style={styles.summaryCard}>
         <Text style={styles.summaryTitle}>Tóm tắt đơn đặt phòng</Text>
         {valid ? <>
@@ -136,7 +148,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
             : !error && <ActivityIndicator accessibilityLabel="Đang kiểm tra phòng" color={COLORS.primary} />}
           {quote && <>
             <View style={styles.line}><Text style={styles.lineLabel}>Tiền phòng</Text><Text style={styles.lineValue}>{formatVnd(quote.subtotal)}</Text></View>
-            {quote.promotionDiscountAmount > 0 && <View style={styles.line}><Text style={styles.lineLabel}>Mã Partner · {quote.promotionCode}</Text><Text style={styles.lineValue}>−{formatVnd(quote.promotionDiscountAmount)}</Text></View>}
+            {quote.promotionDiscountAmount > 0 && <View style={styles.line}><Text style={styles.lineLabel}>Mã đối tác · {quote.promotionCode}</Text><Text style={styles.lineValue}>−{formatVnd(quote.promotionDiscountAmount)}</Text></View>}
             {quote.rewardDiscountAmount > 0 && <View style={styles.line}><Text style={styles.lineLabel}>Voucher đổi điểm</Text><Text style={styles.lineValue}>−{formatVnd(quote.rewardDiscountAmount)}</Text></View>}
           </>}
           <View style={styles.totalLine}><Text style={styles.totalLabel}>Tổng thanh toán</Text><Text style={styles.totalValue}>{amount}</Text></View>
@@ -146,11 +158,11 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
         {!!error && !room && !uncertain && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
           <Text style={styles.chooseMethodText}>Kiểm tra lại phòng</Text></Pressable>}
       </View>
-      <Text style={styles.sectionTitle}>Mã giảm giá Partner</Text>
-      <TextInput accessibilityLabel="Mã giảm giá Partner" placeholder="Nhập mã cho chỗ ở này" value={promotionCode}
+      <Text style={styles.sectionTitle}>Mã giảm giá đối tác</Text>
+      <Input accessibilityLabel="Mã giảm giá đối tác" placeholder="Nhập mã cho chỗ ở này" value={promotionCode}
         onChangeText={setPromotionCode} editable={!busy && !uncertain} autoCapitalize="characters" maxLength={40}
-        style={[styles.method, { color: COLORS.textPrimary, padding: 16 }]} />
-      <Text style={styles.methodSubtitle}>Giảm Partner trước, rồi trừ voucher đổi điểm. Điều kiện đơn tối thiểu tính theo tiền phòng trước ưu đãi.</Text>
+        />
+      <Text style={styles.methodSubtitle}>Giảm giá đối tác trước, rồi trừ voucher đổi điểm. Điều kiện đơn tối thiểu tính theo tiền phòng trước ưu đãi.</Text>
       {!!quoteError && <View>
         <Text accessibilityRole="alert" style={styles.failedText}>{quoteError}</Text>
         <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
@@ -161,20 +173,31 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
       <View style={[styles.method, styles.methodSelected]}><Wallet size={24} color={COLORS.primary} />
         <View style={styles.methodCopy}><Text style={styles.methodTitle}>Chuyển khoản SePay</Text>
           <Text style={styles.methodSubtitle}>Giữ phòng để xem số tiền chính thức và lấy mã chuyển khoản.</Text></View></View>
-      {vouchers.length > 0 && <Text style={styles.sectionTitle}>Voucher của bạn</Text>}
+      {(vouchers.length > 0 || wallet.loading || wallet.more || !!wallet.error) && <Text style={styles.sectionTitle}>Voucher của bạn</Text>}
+      {wallet.loading && <RefreshStatus label="Đang tải voucher…" />}
       {vouchers.map((voucher) => <Pressable key={voucher.id} accessibilityRole="checkbox"
-        accessibilityState={{ checked: voucherId === voucher.id, disabled: busy }} disabled={busy}
-        onPress={() => setVoucherId((id) => id === voucher.id ? '' : voucher.id)}
+        accessibilityState={{ checked: voucherId === voucher.id, disabled: busy || uncertain }} disabled={busy || uncertain}
+        onPress={() => {
+          if (busy || uncertain) return;
+          setSelectedVoucherState((current) => {
+            const next = toggleVoucherSelection(current?.token === token ? current.voucher : null, voucher);
+            return next ? { token, voucher: next } : null;
+          });
+        }}
         style={[styles.method, voucher.id === voucherId && styles.methodSelected]}>
         <Gift size={20} color={COLORS.primary} /><View style={styles.methodCopy}>
           <Text style={styles.methodTitle}>Giảm {formatVnd(voucher.discountAmount)}</Text>
           <Text style={styles.methodSubtitle}>Đơn từ {formatVnd(voucher.minSpend ?? 0)} · Hạn dùng {new Date(voucher.expiresAt).toLocaleDateString('vi-VN')}</Text>
         </View><View style={[styles.radio, voucherId === voucher.id && styles.radioSelected]} /></Pressable>)}
-      {!!voucherError && <Text accessibilityRole="alert" style={styles.methodSubtitle}>{voucherError}</Text>}
+      {!!wallet.error && <Text accessibilityRole="alert" style={styles.methodSubtitle}>{wallet.error}</Text>}
+      {!wallet.loading && (wallet.more || !!wallet.error) && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={wallet.loadMore}>
+        <Text style={styles.chooseMethodText}>{wallet.error ? 'Thử tải lại voucher' : 'Xem thêm voucher'}</Text>
+      </Pressable>}
     </ScrollView>
     <CheckoutFooter label="Báo giá sau ưu đãi" amount={amount}
       action={uncertain ? 'Xem đơn của tôi' : !valid ? 'Tìm phòng' : busy ? 'Đang giữ phòng…' : 'Giữ phòng và xem tổng tiền'}
-      disabled={valid && !uncertain && (busy || !room || !quote)}
+      loading={busy} disabled={valid && !uncertain && (busy || !room || !quote)}
       onPress={() => uncertain ? router.replace('/(tabs)/bookings') : !valid ? router.replace('/(tabs)/search') : void hold()} />
+    </KeyboardAvoidingView>
   </MotionScreen>;
 }

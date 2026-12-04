@@ -1,5 +1,9 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from '../ui/useReducedMotion';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { AppTextInput as TextInput } from '../ui/AppTextInput';
 import { Star } from '../../constants/icons';
 import { COLORS } from '../../constants/tokens';
 import { stayApi, type ApiBooking } from '../../services/api';
@@ -14,6 +18,8 @@ export function BookingActionDialog({ action, token, close, finished }: {
   action: BookingAction; token: string; close: () => void; finished: (message: string) => void;
 }) {
   const { cancelBooking } = useLiveState();
+  const reduced = useReducedMotion();
+  const insets = useSafeAreaInsets();
   const { booking } = action;
   const properties = reviewProperties(booking.details);
   const [accommodationId, setAccommodationId] = useState(properties.keys().next().value || '');
@@ -71,8 +77,8 @@ export function BookingActionDialog({ action, token, close, finished }: {
   };
   const closeWhenIdle = () => { if (!saving.current) close(); };
   const canSubmit = ready && !busy && (action.type === 'cancel' || (!!rating && !!(reviewId || accommodationId)));
-  return <Modal visible transparent animationType="fade" onRequestClose={closeWhenIdle}>
-    <KeyboardAvoidingView style={[styles.modalBackdrop, styles.dialogScrim]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={closeWhenIdle}>
+    <KeyboardAvoidingView style={[styles.modalBackdrop, styles.dialogScrim, { paddingTop: insets.top, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalCenter}>
         <View accessibilityViewIsModal style={[styles.modalCard, styles.manageCard]}>
           <Text accessibilityRole="header" style={styles.manageTitle}>{action.type === 'cancel' ? 'Hủy đơn đặt phòng?' : reviewId ? 'Sửa đánh giá' : 'Đánh giá kỳ lưu trú'}</Text>

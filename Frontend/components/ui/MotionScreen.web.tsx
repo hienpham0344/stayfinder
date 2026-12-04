@@ -1,19 +1,23 @@
-import { useCallback, useRef } from 'react';
-import { View } from 'react-native';
-import type { ViewInstance } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useEffect, useRef } from 'react';
+import { View, type ViewInstance } from 'react-native';
 import type { MotionProps } from './motionTypes';
 
 export function MotionScreen({ children, style, testID }: MotionProps) {
   const ref = useRef<ViewInstance>(null);
-  useFocusEffect(useCallback(() => {
+  useEffect(() => {
     const element = ref.current as unknown as HTMLElement | null;
-    if (!element) return;
-    element.dataset.screenMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'complete' : 'enter';
-    const complete = () => { element.dataset.screenMotion = 'complete'; };
-    const finish = (event: AnimationEvent) => { if (event.target === element) complete(); };
+    if (!element || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    element.dataset.screenMotion = 'enter';
+    const finish = (event: AnimationEvent) => {
+      if (event.target === element) delete element.dataset.screenMotion;
+    };
     element.addEventListener('animationend', finish);
-    return () => { complete(); element.removeEventListener('animationend', finish); };
-  }, []));
-  return <View ref={ref} testID={testID} dataSet={{ screenMotion: 'complete' }} style={style}>{children}</View>;
+    element.addEventListener('animationcancel', finish);
+    return () => {
+      delete element.dataset.screenMotion;
+      element.removeEventListener('animationend', finish);
+      element.removeEventListener('animationcancel', finish);
+    };
+  }, []);
+  return <View ref={ref} testID={testID} style={style}>{children}</View>;
 }

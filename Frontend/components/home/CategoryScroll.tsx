@@ -1,7 +1,9 @@
+import { AppText as Text } from '../ui/AppText';
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { Building2, Home, Trees, Castle, Flame } from '../../constants/icons';
 import { COLORS, RADII, TYPOGRAPHY, SPACING } from '../../constants/tokens';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 
 export interface CategoryItem {
@@ -12,11 +14,11 @@ export interface CategoryItem {
 
 // Categories extracted directly from Figma Node 13:1066 (Hotels, Homestays, Villas, Resorts, Cabins)
 const CATEGORIES_DATA: CategoryItem[] = [
-  { id: 'all', name: 'All stays', iconName: 'Flame' },
-  { id: 'Hotel', name: 'Hotel', iconName: 'Building2' },
+  { id: 'all', name: "Tất cả chỗ ở", iconName: 'Flame' },
+  { id: 'Hotel', name: 'Khách sạn', iconName: 'Building2' },
   { id: 'Homestay', name: 'Homestay', iconName: 'Home' },
-  { id: 'Resort', name: 'Resort', iconName: 'Trees' },
-  { id: 'Villas', name: 'Villas', iconName: 'Castle' },
+  { id: 'Resort', name: 'Khu nghỉ dưỡng', iconName: 'Trees' },
+  { id: 'Villas', name: 'Biệt thự', iconName: 'Castle' },
 ];
 
 const CATEGORY_ASSETS: Record<string, { selected: number; unselected: number; width: number; height: number }> = {
@@ -37,6 +39,7 @@ export const CategoryScroll: React.FC<CategoryScrollProps> = ({
   selectedCategory = 'Hotel',
   onSelectCategory,
 }) => {
+  const { gutter } = useScreenLayout();
   const renderIcon = (iconName: string, isSelected: boolean) => {
     const iconColor = isSelected ? COLORS.onPrimary : COLORS.primaryActive;
     const iconSize = 18;
@@ -61,7 +64,7 @@ export const CategoryScroll: React.FC<CategoryScrollProps> = ({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingHorizontal: gutter }]}
       >
         {items.map((item) => {
           const isSelected = selectedCategory === item.id;
@@ -97,8 +100,8 @@ export const CategoryScroll: React.FC<CategoryScrollProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    height: 44,
-    marginBottom: 26,
+    minHeight: 48,
+    marginBottom: 24,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -108,7 +111,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
-    height: 44,
+    paddingVertical: SPACING.sm,
+    minHeight: 48,
     borderRadius: RADII.full,
     gap: SPACING.sm,
     borderWidth: 1,
@@ -124,7 +128,7 @@ const styles = StyleSheet.create({
   },
   categoryText: {
     fontFamily: TYPOGRAPHY.families.medium,
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 20,
   },
   textSelected: {

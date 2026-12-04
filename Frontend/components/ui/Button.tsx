@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from './useReducedMotion';
-import { Animated, Platform, Pressable, Text, StyleSheet, ActivityIndicator, ViewStyle, TextStyle } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, ActivityIndicator, View, ViewStyle, TextStyle } from 'react-native';
+import { AppText as Text } from './AppText';
 import { COLORS, MOTION, RADII, SIZES, TYPOGRAPHY } from '../../constants/tokens';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const ButtonSurface = Platform.OS === 'web' ? Pressable : AnimatedPressable;
 
 interface ButtonProps {
+  testID?: string;
+  accessibilityLabel?: string;
   title: string;
   onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
@@ -20,6 +23,8 @@ interface ButtonProps {
 }
 
 export const Button: React.FC<ButtonProps> = ({
+  testID,
+  accessibilityLabel,
   title,
   onPress,
   variant = 'primary',
@@ -31,6 +36,10 @@ export const Button: React.FC<ButtonProps> = ({
   style,
   textStyle,
 }) => {
+  const [restingTitle, setRestingTitle] = useState(title);
+  useEffect(() => {
+    if (!loading) setRestingTitle(title);
+  }, [loading, title]);
   const scale = useRef(new Animated.Value(1)).current;
   const reduced = useReducedMotion();
   const [pressed, setPressed] = useState(false);
@@ -78,11 +87,12 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <ButtonSurface
+      testID={testID}
       onPressIn={() => { setPressed(true); pressScale(0.985); }}
       onPressOut={() => { setPressed(false); pressScale(1); }}
       accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ disabled: disabled || loading }} aria-disabled={disabled || loading} aria-busy={loading}
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }} aria-disabled={disabled || loading} aria-busy={loading}
       onPress={onPress}
       disabled={disabled || loading}
       style={[
@@ -96,14 +106,11 @@ export const Button: React.FC<ButtonProps> = ({
         pressed && !disabled && !loading && (variant === 'primary' ? styles.primaryPressed : styles.pressed),
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={variant === 'primary' ? COLORS.onPrimary : COLORS.primary} />
-      ) : (
-        <>
-          <Text style={[styles.textBase, getTextStyle(), textStyle]}>{title}</Text>
+      <View style={[styles.content, loading && styles.hidden]} aria-hidden={loading}>
+          <Text style={[styles.textBase, getTextStyle(), textStyle]}>{loading ? restingTitle : title}</Text>
           {icon}
-        </>
-      )}
+      </View>
+      {loading && <View pointerEvents="none" style={styles.spinner}><ActivityIndicator color={variant === 'primary' ? COLORS.onPrimary : COLORS.primary} /></View>}
     </ButtonSurface>
   );
 };
@@ -113,7 +120,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
+    minWidth: 48,
     gap: 8,
   },
   fullWidth: {
@@ -129,17 +137,17 @@ const styles = StyleSheet.create({
   sm: {
     paddingVertical: 8,
     paddingHorizontal: 16,
-    height: 36,
+    minHeight: 48,
   },
   md: {
     paddingVertical: 12,
     paddingHorizontal: 20,
-    height: 48,
+    minHeight: 48,
   },
   lg: {
     paddingVertical: 14,
     paddingHorizontal: 24,
-    height: SIZES.button,
+    minHeight: SIZES.button,
   },
 
   // Variants
@@ -160,9 +168,11 @@ const styles = StyleSheet.create({
 
   // Text
   textBase: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontFamily: TYPOGRAPHY.families.semibold,
-    fontSize: TYPOGRAPHY.sizes.base,
-    lineHeight: TYPOGRAPHY.lineHeights.base,
+    fontSize: TYPOGRAPHY.sizes.md,
+    lineHeight: TYPOGRAPHY.lineHeights.md,
   },
   textPrimary: {
     color: COLORS.onPrimary,
@@ -176,4 +186,7 @@ const styles = StyleSheet.create({
   textGhost: {
     color: COLORS.primary,
   },
+  content: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  hidden: { opacity: 0 },
+  spinner: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });
