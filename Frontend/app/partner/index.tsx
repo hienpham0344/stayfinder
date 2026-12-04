@@ -1,5 +1,7 @@
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
+import { AppText as Text } from '../../components/ui/AppText';
 import React, { useCallback } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   PARTNER_THEME,
@@ -45,6 +47,8 @@ const PROPERTY_META: Record<string, { label: string; tone: PartnerBadgeTone }> =
 };
 
 export default function PartnerOverviewScreen() {
+  const { width, fontScale } = useScreenLayout();
+  const stacked = width < 768 || fontScale >= 1.3;
   const { token, user } = useLiveState();
   const statistics = usePartnerResource(token, stayApi.partnerStatistics);
   const loadBookings = useCallback((t: string) => stayApi.partnerBookings(t, 0), []);
@@ -90,7 +94,7 @@ export default function PartnerOverviewScreen() {
               </View>
               <Text style={styles.heroAmount}>{formatVnd(stats.receivedRevenue)}</Text>
               <Text style={styles.heroSub}>
-                Từ {number.format(stats.totalBookings)} đơn đặt phòng · {activeCount}/{propertyList.length} chỗ nghỉ đang mở bán
+                Từ {number.format(stats.totalBookings)} đơn đặt phòng{properties.data ? ` · ${activeCount}/${propertyList.length} chỗ nghỉ gần đây đang mở bán` : ''}
               </Text>
             </View>
             <View style={styles.heroActions}>
@@ -141,9 +145,9 @@ export default function PartnerOverviewScreen() {
         </>
       )}
 
-      <View style={styles.splitGrid}>
+      <View style={[styles.splitGrid, stacked && styles.stack]}>
         <PartnerPanel
-          style={styles.splitMain}
+          style={[styles.splitMain, stacked && styles.stackItem]}
           heading="Đơn đặt phòng gần đây"
           subtitle="Cập nhật trạng thái mới nhất từ khách hàng"
           headerRight={
@@ -156,7 +160,7 @@ export default function PartnerOverviewScreen() {
           }
         >
           <PartnerLoadState {...bookings} retry={bookings.refresh} />
-          {recentBookings.length === 0 && !bookings.loading ? (
+          {bookings.data && !bookings.error && recentBookings.length === 0 ? (
             <Text style={styles.emptyInline}>Chưa có đơn đặt phòng nào.</Text>
           ) : (
             <View style={styles.listStack}>
@@ -186,7 +190,7 @@ export default function PartnerOverviewScreen() {
         </PartnerPanel>
 
         <PartnerPanel
-          style={styles.splitSide}
+          style={[styles.splitSide, stacked && styles.stackItem]}
           heading="Chỗ nghỉ của bạn"
           subtitle="Tình trạng hiển thị trên StayFinder"
           headerRight={
@@ -199,7 +203,7 @@ export default function PartnerOverviewScreen() {
           }
         >
           <PartnerLoadState {...properties} retry={properties.refresh} />
-          {propertyList.length === 0 && !properties.loading ? (
+          {properties.data && !properties.error && propertyList.length === 0 ? (
             <Text style={styles.emptyInline}>Chưa có chỗ nghỉ nào.</Text>
           ) : (
             <View style={styles.listStack}>
@@ -236,9 +240,11 @@ export default function PartnerOverviewScreen() {
 
 const family = TYPOGRAPHY.families;
 const styles = StyleSheet.create({
+  stack: { flexDirection: 'column' },
+  stackItem: { flex: 0, flexBasis: 'auto', width: '100%', minWidth: 0 },
   heroBanner: {
-    backgroundColor: PARTNER_THEME.dark,
-    borderRadius: 18,
+    backgroundColor: PARTNER_THEME.surface,
+    borderRadius: 12,
     padding: 24,
     flexDirection: 'row',
     alignItems: 'center',
@@ -246,32 +252,32 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 20,
     borderWidth: 1,
-    borderColor: '#0F766E',
+    borderColor: PARTNER_THEME.border,
   },
-  heroLeft: { flex: 1, minWidth: 260, gap: 8 },
+  heroLeft: { flex: 1, minWidth: 0, flexBasis: 220, gap: 8 },
   heroTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(15, 118, 110, 0.35)',
+    backgroundColor: PARTNER_THEME.primarySoft,
     borderWidth: 1,
-    borderColor: 'rgba(110, 231, 183, 0.28)',
+    borderColor: PARTNER_THEME.primaryBorder,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
   },
-  heroTagText: { color: '#A7F3D0', fontFamily: family.semibold, fontSize: 12 },
-  heroAmount: { color: '#FFFFFF', fontFamily: family.bold, fontSize: 32, lineHeight: 40, fontVariant: ['tabular-nums'] },
-  heroSub: { color: '#CCFBF1', fontFamily: family.regular, fontSize: 14 },
-  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  heroTagText: { color: PARTNER_THEME.primary, fontFamily: family.semibold, fontSize: 12 },
+  heroAmount: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 28, lineHeight: 38, fontVariant: ['tabular-nums'] },
+  heroSub: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14 },
+  heroActions: { width: '100%', minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   splitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' },
-  splitMain: { flex: 1.35, minWidth: 320 },
-  splitSide: { flex: 1, minWidth: 300 },
+  splitMain: { flex: 1.35, minWidth: 0, flexBasis: 320, maxWidth: '100%' },
+  splitSide: { flex: 1, minWidth: 0, flexBasis: 300, maxWidth: '100%' },
   listStack: { gap: 10 },
   rowItem: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
@@ -281,13 +287,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PARTNER_THEME.border,
   },
-  rowMain: { flex: 1, minWidth: 0, gap: 4 },
+  rowMain: { flex: 1, flexBasis: 170, minWidth: 0, gap: 4 },
   rowTop: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   codeText: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 14 },
   metaText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12, flexShrink: 1 },
   rowEnd: { alignItems: 'flex-end', gap: 2 },
   priceText: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 14, fontVariant: ['tabular-nums'] },
-  discountText: { color: '#047857', fontFamily: family.medium, fontSize: 11 },
+  discountText: { color: '#047857', fontFamily: family.medium, fontSize: 12 },
   propRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -311,6 +317,6 @@ const styles = StyleSheet.create({
   propName: { color: PARTNER_THEME.ink, fontFamily: family.semibold, fontSize: 14, flexShrink: 1 },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   propBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  propPrice: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  propPrice: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 14, fontVariant: ['tabular-nums'] },
   emptyInline: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14, paddingVertical: 8 },
 });

@@ -1,5 +1,8 @@
 import React from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Input } from '../ui/Input';
+import { Button } from '../ui/Button';
+import { AppText as Text } from '../ui/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { COLORS, SPACING, TYPOGRAPHY } from '../../constants/tokens';
@@ -24,20 +27,16 @@ export function LiveScreen({ title, children, back = false, refresh }: {
 export function LiveButton({ title, onPress, disabled = false, secondary = false }: {
   title: string; onPress: () => void; disabled?: boolean; secondary?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={[styles.button, secondary && styles.secondaryButton, disabled && styles.disabledButton]}>
-    <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>
-  </Pressable>;
+  return <Button title={title} onPress={onPress} disabled={disabled} variant={secondary ? 'secondary' : 'primary'} style={{ marginTop: 12 }} />;
 }
 
-export function LiveField({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry, maxLength }: {
+export function LiveField({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry, maxLength, light = false, editable = true }: {
   label: string; value: string; onChangeText: (value: string) => void; placeholder?: string;
-  keyboardType?: 'default' | 'email-address' | 'numeric'; secureTextEntry?: boolean; maxLength?: number;
+  keyboardType?: 'default' | 'email-address' | 'numeric'; secureTextEntry?: boolean; maxLength?: number; light?: boolean; editable?: boolean;
 }) {
-  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput
-    accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder}
-    keyboardType={keyboardType} secureTextEntry={secureTextEntry} maxLength={maxLength} autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'}
-    style={styles.input} placeholderTextColor={COLORS.textMuted} /></View>;
+  return <Input label={label} value={value} onChangeText={onChangeText} placeholder={placeholder} editable={editable}
+    keyboardType={keyboardType} secureTextEntry={secureTextEntry} maxLength={maxLength}
+    autoCapitalize={keyboardType === 'email-address' || secureTextEntry ? 'none' : 'sentences'} theme={light ? 'light' : 'dark'} />;
 }
 
 export function LiveMessage({ text, loading = false }: { text: string; loading?: boolean }) {
@@ -63,20 +62,12 @@ export function LiveStayCard({ stay, imageUrl, onPress, saved, onSave }: {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bgMain },
-  content: { paddingHorizontal: SPACING.xl, paddingBottom: 52, flexGrow: 1 },
+  content: { paddingHorizontal: SPACING.xl, paddingBottom: SPACING.xxl, flexGrow: 1, gap: SPACING.md },
   header: { paddingTop: 12, paddingBottom: 18, gap: 8 },
-  headerAction: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' },
-  title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 27, lineHeight: 34 },
+  headerAction: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
+  title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 24, lineHeight: 32 },
   link: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 15 },
-  button: { minHeight: 50, backgroundColor: COLORS.primary, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, marginTop: 12 },
-  secondaryButton: { backgroundColor: COLORS.bgSecondary, borderWidth: 1, borderColor: COLORS.borderLight },
-  disabledButton: { opacity: 0.5 },
-  buttonText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 15 },
-  secondaryText: { color: COLORS.primary },
-  field: { marginBottom: 14, gap: 5 },
-  label: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14 },
-  input: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: COLORS.borderControl, paddingHorizontal: 12, color: COLORS.dark, backgroundColor: COLORS.bgSurface, fontFamily: TYPOGRAPHY.families.regular, fontSize: 16 },
-  message: { minHeight: 80, padding: 20, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: COLORS.bgSecondary, borderRadius: 16 },
+  message: { paddingVertical: 16, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: 'transparent' },
   messageText: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 15, lineHeight: 22, textAlign: 'center' },
   card: { backgroundColor: COLORS.bgSurface, borderRadius: 20, overflow: 'hidden', marginBottom: 16, borderWidth: 1, borderColor: COLORS.borderLight },
   cover: { width: '100%', height: 165 },

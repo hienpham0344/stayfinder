@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { KeyboardAvoidingView, Platform, View, StyleSheet } from 'react-native';
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import { Redirect, Slot } from 'expo-router';
 import { apiEnabled } from '../../services/api';
 import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
@@ -8,28 +9,29 @@ import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { BedDouble, Building2, CalendarDays, LayoutDashboard, MessageSquare, Tag } from '../../constants/icons';
 
 const PARTNER_NAV_ITEMS: NavItem[] = [
-  { label: 'Tổng quan (Overview)', href: '/partner', icon: LayoutDashboard },
+  { label: 'Tổng quan', href: '/partner', icon: LayoutDashboard },
   { label: 'Chỗ nghỉ của tôi', href: '/partner/properties', icon: Building2 },
-  { label: 'Phòng & Bảng giá', href: '/partner/rooms', icon: BedDouble },
+  { label: 'Phòng và bảng giá', href: '/partner/rooms', icon: BedDouble },
   { label: 'Đơn đặt phòng', href: '/partner/bookings', icon: CalendarDays },
   { label: 'Đánh giá từ khách', href: '/partner/reviews', icon: MessageSquare },
-  { label: 'Khuyến mãi & Voucher', href: '/partner/promotions', icon: Tag },
+  { label: 'Mã khuyến mãi', href: '/partner/promotions', icon: Tag },
 ];
 
 function LivePartnerLayout() {
   const { user } = useLiveState();
-  const compact = useWindowDimensions().width < 768;
+  const { width, fontScale, insets } = useScreenLayout();
+  const compact = width < 1024 || fontScale >= 1.3;
   if (!user) return <Redirect href="/auth/demo?mode=login" />;
   if (user.role !== 'PARTNER') return <Redirect href="/(tabs)/profile" />;
   return (
-    <View style={[styles.container, compact && styles.compact]}>
+    <View style={[styles.container, compact && styles.compact, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
       <DashboardSidebar role="partner" compact={compact} brandTitle="StayFinder" items={PARTNER_NAV_ITEMS} />
-      <View style={styles.main}>
+      <KeyboardAvoidingView style={styles.main} enabled={Platform.OS !== 'web'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <DashboardHeader role="partner" userName={user.fullName} />
         <View style={styles.content}>
-          <Slot />
+          <Slot key={user.id} />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

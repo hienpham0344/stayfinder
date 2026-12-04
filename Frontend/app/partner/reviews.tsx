@@ -1,5 +1,7 @@
+import { AppText as Text } from '../../components/ui/AppText';
+import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
 import React, { useCallback, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, ViewStyle } from 'react-native';
 import {
   PARTNER_THEME,
   PartnerActionButton,
@@ -19,6 +21,7 @@ import {
 import { Building2, CheckCircle2, MessageSquare, Sparkles, Star, Users } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
 import { apiEnabled, ApiError, stayApi } from '../../services/api';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 
 type PartnerReviewItem = {
@@ -98,15 +101,16 @@ export default function PartnerReviewsScreen() {
   const [page, setPage] = useState(0);
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [draftReply, setDraftReply] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback((currentToken: string, currentPage: number) => stayApi.partnerReviews(currentToken, currentPage, {
     rating: /^[1-5]$/.test(filter) ? Number(filter) : undefined,
     replied: filter === 'UNREPLIED' ? false : undefined,
   }), [filter]);
-  const reviews = usePartnerPage(apiEnabled ? token : null, page, load);
+  const reviews = usePartnerPage(apiEnabled ? token : null, page, load, setPage);
   const stats = usePartnerResource(apiEnabled ? token : null, stayApi.partnerReviewStatistics);
+  const staleReviews = reviews.refreshing || !!reviews.error;
   const total = apiEnabled ? stats.data?.totalReviews : items.length;
   const repliedCount = apiEnabled ? stats.data?.repliedCount : items.filter((item) => Boolean(item.reply)).length;
   const average = apiEnabled ? stats.data?.averageRating : items.reduce((sum, item) => sum + item.rating, 0) / Math.max(1, items.length);
@@ -117,14 +121,14 @@ export default function PartnerReviewsScreen() {
   });
 
   const submitReply = async (item: PartnerReviewItem) => {
-    if (!draftReply.trim() || busy || item.hidden || (apiEnabled && !token)) return;
-    setBusy(true); setError(''); setNotice('');
+    if (!draftReply.trim() || busy || staleReviews || item.hidden || (apiEnabled && !token)) return;
+    setBusy(true); setError('');
     try {
       if (apiEnabled && token) {
         await stayApi.replyPartnerReview(item.id, { reply: draftReply.trim(), version: item.version! }, token);
         reviews.refresh(); stats.refresh();
       } else setItems((current) => current.map((row) => row.id === item.id ? { ...row, reply: draftReply.trim() } : row));
-      setReplyingId(null); setDraftReply(''); setNotice('Đã lưu phản hồi công khai đến khách hàng.');
+      setReplyingId(null); setDraftReply(''); notify('Đã lưu phản hồi công khai đến khách hàng.');
     } catch (failure) {
       setError(partnerError(failure, 'Không thể lưu phản hồi.'));
       if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') {
@@ -144,7 +148,6 @@ export default function PartnerReviewsScreen() {
         <PartnerStatCard label="Đã phản hồi" value={repliedCount == null || total == null ? '—' : `${repliedCount}/${total}`} icon={CheckCircle2} tone="success" />
         <PartnerStatCard label="Khách hài lòng (≥ 4★)" value={satisfied == null || total == null ? '—' : `${Math.round(satisfied / Math.max(1, total) * 100)}%`} icon={Sparkles} tone="success" />
       </View>
-      {notice ? <PartnerNotice text={notice} tone="success" /> : null}
       {error ? <PartnerNotice text={error} tone="danger" /> : null}
       <PartnerPanel><PartnerChoices options={FILTERS} selected={filter} onSelect={(next) => {
         if (busy) return;
@@ -184,14 +187,14 @@ export default function PartnerReviewsScreen() {
                   placeholder="Nhập phản hồi đến khách hàng…" placeholderTextColor={PARTNER_THEME.muted}
                   value={draftReply} onChangeText={setDraftReply} style={styles.replyInput} />
                 <View style={styles.replyActions}>
-                  <PartnerActionButton title={busy ? 'Đang lưu…' : 'Lưu phản hồi'} disabled={busy || !draftReply.trim() || !!item.hidden} onPress={() => void submitReply(item)} />
+                  <PartnerActionButton title={busy ? 'Đang lưu…' : 'Lưu phản hồi'} disabled={busy || staleReviews || !draftReply.trim() || !!item.hidden} onPress={() => void submitReply(item)} />
                   <PartnerActionButton title="Hủy" variant="secondary" disabled={busy} onPress={() => { setReplyingId(null); setDraftReply(''); }} />
                 </View>
               </View> : !item.hidden && <View style={styles.footerAction}>
                 {!item.reply && <PartnerBadge label="Chưa phản hồi" tone="warning" />}
-                <PartnerActionButton title={item.reply ? 'Chỉnh sửa phản hồi' : 'Viết phản hồi'} variant="soft" disabled={busy}
+                <PartnerActionButton title={item.reply ? 'Chỉnh sửa phản hồi' : 'Viết phản hồi'} variant="soft" disabled={busy || staleReviews}
                   icon={<MessageSquare size={14} color={PARTNER_THEME.primary} />}
-                  onPress={() => { setReplyingId(item.id); setDraftReply(item.reply ?? ''); setNotice(''); setError(''); }} />
+                  onPress={() => { setReplyingId(item.id); setDraftReply(item.reply ?? ''); setError(''); }} />
               </View>}
             </PartnerPanel>
           );
@@ -209,10 +212,12 @@ const styles = StyleSheet.create({
   list: { gap: 14 },
   reviewCard: { gap: 14 },
   reviewTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
-  guestRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 240 },
+  guestRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, flexBasis: 200 },
   avatar: {
-    width: 42,
-    height: 42,
+    minWidth: 42,
+    minHeight: 42,
+    padding: 4,
+    flexShrink: 0,
     borderRadius: 999,
     backgroundColor: PARTNER_THEME.primarySoft,
     borderWidth: 1,
@@ -221,13 +226,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 14 },
-  guestMeta: { flex: 1, gap: 3 },
+  guestMeta: { flex: 1, minWidth: 0, gap: 3 },
   guestName: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 15 },
   stayRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   stayText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12, flexShrink: 1 },
   ratingBox: { alignItems: 'flex-end', gap: 4 },
   stars: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  ratingNum: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 13, marginLeft: 4 },
+  ratingNum: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 14, marginLeft: 4 },
   dateText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
   comment: { color: PARTNER_THEME.ink, fontFamily: family.regular, fontSize: 14, lineHeight: 22 },
   replyBox: {
@@ -239,8 +244,8 @@ const styles = StyleSheet.create({
     borderColor: PARTNER_THEME.primaryBorder,
   },
   replyHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  replyLabel: { color: PARTNER_THEME.primary, fontFamily: family.semibold, fontSize: 13, marginRight: 4 },
-  replyText: { color: PARTNER_THEME.dark, fontFamily: family.regular, fontSize: 13, lineHeight: 20 },
+  replyLabel: { color: PARTNER_THEME.primary, fontFamily: family.semibold, fontSize: 14, marginRight: 4 },
+  replyText: { color: PARTNER_THEME.dark, fontFamily: family.regular, fontSize: 14, lineHeight: 20 },
   replyForm: { gap: 10, paddingTop: 4 },
   replyInput: {
     minHeight: 84,
@@ -251,7 +256,7 @@ const styles = StyleSheet.create({
     backgroundColor: PARTNER_THEME.surfaceMuted,
     color: PARTNER_THEME.ink,
     fontFamily: family.regular,
-    fontSize: 14,
+    fontSize: 16,
     textAlignVertical: 'top',
     ...(Platform.OS === 'web' ? { outlineStyle: 'none' } as unknown as ViewStyle : {}),
   },

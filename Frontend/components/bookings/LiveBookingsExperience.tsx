@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { BedDouble, CalendarDays } from '../../constants/icons';
 import { COLORS } from '../../constants/tokens';
 import type { ApiBooking } from '../../services/api';
@@ -10,6 +11,8 @@ import { canPayBooking, travelNights } from '../../utils/frontendState';
 import { LiveButton, LiveMessage, formatVnd } from '../live/LiveUi';
 import { MotionScreen } from '../ui/MotionScreen';
 import { StayImage } from '../ui/StayImage';
+import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
+import { useAppNotice } from '../ui/AppNotice';
 import { BookingActionDialog, type BookingAction } from './BookingActionDialog';
 import { BookingTab, BookingsHeader, bookingStyles as styles } from './MyBookingsExperience';
 import { bookingTab, bookingStatusText, snapshotTitle } from './bookingList';
@@ -48,8 +51,8 @@ function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiB
       {booking.details.map((detail) => {
         const nights = travelNights(detail.checkInDate, detail.checkOutDate);
         return <View key={detail.id} style={local.detail}>
-          <View style={styles.dates}><View><Text style={styles.dateLabel}>Nhận phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkInDate)}</Text></View>
-            <View><Text style={styles.dateLabel}>Trả phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkOutDate)}</Text></View></View>
+          <View style={styles.dates}><View style={styles.dateCell}><Text style={styles.dateLabel}>Nhận phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkInDate)}</Text></View>
+            <View style={styles.dateCell}><Text style={styles.dateLabel}>Trả phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkOutDate)}</Text></View></View>
           <Text style={styles.roomName}>{[detail.roomName, detail.quantity > 0 ? `${detail.quantity} phòng` : null, nights > 0 ? `${nights} đêm` : null].filter(Boolean).join(' · ')}</Text>
         </View>;
       })}
@@ -74,13 +77,13 @@ export function LiveBookingsExperience() {
 }
 
 function BookingsList() {
-  const { user, token, catalog, bookings, bookingsHasMore, loadMoreBookings, refreshPrivate, privateError, privateLoading } = useLiveState();
-  const insets = useSafeAreaInsets();
+  const { user, token, catalog, bookings, bookingsReady, bookingsHasMore, loadMoreBookings, refreshPrivate, privateError, privateLoading } = useLiveState();
+  const { insets, gutter } = useScreenLayout();
   const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
   const tab: BookingTab = requestedTab === 'completed' || requestedTab === 'cancelled' ? requestedTab : 'upcoming';
   const setTab = (choice: BookingTab) => router.setParams({ tab: choice });
   const [action, setAction] = useState<BookingAction | null>(null);
-  const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
   const [error, setError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -109,23 +112,24 @@ function BookingsList() {
     finally { setLoadingMore(false); }
   };
   const signedIn = Boolean(user && token);
-  const empty = signedIn && !privateLoading && !privateError && visible.length === 0 && !bookingsHasMore;
+  const empty = signedIn && bookingsReady && !privateError && visible.length === 0 && !bookingsHasMore;
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
-    <BookingsHeader title="Đơn đặt phòng" tab={tab} setTab={(choice) => { setTab(choice); setError(''); setNotice(''); }} tabs={TABS} />
-    <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}
-      refreshControl={signedIn ? <RefreshControl refreshing={privateLoading} onRefresh={() => void refreshPrivate()} tintColor={COLORS.primary} /> : undefined}>
+    <ScrollView contentContainerStyle={[styles.list, { paddingHorizontal: gutter }]} showsVerticalScrollIndicator={false}
+      refreshControl={signedIn ? <RefreshControl refreshing={bookingsReady && privateLoading} onRefresh={() => void refreshPrivate()} tintColor={COLORS.primary} /> : undefined}>
+    <BookingsHeader title="Đơn đặt phòng" tab={tab} setTab={(choice) => { setTab(choice); setError(''); }} tabs={TABS} />
+
       {!signedIn ? <View style={styles.empty}>
         <View style={styles.emptyIcon}><CalendarDays size={28} color={COLORS.primary} /></View>
         <Text style={styles.emptyTitle}>Đăng nhập để xem đơn đặt phòng</Text>
         <Pressable style={styles.emptyAction} accessibilityRole="button" onPress={() => router.push('/auth/demo?mode=login&returnTo=%2Fbookings')}>
           <Text style={styles.emptyActionText}>Đăng nhập</Text></Pressable>
       </View> : <>
-        {!!notice && <Text accessibilityLiveRegion="polite" style={local.notice}>{notice}</Text>}
-        {privateLoading && <LiveMessage loading text="Đang tải đơn đặt phòng…" />}
+        {!bookingsReady && !privateError && <LoadingSkeleton label="Đang tải đơn đặt phòng…" />}
+        {bookingsReady && privateLoading && <RefreshStatus label="Đang cập nhật đơn đặt phòng…" />}
         {!!privateError && <><LiveMessage text={privateError} /><LiveButton secondary title="Thử tải lại" onPress={() => void refreshPrivate()} /></>}
         {visible.map((booking) => <ReservationCard key={booking.id} booking={booking} now={now}
           coverUrl={catalog.find((item) => item.id === booking.details[0]?.accommodationId)?.thumbnailUrl}
-          openAction={(next) => { setNotice(''); setAction(next); }} />)}
+          openAction={setAction} />)}
         {empty && <View style={styles.empty}>
           <View style={styles.emptyIcon}><CalendarDays size={28} color={COLORS.primary} strokeWidth={1.5} /></View>
           <Text style={styles.emptyTitle}>{EMPTY[tab]}</Text>
@@ -135,13 +139,12 @@ function BookingsList() {
         {bookingsHasMore && !privateLoading && <LiveButton secondary disabled={loadingMore} title={loadingMore ? 'Đang tải…' : 'Tải thêm đơn'} onPress={() => void loadNext()} />}
       </>}
     </ScrollView>
-    {action && token && <BookingActionDialog key={`${action.type}-${action.booking.id}`} action={action} token={token}
-      close={() => setAction(null)} finished={(message) => { setAction(null); setNotice(message); if (action.type === 'cancel') setTab('cancelled'); }} />}
+    {action && token && bookingsReady && <BookingActionDialog key={`${action.type}-${action.booking.id}`} action={action} token={token}
+      close={() => setAction(null)} finished={(message) => { setAction(null); notify(message); if (action.type === 'cancel') setTab('cancelled'); }} />}
   </MotionScreen>;
 }
 
 const local = StyleSheet.create({
   titleRow: { flexWrap: 'wrap', alignItems: 'center' }, title: { minWidth: 110 },
   reference: { marginTop: 6 }, detail: { gap: 6 }, actions: { flexWrap: 'wrap', justifyContent: 'flex-start' },
-  notice: { color: COLORS.primary, marginBottom: 14 },
 });

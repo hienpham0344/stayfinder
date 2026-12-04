@@ -1,8 +1,9 @@
+import { AppText as Text } from '../ui/AppText';
 import { StayImage } from '../ui/StayImage';
 import { PropertyFavorite, type FavoriteAction, type PropertyCardData } from './PropertyCardData';
 import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Star } from '../../constants/icons';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 
@@ -17,7 +18,8 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
   onPress,
   favorite,
 }) => {
-  const { width } = useUserWindowDimensions();
+  const { width, fontScale } = useUserWindowDimensions();
+  const stacked = fontScale > 1.3;
   const isCompact = width <= 340;
 
   return (
@@ -28,23 +30,23 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={stay.title}
-      style={styles.cardTap}
+      style={[styles.cardTap, stacked && styles.stackedTap]}
     >
       {/* Thumbnail Left */}
-      <View style={styles.imageContainer}>
+      <View style={[styles.imageContainer, isCompact && styles.compactImage, stacked && styles.stackedImage]}>
         <StayImage source={stay.image} style={styles.image} accessibilityLabel={stay.title} />
       </View>
 
       {/* Info Right */}
       <View style={styles.content}>
         <View style={styles.headerRow}>
-          <Text style={styles.title} numberOfLines={1}>
+          <Text style={styles.title} numberOfLines={stacked ? undefined : 2}>
             {stay.title}
           </Text>
 
         </View>
 
-        {!!stay.location && <View style={[styles.locationRow, isCompact && styles.locationRowCompact]}>
+        {!!stay.location && <View style={styles.locationRow}>
           <Text style={styles.locationText} numberOfLines={1}>
             {stay.location}
           </Text>
@@ -53,12 +55,12 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
         {stay.rating != null && <View style={styles.ratingRow}>
           <Star size={12} color={COLORS.starGold} fill={COLORS.starGold} />
           <Text style={styles.ratingText}>{stay.rating.toFixed(1)}</Text>
-          <Text style={styles.reviewText} numberOfLines={1}>({stay.reviewCount} reviews)</Text>
+          <Text style={styles.reviewText} numberOfLines={1}>({stay.reviewCount} đánh giá)</Text>
         </View>}
 
-        <View style={[styles.priceRow, isCompact && styles.priceRowCompact]}>
+        <View style={styles.priceRow}>
           <Text style={[styles.priceText, isCompact && styles.priceTextCompact]}>{stay.price}</Text>
-          {stay.hasPrice && <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>/night</Text>}
+          {stay.hasPrice && <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>/ đêm</Text>}
         </View>
       </View>
     </TouchableOpacity>
@@ -68,16 +70,18 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
 };
 
 const styles = StyleSheet.create({
+  stackedTap: { flexDirection: 'column', alignItems: 'stretch', gap: 12 },
+  stackedImage: { width: '100%', height: 156 },
   card: {
     width: '100%',
-    height: 124,
+    minHeight: 124,
     padding: 12,
-    borderRadius: RADII.promo,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.bgSurface,
     marginBottom: 10,
     alignItems: 'center',
   },
-  cardTap: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center' },
+  cardTap: { width: '100%', flexDirection: 'row', alignItems: 'flex-start' },
   imageContainer: {
     width: 100,
     height: 100,
@@ -86,6 +90,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     backgroundColor: COLORS.bgSecondary,
   },
+  compactImage: { width: 80, height: 100 },
   image: {
     width: '100%',
     height: '100%',
@@ -103,11 +108,10 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 14,
+    marginLeft: 12,
     justifyContent: 'flex-start',
-    height: 100,
-    paddingTop: 4,
-    position: 'relative',
+    minHeight: 100,
+    gap: 4,
   },
   headerRow: {
     flexDirection: 'row',
@@ -121,39 +125,30 @@ const styles = StyleSheet.create({
     lineHeight: TYPOGRAPHY.lineHeights.md,
     color: COLORS.dark,
     flex: 1,
-    marginRight: 6,
   },
   wishlistBtn: {
     position: 'absolute',
     right: 2,
     top: 10,
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
   locationRow: {
-    position: 'absolute',
-    left: 0,
-    right: 108,
-    bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  locationRowCompact: {
-    right: 0,
-    bottom: 26,
-  },
   locationText: {
     fontFamily: TYPOGRAPHY.families.regular,
     fontSize: TYPOGRAPHY.sizes.xs,
+    lineHeight: TYPOGRAPHY.lineHeights.sm,
     color: COLORS.textMuted,
     flex: 1,
   },
   ratingRow: {
-    height: 24,
-    marginTop: 0,
+    minHeight: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -172,24 +167,22 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   priceRow: {
-    position: 'absolute',
-    right: 0,
-    bottom: 12,
     flexDirection: 'row',
     alignItems: 'baseline',
-  },
-  priceRowCompact: {
-    bottom: 0,
+    flexWrap: 'wrap',
+    columnGap: 4,
+    marginTop: 4,
   },
   priceText: {
     fontFamily: TYPOGRAPHY.families.bold,
-    fontSize: TYPOGRAPHY.sizes.lg,
+    fontSize: 18,
+    flexShrink: 1,
     lineHeight: TYPOGRAPHY.lineHeights.md,
     color: COLORS.dark,
   },
   priceTextCompact: {
     fontSize: TYPOGRAPHY.sizes.md,
-    lineHeight: TYPOGRAPHY.lineHeights.base,
+    lineHeight: TYPOGRAPHY.lineHeights.md,
   },
   perNightText: {
     fontFamily: TYPOGRAPHY.families.regular,
@@ -198,7 +191,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   perNightTextCompact: {
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

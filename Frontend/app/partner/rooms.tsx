@@ -1,5 +1,7 @@
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
+import { AppText as Text } from '../../components/ui/AppText';
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   PARTNER_THEME,
@@ -21,6 +23,7 @@ import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { BedDouble, Building2, Plus, SlidersHorizontal, Users, X } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
 import { ApiError, apiEnabled, ManagementRoom, stayApi } from '../../services/api';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 
 const STATUSES = [
@@ -49,6 +52,8 @@ type RoomForm = {
 const emptyForm: RoomForm = { name: '', description: '', typeId: '', price: '', capacity: '2', status: 'AVAILABLE' };
 
 export default function PartnerRoomsScreen() {
+  const { width, fontScale } = useScreenLayout();
+  const stacked = width < 768 || fontScale >= 1.3;
   const { token } = useLiveState();
   const { accommodationId } = useLocalSearchParams<{ accommodationId?: string }>();
   const [propertyId, setPropertyId] = useState(typeof accommodationId === 'string' ? accommodationId : '');
@@ -57,19 +62,20 @@ export default function PartnerRoomsScreen() {
   const [form, setForm] = useState<RoomForm | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
   const [actionError, setActionError] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState('');
 
-  const properties = usePartnerPage(token, propertyPage, stayApi.partnerAccommodations);
+  const properties = usePartnerPage(token, propertyPage, stayApi.partnerAccommodations, setPropertyPage);
   const visibleProperties = properties.data?.content ?? [];
   const selectedPropertyId = propertyId || visibleProperties[0]?.id || '';
   const selectedProperty = visibleProperties.find((item) => item.id === selectedPropertyId);
 
   const loadRooms = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerRooms(selectedPropertyId, currentToken, currentPage), [selectedPropertyId]);
-  const rooms = usePartnerPage(selectedPropertyId ? token : null, roomPage, loadRooms);
+  const rooms = usePartnerPage(selectedPropertyId ? token : null, roomPage, loadRooms, setRoomPage);
   const catalog = usePartnerResource(form ? token : null, stayApi.partnerCatalogOptions);
+  const staleRooms = rooms.refreshing || !!rooms.error;
   const roomTypes = catalog.data?.roomTypes ?? [];
 
   const selectProperty = (nextId: string) => {
@@ -78,12 +84,10 @@ export default function PartnerRoomsScreen() {
     setRoomPage(0);
     setForm(null);
     setFormError('');
-    setNotice('');
     setActionError(''); setConfirmDeactivate('');
   };
 
   const startEdit = (room: ManagementRoom) => {
-    setNotice('');
     setFormError('');
     setForm({
       id: room.id,
@@ -97,11 +101,12 @@ export default function PartnerRoomsScreen() {
     });
   };
 
-  const update = <T extends keyof RoomForm>(field: T, value: RoomForm[T]) =>
-    setForm((current) => current ? { ...current, [field]: value } : null);
+  const update = <T extends keyof RoomForm>(field: T, value: RoomForm[T]) => {
+    if (!submitting) setForm((current) => current ? { ...current, [field]: value } : null);
+  };
 
   const save = async () => {
-    if (!token || !form || submitting || !selectedPropertyId) return;
+    if (!token || !form || submitting || (form.id && staleRooms) || !selectedPropertyId) return;
     const price = Number(form.price);
     const capacity = Number(form.capacity);
     if (!form.name.trim() || !form.typeId || !Number.isSafeInteger(price) || price <= 0 ||
@@ -128,7 +133,7 @@ export default function PartnerRoomsScreen() {
         setRoomPage(0);
       }
       setForm(null);
-      setNotice('Đã lưu thông tin phòng và cập nhật bảng giá.');
+      notify('Đã lưu thông tin phòng và cập nhật bảng giá.');
       rooms.refresh();
     } catch (error) {
       setFormError(partnerError(error, 'Không thể lưu phòng.'));
@@ -143,12 +148,12 @@ export default function PartnerRoomsScreen() {
   };
 
   const deactivate = async (room: ManagementRoom) => {
-    if (!token || submitting) return;
-    setSubmitting(true); setActionError(''); setNotice('');
+    if (!token || submitting || staleRooms) return;
+    setSubmitting(true); setActionError('');
     try {
       await stayApi.partnerDeactivateRoom(room.accommodationId, room.id, { version: room.version }, token);
       setConfirmDeactivate(''); setForm(null); rooms.refresh();
-      setNotice('Đã tạm đóng phòng. Các đơn đã đặt được giữ nguyên.');
+      notify('Đã tạm đóng phòng. Các đơn đã đặt được giữ nguyên.');
     } catch (error) {
       setActionError(partnerError(error, 'Không thể tạm đóng phòng.'));
       if (error instanceof ApiError && error.code === 'CONCURRENT_UPDATE') { setConfirmDeactivate(''); rooms.refresh(); }
@@ -160,7 +165,7 @@ export default function PartnerRoomsScreen() {
 
   return (
     <PartnerScreen
-      title="Phòng & Bảng giá"
+      title="Phòng và bảng giá"
       description="Chọn chỗ nghỉ để cấu hình hạng phòng, sức chứa, giá theo đêm và trạng thái mở bán."
       action={
         selectedPropertyId ? (
@@ -176,7 +181,7 @@ export default function PartnerRoomsScreen() {
             <PartnerActionButton
               title="Thêm phòng mới"
               icon={<Plus size={16} color="#FFFFFF" />}
-              onPress={() => { setForm(emptyForm); setNotice(''); setFormError(''); }}
+              onPress={() => { setForm(emptyForm); setFormError(''); }}
             />
           )
         ) : undefined
@@ -184,7 +189,7 @@ export default function PartnerRoomsScreen() {
     >
       <PartnerLoadState {...properties} retry={properties.refresh} />
 
-      {properties.data?.content.length === 0 ? (
+      {!properties.error && properties.data?.content.length === 0 ? (
         <PartnerEmptyState
           icon={Building2}
           title="Chưa có chỗ nghỉ nào"
@@ -195,20 +200,20 @@ export default function PartnerRoomsScreen() {
 
       {visibleProperties.length > 0 && (
         <PartnerPanel>
-          <PartnerChoices
+          <PartnerChoices disabled={submitting}
             label="Đang quản lý chỗ nghỉ"
             options={visibleProperties.map((item) => [item.id, item.name])}
             selected={selectedPropertyId}
             onSelect={selectProperty}
           />
-          {selectedProperty && (
+          {selectedProperty && rooms.data && (
             <View style={styles.summaryBar}>
               <Text style={styles.summaryText}>
-                Tổng số phòng: <Text style={styles.summaryBold}>{roomList.length}</Text>
+                Tổng số phòng: <Text style={styles.summaryBold}>{rooms.data.totalElements}</Text>
               </Text>
               <Text style={styles.summaryDot}>·</Text>
               <Text style={styles.summaryText}>
-                Đang mở bán: <Text style={styles.summaryBold}>{availableRooms}</Text>
+                Đang mở bán (trang này): <Text style={styles.summaryBold}>{availableRooms}</Text>
               </Text>
               <Text style={styles.summaryDot}>·</Text>
               <Text style={styles.summaryText}>
@@ -220,14 +225,14 @@ export default function PartnerRoomsScreen() {
             page={propertyPage}
             totalPages={properties.data?.totalPages ?? 0}
             onPage={(next) => {
-              setPropertyId(selectedPropertyId);
+              if (submitting) return;
+              selectProperty('');
               setPropertyPage(next);
             }}
           />
         </PartnerPanel>
       )}
 
-      {notice ? <PartnerNotice text={notice} tone="success" /> : null}
       {actionError ? <PartnerNotice text={actionError} tone="danger" /> : null}
 
       {form && (
@@ -240,31 +245,31 @@ export default function PartnerRoomsScreen() {
             <PartnerNotice text="Chưa có loại phòng trong danh mục." tone="warning" />
           ) : null}
           {roomTypes.length > 0 && (
-            <PartnerChoices
+            <PartnerChoices disabled={submitting}
               label="Loại phòng"
               options={roomTypes.map((type) => [type.id, type.name])}
               selected={form.typeId}
               onSelect={(id) => update('typeId', id)}
             />
           )}
-          <View style={styles.formGrid}>
-            <View style={styles.formCol}>
-              <LiveField label="Tên phòng" value={form.name} onChangeText={(value) => update('name', value)} />
+          <View style={[styles.formGrid, stacked && styles.stack]}>
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Tên phòng" value={form.name} onChangeText={(value) => update('name', value)} />
             </View>
-            <View style={styles.formCol}>
-              <LiveField label="Giá mỗi đêm (VND)" keyboardType="numeric" value={form.price} onChangeText={(value) => update('price', value)} />
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Giá mỗi đêm (VND)" keyboardType="numeric" value={form.price} onChangeText={(value) => update('price', value)} />
             </View>
-            <View style={styles.formColSmall}>
-              <LiveField label="Sức chứa (khách)" keyboardType="numeric" value={form.capacity} onChangeText={(value) => update('capacity', value)} />
+            <View style={[styles.formColSmall, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Sức chứa (khách)" keyboardType="numeric" value={form.capacity} onChangeText={(value) => update('capacity', value)} />
             </View>
           </View>
-          <LiveField label="Mô tả tiện nghi phòng" value={form.description} onChangeText={(value) => update('description', value)} />
-          <PartnerChoices label="Trạng thái phòng" options={STATUSES} selected={form.status} onSelect={(next) => update('status', next)} />
+          <LiveField light editable={!submitting} label="Mô tả tiện nghi phòng" value={form.description} onChangeText={(value) => update('description', value)} />
+          <PartnerChoices disabled={submitting} label="Trạng thái phòng" options={STATUSES} selected={form.status} onSelect={(next) => update('status', next)} />
           {formError ? <PartnerNotice text={formError} tone="danger" /> : null}
           <View style={styles.formActions}>
             <PartnerActionButton
               title={submitting ? 'Đang lưu…' : 'Lưu phòng'}
-              disabled={submitting || !form.typeId || !catalog.data}
+              disabled={submitting || (!!form.id && staleRooms) || !form.typeId || !catalog.data}
               onPress={() => void save()}
             />
             <PartnerActionButton title="Hủy" variant="secondary" disabled={submitting} onPress={() => setForm(null)} />
@@ -274,7 +279,7 @@ export default function PartnerRoomsScreen() {
 
       <PartnerLoadState {...rooms} retry={rooms.refresh} />
 
-      {!rooms.loading && rooms.data && roomList.length === 0 ? (
+      {!rooms.error && rooms.data && roomList.length === 0 ? (
         <PartnerEmptyState
           icon={BedDouble}
           title="Chỗ nghỉ này chưa có phòng"
@@ -283,16 +288,16 @@ export default function PartnerRoomsScreen() {
             <PartnerActionButton
               title="Thêm phòng ngay"
               icon={<Plus size={15} color="#FFFFFF" />}
-              onPress={() => { setForm(emptyForm); setNotice(''); setFormError(''); }}
+              onPress={() => { setForm(emptyForm); setFormError(''); }}
             />
           ) : undefined}
         />
       ) : (
-        <View style={styles.grid}>
+        <View style={[styles.grid, stacked && styles.stack]}>
           {roomList.map((room) => {
             const badge = STATUS_META[room.status] ?? { label: room.status, tone: 'neutral' as PartnerBadgeTone };
             return (
-              <PartnerPanel key={room.id} style={styles.roomCard}>
+              <PartnerPanel key={room.id} style={[styles.roomCard, stacked && styles.stackItem]}>
                 <View style={styles.cardTop}>
                   <View style={styles.iconWrap}>
                     <BedDouble size={19} color={PARTNER_THEME.primary} />
@@ -325,15 +330,15 @@ export default function PartnerRoomsScreen() {
                     title="Chỉnh sửa"
                     variant="secondary"
                     icon={<SlidersHorizontal size={14} color={PARTNER_THEME.ink} />}
-                    disabled={submitting}
+                    disabled={submitting || staleRooms}
                     onPress={() => startEdit(room)}
                   />
                 </View>
                 {apiEnabled && room.status !== 'UNAVAILABLE' && <PartnerActionButton title="Tạm đóng phòng" variant="secondary"
-                  disabled={submitting} onPress={() => setConfirmDeactivate(room.id)} />}
+                  disabled={submitting || staleRooms} onPress={() => setConfirmDeactivate(room.id)} />}
                 {confirmDeactivate === room.id && <View style={styles.formActions}>
                   <Text style={styles.roomDesc}>Ngừng nhận đơn mới cho phòng này?</Text>
-                  <PartnerActionButton title="Xác nhận tạm đóng" disabled={submitting} onPress={() => void deactivate(room)} />
+                  <PartnerActionButton title="Xác nhận tạm đóng" disabled={submitting || staleRooms} onPress={() => void deactivate(room)} />
                   <PartnerActionButton title="Hủy" variant="secondary" disabled={submitting} onPress={() => setConfirmDeactivate('')} />
                 </View>}
               </PartnerPanel>
@@ -342,13 +347,17 @@ export default function PartnerRoomsScreen() {
         </View>
       )}
 
-      <PartnerPageControls page={roomPage} totalPages={rooms.data?.totalPages ?? 0} onPage={setRoomPage} />
+      <PartnerPageControls page={roomPage} totalPages={rooms.data?.totalPages ?? 0} onPage={(next) => {
+        if (!submitting) { setForm(null); setConfirmDeactivate(''); setRoomPage(next); }
+      }} />
     </PartnerScreen>
   );
 }
 
 const family = TYPOGRAPHY.families;
 const styles = StyleSheet.create({
+  stack: { flexDirection: 'column' },
+  stackItem: { flex: 0, flexBasis: 'auto', width: '100%', minWidth: 0 },
   summaryBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -358,16 +367,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: PARTNER_THEME.border,
   },
-  summaryText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 13 },
+  summaryText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14 },
   summaryBold: { color: PARTNER_THEME.ink, fontFamily: family.bold },
-  summaryDot: { color: PARTNER_THEME.borderStrong },
+  summaryDot: { color: PARTNER_THEME.muted },
   formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   formCol: { flex: 1.3, minWidth: 220 },
   formColSmall: { flex: 0.7, minWidth: 150 },
   formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-  roomCard: { flexGrow: 1, flexBasis: 320, justifyContent: 'space-between' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  roomCard: { flexGrow: 1, flexBasis: 320, flexShrink: 1, maxWidth: '100%', justifyContent: 'space-between' },
+  cardTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   iconWrap: {
     width: 40,
     height: 40,
@@ -380,7 +389,7 @@ const styles = StyleSheet.create({
   },
   cardBody: { gap: 8 },
   roomName: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 16, lineHeight: 22 },
-  roomDesc: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 13, lineHeight: 19 },
+  roomDesc: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14, lineHeight: 19 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   metaChip: {
     flexDirection: 'row',
@@ -404,7 +413,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: PARTNER_THEME.border,
   },
-  priceLabel: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 11 },
+  priceLabel: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
   priceValue: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 18, fontVariant: ['tabular-nums'] },
   priceUnit: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
 });

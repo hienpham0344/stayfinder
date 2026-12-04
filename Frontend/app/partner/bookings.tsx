@@ -1,5 +1,7 @@
+import { AppText as Text } from '../../components/ui/AppText';
+import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
 import React, { useCallback, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View, ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, ViewStyle } from 'react-native';
 import {
   PARTNER_THEME,
   PartnerActionButton,
@@ -20,6 +22,7 @@ import { formatVnd, LiveField } from '../../components/live/LiveUi';
 import { BedDouble, Building2, CalendarDays, ChevronDown, ChevronRight, Search, Users } from '../../constants/icons';
 import { TYPOGRAPHY } from '../../constants/tokens';
 import { apiEnabled, stayApi } from '../../services/api';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 import { vietnamInstant } from '../../components/partner/partnerForms';
 
@@ -58,36 +61,36 @@ export default function PartnerBookingsScreen() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useAppNotice();
 
   const load = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerBookings(currentToken, currentPage, status === 'ALL' ? undefined : status), [status]);
   const loadDetail = useCallback((currentToken: string) => stayApi.partnerBooking(selection, currentToken), [selection]);
-  const bookings = usePartnerPage(token, page, load);
+  const bookings = usePartnerPage(token, page, load, setPage);
   const detail = usePartnerResource(selection ? token : null, loadDetail);
   const loadPayments = useCallback((currentToken: string, currentPage: number) =>
     stayApi.partnerPayments(currentToken, currentPage, selection), [selection]);
-  const payments = usePartnerPage(apiEnabled && selection ? token : null, paymentPage, loadPayments);
+  const payments = usePartnerPage(apiEnabled && selection ? token : null, paymentPage, loadPayments, setPaymentPage);
   const searchTerm = search.trim().toLowerCase();
   const visibleBookings = bookings.data?.content.filter((item) => item.id.toLowerCase().includes(searchTerm));
 
   const select = (id: string) => {
     if (busy) return;
-    setSelection(id); setPaymentPage(0); setDeferUntil(''); setReason(''); setNotice(''); setActionError('');
+    setSelection(id); setPaymentPage(0); setDeferUntil(''); setReason(''); setActionError('');
   };
 
   const defer = async () => {
-    if (!token || !selection || busy) return;
+    if (!token || !selection || busy || detail.refreshing || detail.error) return;
     const instant = vietnamInstant(deferUntil);
     if (!instant || Date.parse(instant) <= Date.now() || Date.parse(instant) > Date.now() + 86400000
         || !reason.trim() || reason.trim().length > 500) {
       setActionError('Nhập thời điểm trong 24 giờ tới (YYYY-MM-DD HH:mm, giờ Việt Nam) và lý do tối đa 500 ký tự.');
       return;
     }
-    setBusy(true); setActionError(''); setNotice('');
+    setBusy(true); setActionError('');
     try {
       const result = await stayApi.partnerDeferCompletion(selection, { deferUntil: instant, reason: reason.trim() }, token);
-      setNotice(`Đã hoãn tự động hoàn tất đến ${formatDate(result.deferredUntil, timeFormat)} (giờ Việt Nam).`);
+      notify(`Đã hoãn tự động hoàn tất đến ${formatDate(result.deferredUntil, timeFormat)} (giờ Việt Nam).`);
       setDeferUntil(''); setReason(''); detail.refresh(); bookings.refresh();
     } catch (failure) { setActionError(partnerError(failure, 'Không thể hoãn hoàn tất đơn.')); }
     finally { setBusy(false); }
@@ -123,7 +126,7 @@ export default function PartnerBookingsScreen() {
 
       <PartnerLoadState {...bookings} retry={bookings.refresh} />
 
-      {!bookings.loading && visibleBookings && visibleBookings.length === 0 ? (
+      {!bookings.loading && !bookings.error && visibleBookings && visibleBookings.length === 0 ? (
         <PartnerEmptyState
           icon={CalendarDays}
           title={searchTerm ? 'Không tìm thấy mã đơn phù hợp' : 'Chưa có đơn đặt phòng nào'}
@@ -204,14 +207,14 @@ export default function PartnerBookingsScreen() {
                     ))}
                     {apiEnabled && <View style={styles.filterStack}>
                       {(detail.data?.booking.promotionDiscountAmount ?? 0) > 0 && <Text style={styles.metaText}>
-                        Mã Partner {detail.data?.booking.promotionCode}: −{formatVnd(detail.data!.booking.promotionDiscountAmount!)}
+                        Mã khuyến mãi {detail.data?.booking.promotionCode}: −{formatVnd(detail.data!.booking.promotionDiscountAmount!)}
                       </Text>}
                       {(detail.data?.booking.rewardDiscountAmount ?? 0) > 0 && <Text style={styles.metaText}>
-                        Voucher đổi điểm: −{formatVnd(detail.data!.booking.rewardDiscountAmount!)}
+                        Phiếu đổi điểm: −{formatVnd(detail.data!.booking.rewardDiscountAmount!)}
                       </Text>}
                       <Text style={styles.lineTitle}>Lịch sử thanh toán</Text>
                       <PartnerLoadState {...payments} retry={payments.refresh} />
-                      {payments.data?.content.length === 0 && <Text style={styles.metaText}>Chưa có yêu cầu thanh toán.</Text>}
+                      {!payments.error && payments.data?.content.length === 0 && <Text style={styles.metaText}>Chưa có yêu cầu thanh toán.</Text>}
                       {payments.data?.content.map((payment) => <View key={payment.id} style={styles.lineCard}>
                         <View style={styles.lineLeft}>
                           <Text style={styles.lineTitle}>{payment.status === 'SUCCESS' ? 'Đã thanh toán' : payment.status === 'PENDING' ? 'Chờ thanh toán' : payment.status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Thất bại'}</Text>
@@ -221,7 +224,6 @@ export default function PartnerBookingsScreen() {
                       </View>)}
                       <PartnerPageControls page={paymentPage} totalPages={payments.data?.totalPages ?? 0} onPage={setPaymentPage} />
                     </View>}
-                    {notice && <PartnerNotice text={notice} tone="success" />}
                     {actionError && <PartnerNotice text={actionError} tone="danger" />}
                     {apiEnabled && detail.data?.booking.status === 'CONFIRMED' && <View style={styles.filterStack}>
                       <Text style={styles.lineTitle}>Hoãn tự động hoàn tất lưu trú</Text>
@@ -229,9 +231,9 @@ export default function PartnerBookingsScreen() {
                         text={`Hạn hoãn hiện tại: ${formatDate(detail.data.booking.completionDeferredUntil, timeFormat)}. ${detail.data.booking.completionDeferralReason ?? ''}`}
                         tone="info" />}
                       <Text style={styles.metaText}>Dùng khi cần kiểm tra lưu trú trước khi đơn tự hoàn tất. Thời điểm hoãn tối đa 24 giờ kể từ hiện tại.</Text>
-                      <LiveField label="Hoãn đến (YYYY-MM-DD HH:mm, giờ Việt Nam)" value={deferUntil} onChangeText={setDeferUntil} />
-                      <LiveField label="Lý do hoãn hoàn tất" value={reason} onChangeText={setReason} />
-                      <PartnerActionButton title={busy ? 'Đang lưu…' : 'Hoãn hoàn tất'} disabled={busy} onPress={() => void defer()} />
+                      <LiveField light label="Hoãn đến (YYYY-MM-DD HH:mm, giờ Việt Nam)" value={deferUntil} onChangeText={setDeferUntil} editable={!busy} />
+                      <LiveField light label="Lý do hoãn hoàn tất" value={reason} onChangeText={setReason} editable={!busy} />
+                      <PartnerActionButton title={busy ? 'Đang lưu…' : 'Hoãn hoàn tất'} disabled={busy || detail.refreshing || !!detail.error} onPress={() => void defer()} />
                     </View>}
                   </View>
                 )}
@@ -268,18 +270,18 @@ const styles = StyleSheet.create({
     flex: 1,
     color: PARTNER_THEME.ink,
     fontFamily: family.regular,
-    fontSize: 14,
-    paddingVertical: 8,
+    fontSize: 16,
+    minHeight: 48, paddingVertical: 12,
     ...(Platform.OS === 'web' ? { outlineStyle: 'none' } as unknown as ViewStyle : {}),
   },
   list: { gap: 12 },
   bookingCard: { gap: 14 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 },
-  leftInfo: { flex: 1, minWidth: 220, gap: 4 },
+  leftInfo: { flex: 1, minWidth: 0, flexBasis: 220, gap: 4 },
   codeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  codeText: { color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 16 },
-  createdText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 13 },
-  rightInfo: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16 },
+  codeText: { flexShrink: 1, maxWidth: '100%', color: PARTNER_THEME.ink, fontFamily: family.bold, fontSize: 16 },
+  createdText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 14 },
+  rightInfo: { maxWidth: '100%', minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16 },
   amountBox: { alignItems: 'flex-end', gap: 2 },
   totalAmount: { color: PARTNER_THEME.primary, fontFamily: family.bold, fontSize: 18, fontVariant: ['tabular-nums'] },
   discountNote: { color: '#047857', fontFamily: family.medium, fontSize: 12 },
@@ -302,11 +304,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PARTNER_THEME.border,
   },
-  lineLeft: { flex: 1, minWidth: 240, gap: 6 },
+  lineLeft: { flex: 1, minWidth: 0, flexBasis: 200, gap: 6 },
   lineTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  lineTitle: { color: PARTNER_THEME.ink, fontFamily: family.semibold, fontSize: 14 },
+  lineTitle: { flexShrink: 1, color: PARTNER_THEME.ink, fontFamily: family.semibold, fontSize: 14 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  metaText: { color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
+  metaText: { flexShrink: 1, color: PARTNER_THEME.muted, fontFamily: family.regular, fontSize: 12 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   chip: {
     flexDirection: 'row',

@@ -9,17 +9,18 @@ export const COLORS = {
   primaryMuted: '#CBB89B',
   onPrimary: '#24211E',
   photoText: '#FFFFFF',
+  photoScrim: 'rgba(0,0,0,0.64)',
   dark: '#F3EEE7',
   textPrimary: '#F3EEE7',
-  textSecondary: '#C7C0B7',
-  textMuted: '#A7A19A',
-  textPlaceholder: '#938D86',
+  textSecondary: '#D0CECA',
+  textMuted: '#B7B3AD',
+  textPlaceholder: '#B7B3AD',
   bgMain: '#1A1A1A',
-  bgSecondary: '#2B2927',
-  bgCard: '#252423',
-  bgSurface: '#252423',
+  bgSecondary: '#2C2C2C',
+  bgCard: '#242424',
+  bgSurface: '#242424',
   bgWhite: '#FFFFFF',
-  canvas: '#242220',
+  canvas: '#171717',
   borderLight: '#393633',
   borderDark: '#635B53',
   borderDefault: '#393633',
@@ -32,12 +33,12 @@ export const COLORS = {
   accentRed: '#F29191',
   accentOrange: '#E7B989',
   inkNavy: '#F3EEE7',
-  inkSoft: '#C7C0B7',
-  inkSubtle: '#A7A19A',
+  inkSoft: '#D0CECA',
+  inkSubtle: '#B7B3AD',
   borderTealSoft: '#393633',
   surfaceMint: '#302B26',
-  surfacePale: '#252423',
-  surfaceSage: '#2B2927',
+  surfacePale: '#242424',
+  surfaceSage: '#2C2C2C',
   borderSage: '#635B53',
   actionTeal: '#EEE4D4',
   validation: '#FFADB2',
@@ -85,10 +86,10 @@ export const TYPOGRAPHY = {
   },
 } as const;
 
-export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, section: 30 } as const;
+export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, section: 32 } as const;
 export const SIZES = { button: 52, appBar: 56, bottomNav: 72, stickyCta: 84, icon: 24, iconButton: 48 } as const;
 
-export const MOTION = { screen: 560, reveal: 680, overlayEnter: 480, overlayExit: 320, press: 240 } as const;
+export const MOTION = { reveal: 220, overlayEnter: 240, overlayExit: 160, press: 160 } as const;
 
 export const RADII = {
   xs: 4,

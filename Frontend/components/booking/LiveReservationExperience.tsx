@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image, Pressable, ScrollView, View } from 'react-native';
+import { AppText as Text } from '../ui/AppText';
+import { useScreenLayout } from '../ui/useScreenLayout';
 import { CalendarDays, Check, Home, Wallet, X } from '../../constants/icons';
-import { COLORS, SIZES } from '../../constants/tokens';
+import { COLORS } from '../../constants/tokens';
 import { stayApi, type ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { bookingPath, reservationStatus, transferForBooking } from '../../utils/liveCheckout';
 import { formatVnd } from '../live/LiveUi';
 import { MotionScreen } from '../ui/MotionScreen';
+import { LoadingSkeleton } from '../ui/AsyncFeedback';
 import { bookingTab } from '../bookings/bookingList';
 import { ReceiptDates, receiptStyles as receipt } from './BookingConfirmationExperience';
 import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from './PaymentExperience';
@@ -26,14 +28,14 @@ const descriptions = {
 
 function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: number; refresh: () => void }) {
   const { catalog } = useLiveState();
-  const insets = useSafeAreaInsets();
+  const { insets, gutter } = useScreenLayout();
   const status = reservationStatus(booking, now);
   const success = status === 'CONFIRMED' || status === 'COMPLETED';
   const StatusIcon = success ? Check : status === 'PENDING' ? Wallet : X;
   const first = booking.details[0];
   const property = catalog.find((item) => item.id === first?.accommodationId);
-  return <MotionScreen style={[receipt.screen, { paddingTop: insets.top }]}>
-    <ScrollView contentContainerStyle={[receipt.content, { paddingBottom: insets.bottom + 24 }]}>
+  return <MotionScreen style={[receipt.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <ScrollView contentContainerStyle={[receipt.content, { paddingHorizontal: gutter, paddingBottom: insets.bottom + 24 }]}>
       <View style={receipt.successCircle}><StatusIcon color={COLORS.onPrimary} size={40} /></View>
       <Text accessibilityRole="header" style={receipt.title}>{titles[status]}</Text>
       <Text accessibilityLiveRegion="polite" style={receipt.subtitle}>{descriptions[status]}</Text>
@@ -72,7 +74,7 @@ function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: n
 }
 
 export function LiveReservationExperience({ bookingId, token, confirmation = false }: { bookingId: string; token: string; confirmation?: boolean }) {
-  const insets = useSafeAreaInsets();
+  const { insets, gutter } = useScreenLayout();
   const { refreshBookings } = useLiveState();
   const { booking, payment, checkedPayment, error, refresh, now } = useBookingStatus(bookingId, token, !confirmation);
   const [submitting, setSubmitting] = useState(false);
@@ -114,13 +116,13 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
   const action = !booking || error ? 'Kiểm tra trạng thái' : status !== 'PENDING' ? 'Xem trạng thái đơn'
     : canCreate ? 'Tạo mã thanh toán SePay' : 'Kiểm tra trạng thái';
 
-  return <MotionScreen style={[styles.screen, { paddingTop: insets.top }]}>
+  return <MotionScreen style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
     <CheckoutHeader />
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SIZES.stickyCta + insets.bottom + 32 }]}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.content, { paddingHorizontal: gutter, paddingBottom: 24 }]}>
       <View style={styles.summaryCard}>
         <Text style={styles.summaryTitle}>Đơn đặt phòng</Text>
         <Text selectable style={styles.methodSubtitle}>Mã đặt phòng · {bookingId}</Text>
-        {!booking && !error && <ActivityIndicator color={COLORS.primary} accessibilityLabel="Đang tải đơn" />}
+        {!booking && !error && <LoadingSkeleton label="Đang tải đơn đặt phòng…" variant="compact" />}
         {!!error && <Text accessibilityRole="alert" style={styles.failedText}>{error}</Text>}
         {booking && <>
           {booking.details.map((detail) => <View style={styles.stayInfo} key={detail.id}>
@@ -131,7 +133,7 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
           {!!booking.discountAmount && booking.discountAmount > 0 && <View style={styles.priceBreakdown}>
             {booking.subtotal != null && <View style={styles.line}><Text style={styles.lineLabel}>Tiền phòng</Text><Text style={styles.lineValue}>{formatVnd(booking.subtotal)}</Text></View>}
             {(booking.promotionDiscountAmount ?? 0) > 0 && <View style={styles.line}>
-              <Text style={styles.lineLabel}>Mã Partner · {booking.promotionCode}</Text>
+              <Text style={styles.lineLabel}>Mã đối tác · {booking.promotionCode}</Text>
               <Text style={styles.lineValue}>−{formatVnd(booking.promotionDiscountAmount!)}</Text>
             </View>}
             {(booking.rewardDiscountAmount ?? booking.discountAmount) > 0 && <View style={styles.line}>
@@ -163,7 +165,7 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
       {!!actionError && <Text accessibilityRole="alert" style={styles.failedText}>{actionError}</Text>}
     </ScrollView>
     <CheckoutFooter label="Tổng thanh toán" amount={booking ? formatVnd(booking.totalPrice) : '—'} action={submitting ? 'Đang tạo mã…' : action}
-      disabled={submitting} onPress={() => {
+      disabled={submitting} loading={submitting} onPress={() => {
         if (canCreate && !error) void requestPayment();
         else if (booking && status !== 'PENDING' && !error) router.replace(bookingPath('confirmation', bookingId) as never);
         else { setActionError(''); refresh(); }

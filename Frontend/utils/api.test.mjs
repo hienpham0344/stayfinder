@@ -23,7 +23,7 @@ await assert.rejects(apiRequest('/api/bookings', {}, 'http://localhost:8080', as
 await assert.rejects(apiRequest('/api/bookings', {}, 'http://localhost:8080', async () => {
   throw new Error('socket closed');
 }), (error) => error instanceof ApiError && error.status === 0);
-await assert.rejects(apiRequest('/api/bookings', {}, '', transport), /EXPO_PUBLIC_API_BASE_URL/);
+await assert.rejects(apiRequest('/api/bookings', {}, '', transport), (error) => error instanceof ApiError && error.status === 0 && error.message === 'Chưa thể kết nối dịch vụ. Vui lòng thử lại sau.');
 
 const filters = new URLSearchParams(pageQuery(2, { q: 'Hà Nội & biển', guests: 4, minPrice: 0, featureIds: ['pool', 'wifi'] }));
 assert.equal(filters.get('page'), '2');

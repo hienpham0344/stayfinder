@@ -1,5 +1,7 @@
+import { useScreenLayout } from '../ui/useScreenLayout';
+import { AppText as Text } from '../ui/AppText';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Animated, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { comparisonUsesHttp, fetchRoomComparison } from '../../services/roomPriceComparison';
@@ -147,6 +149,7 @@ function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch;
 
 export function ComparePricesModal({ visible, onClose, roomName, search, mockRoom, unavailableReason, onContinueBooking }: ComparePricesModalProps) {
   const insets = useSafeAreaInsets();
+  const { gutter } = useScreenLayout();
   const { height } = useUserWindowDimensions();
   const [sheetHeight, setSheetHeight] = useState(0);
   const [scenario, setScenario] = useState<ComparisonScenario>('bothAvailable');
@@ -159,11 +162,11 @@ export function ComparePricesModal({ visible, onClose, roomName, search, mockRoo
       </Animated.View>
       <Animated.View testID="compare-prices-panel" accessibilityViewIsModal
         onLayout={(event) => setSheetHeight(Math.round(event.nativeEvent.layout.height))}
-        style={[styles.sheet, { paddingBottom: insets.bottom }, motion.panelStyle]}>
+        style={[styles.sheet, { paddingBottom: insets.bottom, maxHeight: Math.max(0, height - insets.top - 16) }, motion.panelStyle]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng so sánh" style={styles.handleArea} onPress={onClose}>
           <View style={styles.handle} />
         </Pressable>
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>So sánh giá phòng</Text>
             <Text style={styles.providerName}>{roomName}</Text>
@@ -172,13 +175,13 @@ export function ComparePricesModal({ visible, onClose, roomName, search, mockRoo
           {search ? <>
             {!comparisonUsesHttp && <View style={styles.controls}>
               <Text style={styles.controlLabel}>Giá mô phỏng</Text>
-              <View style={styles.switches}>
+              {__DEV__ && <View style={styles.switches}>
                 {scenarios.map(({ id, label }) => <Pressable key={id} accessibilityRole="button"
                   accessibilityState={{ selected: id === scenario }} onPress={() => setScenario(id)}
                   style={[styles.switch, id === scenario && styles.selectedSwitch]}>
                   <Text style={[styles.switchText, id === scenario && styles.selectedSwitchText]}>{label}</Text>
                 </Pressable>)}
-              </View>
+              </View>}
             </View>}
             <Text style={styles.detail}>Tổng cho {travelNights(search.checkIn, search.checkOut)} đêm · Đã gồm thuế và phí bắt buộc</Text>
             {visible && <QuoteResults
@@ -198,19 +201,19 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
-    width: '100%', maxWidth: Platform.OS === 'web' ? 520 : undefined, alignSelf: 'center', maxHeight: '89%',
+    width: '100%', maxWidth: 600, alignSelf: 'center', maxHeight: '100%',
     borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: COLORS.bgSurface, overflow: 'hidden',
   },
-  handleArea: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  handleArea: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 48, height: 5, borderRadius: RADII.full, backgroundColor: COLORS.borderControl },
   content: { paddingHorizontal: 20, paddingBottom: 20, gap: 14 },
   header: { gap: 4 },
   title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 22, lineHeight: 30 },
-  detail: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
+  detail: { flexShrink: 1, color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 14, lineHeight: 20 },
   controls: { gap: 6 },
   controlLabel: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 13, lineHeight: 18 },
   switches: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  switch: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderColor: COLORS.borderControl, borderWidth: 1, borderRadius: RADII.full },
+  switch: { minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', borderColor: COLORS.borderControl, borderWidth: 1, borderRadius: RADII.full },
   selectedSwitch: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   switchText: { color: COLORS.textPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
   selectedSwitchText: { color: COLORS.onPrimary },
@@ -225,8 +228,8 @@ const styles = StyleSheet.create({
   quoteTime: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, lineHeight: 18 },
   savings: { color: COLORS.accentOrange, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  retryButton: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl },
+  retryButton: { alignSelf: 'flex-start', minHeight: 48, paddingHorizontal: 16, justifyContent: 'center', borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl },
   retryText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
-  bookingButton: { minHeight: 48, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: RADII.full, backgroundColor: COLORS.primary },
+  bookingButton: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: RADII.md, backgroundColor: COLORS.primary },
   bookingText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 15, textAlign: 'center' },
 });

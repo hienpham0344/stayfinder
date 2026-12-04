@@ -1,15 +1,11 @@
+import { AppText as Text } from '../../components/ui/AppText';
 import React, { useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  StatusBar,
-} from 'react-native';
+import { View, FlatList, ScrollView, StyleSheet, TouchableOpacity, StatusBar,  } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { HomeHeader } from '../../components/home/HomeHeader';
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
+import { NoticeHistory } from '../../components/ui/AppNotice';
 import { PromoBanner } from '../../components/home/PromoBanner';
 import { CategoryScroll, type CategoryItem } from '../../components/home/CategoryScroll';
 import { PropertyCardHorizontal } from '../../components/home/PropertyCardHorizontal';
@@ -22,6 +18,7 @@ import { apiEnabled } from '../../services/api';
 import { demoCardData, liveCardData, type FavoriteAction, type PropertyCardData } from '../../components/home/PropertyCardData';
 import { useCatalogMetadata, useGuestCatalog } from '../../components/search/useGuestCatalog';
 import { useLiveState } from '../../state/LiveState';
+import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
 import { LiveMessage } from '../../components/live/LiveUi';
 import { Button } from '../../components/ui/Button';
 
@@ -51,24 +48,28 @@ function LiveHomeScreen() {
     [checkIn, checkOut, guests, selectedCategory]);
   const catalog = useGuestCatalog(query);
   const metadata = useCatalogMetadata();
-  const items = [{ id: 'all', name: 'All stays', iconName: 'Flame' },
+  const items = [{ id: 'all', name: "Tất cả chỗ ở", iconName: 'Flame' },
     ...(metadata.data?.types ?? []).map((type) => ({ ...type, iconName: 'Building2' }))];
   const listings = catalog.catalog.map((stay) => ({
     card: liveCardData(stay), open: () => catalog.open(stay),
     favorite: { saved: catalog.favoriteIds.includes(stay.id), disabled: catalog.disableSave, onPress: () => void catalog.save(stay.id) },
   }));
-  const loading = catalog.catalogLoading || !!catalog.catalogError;
   return <HomeContent selectedCategory={selectedCategory} selectCategory={setSelectedCategory} categories={items}
-    horizontal={loading ? [] : listings.slice(0, 4)} vertical={loading ? [] : listings.slice(4)}
+    horizontal={listings.slice(0, 4)} vertical={listings.slice(4)}
     seeAll={() => router.push({ pathname: '/search', params: { typeId: selectedCategory } } as never)}
     feedback={<>
-      {metadata.error && <><LiveMessage text={metadata.error} /><Button title="Retry categories" onPress={metadata.retry} /></>}
-      {catalog.catalogLoading ? <LiveMessage text="Loading stays…" loading /> : catalog.catalogError ?
-        <><LiveMessage text={catalog.catalogError} /><Button title="Retry" onPress={() => void catalog.retry()} /></> :
-        !listings.length ? <LiveMessage text="No stays in this category." /> : null}
-      {!!catalog.actionError && <><LiveMessage text={catalog.actionError} /><Button title="Refresh saved stays" onPress={catalog.retryFavorites} /></>}
+      {metadata.error && <><LiveMessage text={metadata.error} /><Button title="Tải lại loại chỗ ở" onPress={metadata.retry} /></>}
+      {catalog.refreshing && <RefreshStatus label="Đang cập nhật chỗ ở…" />}
+      {catalog.catalogLoading ? <LoadingSkeleton label="Đang tải chỗ ở…" variant="list" /> : catalog.catalogError ?
+        <><LiveMessage text={catalog.catalogError} /><Button title="Thử lại" onPress={() => void catalog.retry()} /></> :
+        !listings.length && !catalog.refreshing ? <LiveMessage text="Chưa có chỗ ở thuộc loại này." /> : null}
+      {!!catalog.actionError && <><LiveMessage text={catalog.actionError} /><Button title="Cập nhật danh sách đã lưu" onPress={catalog.retryFavorites} /></>}
     </>}
-    more={!loading && catalog.catalogHasMore && <Button title="Load more stays" loading={catalog.loadingMore} onPress={() => void catalog.loadMore()} />} />;
+    more={catalog.catalogHasMore && <>
+      {!!catalog.moreError && <LiveMessage text={catalog.moreError} />}
+      <Button title={catalog.moreError ? "Thử tải thêm" : "Xem thêm chỗ ở"} disabled={catalog.refreshing}
+        loading={catalog.loadingMore} onPress={() => void catalog.loadMore()} />
+    </>} />;
 }
 
 type HomeListing = { card: PropertyCardData; open: () => void; favorite?: FavoriteAction };
@@ -78,59 +79,65 @@ function HomeContent({ selectedCategory, selectCategory, categories, horizontal,
   feedback?: React.ReactNode; more?: React.ReactNode; demo?: boolean;
 }) {
   const router = useRouter();
+  const { gutter } = useScreenLayout();
   const [showNotifications, setShowNotifications] = useState(false);
   const openSearch = (entry: 'criteria' | 'destination' | 'filters') => {
     router.push({ pathname: '/search', params: { entry, origin: 'home', ...(demo ? {} : { typeId: selectedCategory }) } } as never);
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
       <MotionScreen style={styles.container}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <MotionView delay={0} duration={700}><HomeHeader
-            onSearchPress={() => openSearch('criteria')}
-            onFilterPress={() => openSearch('filters')}
-            locationName="Find your next escape"
-            onLocationPress={() => openSearch('destination')}
-            onNotificationPress={demo ? () => setShowNotifications((visible) => !visible) : undefined}
-          /></MotionView>
-          {showNotifications && <TouchableOpacity onPress={() => setShowNotifications(false)} accessibilityRole="button" accessibilityLabel="Dismiss notifications" style={{ padding: 16, marginHorizontal: 20, marginBottom: 16, backgroundColor: COLORS.bgSecondary, borderRadius: 16 }}><Text style={{ color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular }}>You're all caught up. New trip updates will appear here.</Text></TouchableOpacity>}
-          {/* Section 1: Promo Banner */}
-          <MotionView delay={80} preset="scale" duration={780}><PromoBanner onPress={seeAll} /></MotionView>
+        <FlatList
+          data={vertical}
+          keyExtractor={(item) => item.card.id}
+          initialNumToRender={4}
+          maxToRenderPerBatch={6}
+          windowSize={7}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          ListHeaderComponent={<>
+            <HomeHeader
+              onSearchPress={() => openSearch('criteria')}
+              onFilterPress={() => openSearch('filters')}
+              onLocationPress={() => openSearch('destination')}
+              onNotificationPress={() => setShowNotifications((visible) => !visible)}
+              notificationsOpen={showNotifications}
+            />
+            {showNotifications && <NoticeHistory onClose={() => setShowNotifications(false)} />}
+            <PromoBanner onPress={seeAll} />
 
-          {/* Section 2: Category Chips (Hotels, Homestays, Villas, Resorts, Cabins) */}
-          <MotionView delay={140}><CategoryScroll
-            selectedCategory={selectedCategory}
-            items={categories}
-            onSelectCategory={selectCategory}
-          /></MotionView>
+            <CategoryScroll
+              selectedCategory={selectedCategory}
+              items={categories}
+              onSelectCategory={selectCategory}
+            />
 
-          {feedback && <View style={styles.verticalListContainer}>{feedback}</View>}
-          {horizontal.length > 0 && <View style={styles.sectionContainer}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle} accessibilityRole="header">{demo ? 'Worth the journey' : 'Explore stays'}</Text>
-              <TouchableOpacity onPress={seeAll} accessibilityRole="button"><Text style={styles.seeAllText}>See all</Text></TouchableOpacity>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalScrollContent}>
-              {horizontal.map(({ card, open, favorite }, index) => <MotionView key={card.id} delay={index * 70}>
-                <PropertyCardHorizontal stay={card} onPress={open} favorite={favorite} />
-              </MotionView>)}
-            </ScrollView>
+            {feedback && <View style={[styles.verticalListContainer, { paddingHorizontal: gutter }]}>{feedback}</View>}
+            {horizontal.length > 0 && <View style={styles.sectionContainer}>
+              <View style={[styles.sectionHeader, { paddingHorizontal: gutter }]}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Khám phá chỗ ở</Text>
+                <TouchableOpacity onPress={seeAll} style={{ minHeight: 48, justifyContent: 'center', flexShrink: 0 }} accessibilityRole="button"><Text style={styles.seeAllText}>Xem tất cả</Text></TouchableOpacity>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.horizontalScrollContent, { paddingHorizontal: gutter }]}>
+                {horizontal.map(({ card, open, favorite }, index) => <MotionView key={card.id} delay={index * 20}>
+                  <PropertyCardHorizontal stay={card} onPress={open} favorite={favorite} />
+                </MotionView>)}
+              </ScrollView>
+            </View>}
+            {vertical.length > 0 && <View style={[styles.sectionHeader, { paddingHorizontal: gutter }]}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Chỗ ở khác</Text>
+              <TouchableOpacity onPress={seeAll} style={{ minHeight: 48, justifyContent: 'center', flexShrink: 0 }} accessibilityRole="button"><Text style={styles.seeAllText}>Xem tất cả</Text></TouchableOpacity>
+            </View>}
+          </>}
+          renderItem={({ item }) => <View style={[styles.verticalListContainer, { paddingHorizontal: gutter }]}>
+            <PropertyCardVertical stay={item.card} onPress={item.open} favorite={item.favorite} />
           </View>}
-          {vertical.length > 0 && <View style={styles.sectionContainer}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle} accessibilityRole="header">{demo ? 'A stay for every story' : 'More places to stay'}</Text>
-              <TouchableOpacity onPress={seeAll} accessibilityRole="button"><Text style={styles.seeAllText}>See all</Text></TouchableOpacity>
-            </View>
-            <View style={styles.verticalListContainer}>
-              {vertical.map(({ card, open, favorite }, index) => <MotionView key={card.id} delay={Math.min(index, 3) * 70}>
-                <PropertyCardVertical stay={card} onPress={open} favorite={favorite} />
-              </MotionView>)}
-            </View>
+          ListFooterComponent={<View style={vertical.length > 0 && styles.footerAfterCards}>
+            {more && <View style={[styles.verticalListContainer, { paddingHorizontal: gutter }]}>{more}</View>}
           </View>}
-          {more && <View style={styles.verticalListContainer}>{more}</View>}
-        </ScrollView>
+        />
       </MotionScreen>
     </SafeAreaView>
   );
@@ -148,6 +155,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 40,
   },
+  footerAfterCards: {
+    paddingTop: SPACING.section,
+  },
   sectionContainer: {
     marginBottom: SPACING.section,
   },
@@ -162,15 +172,15 @@ const styles = StyleSheet.create({
     fontFamily: TYPOGRAPHY.families.regular,
     flexShrink: 1,
     marginRight: 12,
-    fontSize: 22,
-    lineHeight: 30,
-    letterSpacing: -0.7,
+    fontSize: 20,
+    lineHeight: 28,
+    letterSpacing: -0.3,
     color: COLORS.dark,
   },
   seeAllText: {
     fontFamily: TYPOGRAPHY.families.regular,
-    fontSize: 13,
-    lineHeight: 24,
+    fontSize: 14,
+    lineHeight: 22,
     color: COLORS.primary,
   },
   horizontalScrollContent: {

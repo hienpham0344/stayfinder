@@ -55,9 +55,9 @@ export function availableRoom(stay: Stay, party: Pick<BookingDraft, 'rooms' | 'a
 }
 export function quoteBooking(stay: Stay, draft: BookingDraft, points: number): BookingQuote {
   const room = stay.roomTiers?.find((item) => item.id === draft.tierId);
-  if (!room || !roomCanHost(room, draft)) throw new Error('Select an available room for your guests.');
+  if (!room || !roomCanHost(room, draft)) throw new Error('Chọn phòng còn trống và đủ chỗ cho số khách.');
   const nights = travelNights(draft.checkIn, draft.checkOut);
-  if (nights < 1) throw new Error('Select valid travel dates.');
+  if (nights < 1) throw new Error('Vui lòng chọn ngày lưu trú hợp lệ.');
   const roomTotal = Math.round(room.pricePerNight * nights * draft.rooms * 100) / 100;
   const fees = (stay.cleaningFee + stay.serviceFee) * draft.rooms;
   const pointsUsed = draft.rewardApplied && points >= 2500 ? Math.min(2500, Math.floor((roomTotal + fees) * 100)) : 0;
@@ -69,9 +69,9 @@ const MONEY_DECIMAL_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency',
 export const formatMoney = (amount: number, decimals = false) => (decimals ? MONEY_DECIMAL_FORMAT : MONEY_FORMAT).format(amount);
 export function formatDateRange(start: string, end: string) {
   const from = parseTravelDate(start); const to = parseTravelDate(end);
-  if (!from || !to) return 'Select travel dates';
+  if (!from || !to) return 'Chọn ngày lưu trú';
   const crossYear = from.getFullYear() !== to.getFullYear();
-  const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(crossYear ? { year: 'numeric' } : {}) });
+  const format = new Intl.DateTimeFormat('vi-VN', { month: 'short', day: 'numeric', ...(crossYear ? { year: 'numeric' } : {}) });
   return `${format.format(from)} – ${format.format(to)}${crossYear ? '' : `, ${to.getFullYear()}`}`;
 }
 export const toggleSaved = (ids: string[], id: string) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];

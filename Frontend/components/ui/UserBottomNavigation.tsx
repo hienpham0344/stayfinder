@@ -1,44 +1,39 @@
-import { useUserWindowDimensions } from './useUserWindowDimensions';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, Platform } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarCheck, Heart, Home, Search, User } from '../../constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, SHADOWS, SIZES, TYPOGRAPHY } from '../../constants/tokens';
-import { Se121SharedAsset, componentNavigationAsset, fullFrameNavigationAsset } from './Se121SharedAssets';
+import { COLORS } from '../../constants/tokens';
+import { AppText as Text } from './AppText';
 
 const ITEMS = [
-  { label: 'Home', route: '/', icon: Home },
-  { label: 'Search', route: '/(tabs)/search', icon: Search },
-  { label: 'Bookings', route: '/(tabs)/bookings', icon: CalendarCheck },
-  { label: 'Wishlist', route: '/(tabs)/wishlist', icon: Heart },
-  { label: 'Profile', route: '/(tabs)/profile', icon: User },
+  { label: 'Home', title: 'Trang chủ', route: '/', icon: Home },
+  { label: 'Search', title: 'Tìm kiếm', route: '/(tabs)/search', icon: Search },
+  { label: 'Bookings', title: 'Đơn đặt', route: '/(tabs)/bookings', icon: CalendarCheck },
+  { label: 'Wishlist', title: 'Đã lưu', route: '/(tabs)/wishlist', icon: Heart },
+  { label: 'Profile', title: 'Cá nhân', route: '/(tabs)/profile', icon: User },
 ] as const;
 
-export function UserBottomNavigation({ active = 'Profile', variant = 'fullFrame' }: { active?: typeof ITEMS[number]['label']; variant?: 'fullFrame' | 'component' }) {
+export function UserBottomNavigation({ active = 'Profile', onSelect }: {
+  active?: typeof ITEMS[number]['label']; variant?: 'fullFrame' | 'component'; onSelect?: (index: number) => void;
+}) {
   const insets = useSafeAreaInsets();
-  const { width } = useUserWindowDimensions();
-  const compact = width <= 340;
-  const activeIndex = ITEMS.findIndex(item => item.label === active);
-  const fullFrame = variant === 'fullFrame';
-  return <View style={[styles.container, fullFrame ? styles.fullFrame : styles.component, { height: SIZES.bottomNav + insets.bottom, paddingBottom: 8 + insets.bottom }]}>
-    {ITEMS.map(({ label, route, icon: Icon }, index) => {
+  return <View accessibilityRole="tablist" style={[styles.container, { paddingBottom: 8 + insets.bottom }]}>
+    {ITEMS.map(({ label, title, route, icon: Icon }, index) => {
       const selected = active === label;
-      return <Pressable key={label} style={styles.item} onPress={() => router.dismissTo(route as never)} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }} aria-selected={selected}><Se121SharedAsset source={fullFrame ? fullFrameNavigationAsset(index, activeIndex) : componentNavigationAsset(index, activeIndex)} width={24} nativeFallback={<Icon size={24} color={selected ? COLORS.primary : COLORS.textSecondary} fill={selected && [0,3,4].includes(index) ? COLORS.primary : 'none'} />} /><Text numberOfLines={1} style={[styles.label, compact && styles.compactLabel, fullFrame && styles.fullFrameLabel, selected && styles.selectedLabel, selected && (fullFrame || index === 4) && styles.selectedBold]}>{label}</Text></Pressable>;
+      return <Pressable key={label} style={[styles.item, selected && styles.active]} onPress={() => onSelect ? onSelect(index) : router.dismissTo(route as never)}
+        accessibilityRole="tab" accessibilityLabel={title} accessibilityState={{ selected }} aria-selected={selected}>
+        <Icon size={24} color={selected ? COLORS.primary : COLORS.textSecondary} />
+        <Text variant="caption" style={[styles.label, selected && styles.selectedLabel]}>{title}</Text>
+      </Pressable>;
     })}
-    {fullFrame && <View pointerEvents="none" style={[styles.indicator, { left: Math.round(width * (activeIndex + 0.5) / 5 - 10), bottom: 1 + insets.bottom }]} />}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  container: { flexDirection: 'row', paddingTop: 8, backgroundColor: COLORS.bgSurface },
-  fullFrame: { borderTopLeftRadius: 18, borderTopRightRadius: 18, borderTopWidth: 1, borderColor: COLORS.borderLight, ...(Platform.OS === 'web' ? { boxShadow: '0px -8px 24px rgba(0,0,0,0.18)' } : { elevation: 5, shadowColor: '#000000', shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.12, shadowRadius: 12 }) },
-  component: { borderTopLeftRadius: 18, borderTopRightRadius: 18, borderTopWidth: 1, borderColor: COLORS.borderLight, ...(Platform.OS === 'web' ? { boxShadow: '0px -4px 16px rgba(0,0,0,0.12)' } : SHADOWS.bottomNavLight) },
-  item: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  label: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 16 },
-  compactLabel: { fontSize: 10 },
-  fullFrameLabel: { color: COLORS.inkSoft, fontFamily: TYPOGRAPHY.families.regular },
+  container: { flexDirection: 'row', minHeight: 72, paddingTop: 8, paddingHorizontal: 4, backgroundColor: COLORS.bgMain, borderTopWidth: 1, borderColor: COLORS.borderLight },
+  item: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 2, paddingVertical: 4, alignItems: 'center', justifyContent: 'flex-start', gap: 4, borderRadius: 8 },
+  active: { backgroundColor: COLORS.primarySoft },
+  label: { color: COLORS.textSecondary, textAlign: 'center' },
   selectedLabel: { color: COLORS.primary },
-  selectedBold: { fontFamily: TYPOGRAPHY.families.bold },
-  indicator: { position: 'absolute', width: 20, height: 2, borderRadius: 1, backgroundColor: COLORS.primary },
 });

@@ -1,5 +1,6 @@
+import { AppText as Text } from '../ui/AppText';
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Amenity } from '../../types/stay';
 import {
   Wifi,
@@ -48,7 +49,7 @@ const FIGMA_ICONS: Record<string, { source: number; width: number; height: numbe
   Dumbbell: { source: require('../../assets/figma/se121-parity/property/gym-icon-13-973.png'), width: 19.8, height: 19.8 },
 };
 
-export const AmenityGrid: React.FC<AmenityGridProps> = ({ amenities, title = 'Top Amenities' }) => {
+export const AmenityGrid: React.FC<AmenityGridProps> = ({ amenities, title = "Tiện ích nổi bật" }) => {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{title}</Text>
@@ -61,7 +62,7 @@ export const AmenityGrid: React.FC<AmenityGridProps> = ({ amenities, title = 'To
               <View style={styles.iconCircle}>
                 {asset ? <Se121SharedAsset source={asset.source} width={asset.width} height={asset.height} nativeFallback={<IconComp size={24} color={COLORS.primary} />} /> : <IconComp size={24} color={COLORS.primary} />}
               </View>
-              <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+              <Text style={styles.name}>{item.name}</Text>
             </View>
           );
         })}
@@ -73,8 +74,8 @@ export const AmenityGrid: React.FC<AmenityGridProps> = ({ amenities, title = 'To
 const styles = StyleSheet.create({
   container: { marginTop: SPACING.section },
   title: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 20, lineHeight: 28, marginBottom: 16 },
-  items: { flexDirection: 'row', gap: 16 },
-  item: { flex: 1, minWidth: 0, alignItems: 'center', gap: 8 },
-  iconCircle: { width: 48, height: 48, borderRadius: RADII.full, backgroundColor: COLORS.bgSecondary, alignItems: 'center', justifyContent: 'center' },
-  name: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, fontSize: 12, lineHeight: 16, textAlign: 'center' },
+  items: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  item: { flexGrow: 1, flexBasis: '44%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconCircle: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  name: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, fontSize: 14, lineHeight: 22, flexShrink: 1 },
 });

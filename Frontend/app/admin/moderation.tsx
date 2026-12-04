@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
+import { AppText as Text } from '../../components/ui/AppText';
+import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
+import { useCallback, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Building2, MessageSquare, Users } from '../../constants/icons';
+import { useSessionPage } from '../../components/dashboard/useSessionResource';
+import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
 import { formatVnd } from '../../components/live/LiveUi';
-import { stayApi } from '../../services/api';
+import { ApiError, stayApi } from '../../services/api';
+import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 
 const tabs = [
@@ -23,28 +29,18 @@ type ModerationItem = {
 };
 
 export default function ModerationQueueScreen() {
+  const { gutter, width, fontScale } = useScreenLayout();
+  const stacked = width < 768 || fontScale >= 1.3;
   const { token } = useLiveState();
   const [tab, setTab] = useState<ModerationTab>('PROPERTIES');
-  const [items, setItems] = useState<ModerationItem[]>([]);
   const [page, setPage] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [reload, setReload] = useState(0);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [actionError, setActionError] = useState('');
+  const notify = useAppNotice();
 
-  useEffect(() => {
-    setItems([]);
-    setTotalPages(0);
-    setError('');
-    setLoading(Boolean(token));
-    if (!token) return;
-
-    let active = true;
-    const request = tab === 'PROPERTIES'
-      ? stayApi.adminAccommodations(token, page, 'PENDING').then((result) => ({
+  const loadQueue = useCallback((session: string, currentPage: number) => tab === 'PROPERTIES'
+      ? stayApi.adminAccommodations(session, currentPage, 'PENDING').then((result) => ({
         ...result, content: result.content.map((item): ModerationItem => ({
           id: item.id,
           title: item.name,
@@ -55,7 +51,7 @@ export default function ModerationQueueScreen() {
         })),
       }))
       : tab === 'APPLICATIONS'
-        ? stayApi.adminApplications(token, page, 'PENDING').then((result) => ({
+        ? stayApi.adminApplications(session, currentPage, 'PENDING').then((result) => ({
           ...result, content: result.content.map((item): ModerationItem => ({
             id: item.id,
             title: item.businessName,
@@ -65,7 +61,7 @@ export default function ModerationQueueScreen() {
             version: item.version,
           })),
         }))
-        : stayApi.adminReviews(token, page).then((result) => ({
+        : stayApi.adminReviews(session, currentPage).then((result) => ({
           ...result, content: result.content.map((item): ModerationItem => ({
             id: item.id,
             title: `Đánh giá ${item.rating} sao`,
@@ -75,28 +71,15 @@ export default function ModerationQueueScreen() {
             version: item.version,
             hidden: item.hidden,
           })),
-        }));
-
-    void request.then((result) => {
-      if (!active) return;
-      const lastPage = Math.max(0, result.totalPages - 1);
-      if (page > lastPage) {
-        setPage(lastPage);
-        return;
-      }
-      setItems(result.content);
-      setTotalPages(result.totalPages);
-    }).catch((failure: unknown) => {
-      if (active) setError(failure instanceof Error ? failure.message : 'Không thể tải danh sách kiểm duyệt.');
-    }).finally(() => { if (active) setLoading(false); });
-
-    return () => { active = false; };
-  }, [token, tab, page, reload]);
+        })), [tab]);
+  const resource = useSessionPage(token, page, loadQueue, setPage);
+  const items = resource.data?.content ?? [];
+  const totalPages = resource.data?.totalPages ?? 0;
+  const loading = resource.loading || resource.refreshing;
+  const error = actionError || resource.error;
 
   const selectTab = (next: ModerationTab) => {
-    setItems([]);
-    setFeedback('');
-    setError('');
+    setActionError('');
     setReason('');
     setPage(0);
     setTab(next);
@@ -104,10 +87,9 @@ export default function ModerationQueueScreen() {
 
   const decide = async (item: ModerationItem, approve: boolean) => {
     const decisionReason = reason.trim();
-    if (!token || saving || !decisionReason) return;
+    if (!token || saving || loading || resource.error || !decisionReason) return;
     setSaving(true);
-    setError('');
-    setFeedback('');
+    setActionError('');
     try {
       const request = { reason: decisionReason, version: item.version };
       if (tab === 'PROPERTIES') {
@@ -118,22 +100,23 @@ export default function ModerationQueueScreen() {
         await stayApi.adminModerateReview(item.id, { ...request, hidden: !approve }, token);
       }
       setReason('');
-      setFeedback('Đã lưu quyết định.');
-      setReload((current) => current + 1);
+      notify('Đã lưu quyết định.');
+      resource.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không thể lưu quyết định.');
+      setActionError(failure instanceof Error ? failure.message : 'Không thể lưu quyết định.');
+      if (failure instanceof ApiError && failure.code === 'CONCURRENT_UPDATE') resource.refresh();
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Kiểm duyệt</Text>
         {!!token && (
-          <Pressable accessibilityRole="button" disabled={loading || saving} onPress={() => setReload((current) => current + 1)}>
-            <Text style={styles.link}>Làm mới</Text>
+          <Pressable accessibilityRole="button" disabled={loading || saving} onPress={() => { setActionError(''); resource.refresh(); }}>
+            <Text style={styles.link}>{resource.error ? 'Thử lại' : 'Làm mới'}</Text>
           </Pressable>
         )}
       </View>
@@ -141,7 +124,7 @@ export default function ModerationQueueScreen() {
       {!token && <Text style={styles.detail}>Đăng nhập bằng tài khoản quản trị để kiểm duyệt.</Text>}
       {!!token && (
         <>
-          <View style={styles.actions}>
+          <View style={[styles.actions, stacked && { alignItems: 'stretch' }]}>
             {tabs.map(({ id, label, icon: Icon }) => (
               <Pressable
                 key={id}
@@ -152,14 +135,14 @@ export default function ModerationQueueScreen() {
                 style={[styles.tab, tab === id && styles.tabSelected]}
               >
                 <Icon size={16} color="#4648D4" />
-                <Text style={styles.link}>{label}</Text>
+                <Text style={styles.tabText}>{label}</Text>
               </Pressable>
             ))}
           </View>
 
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
-          {loading && <ActivityIndicator color="#4648D4" accessibilityLabel="Đang tải" />}
+          {resource.loading && <LoadingSkeleton light label="Đang tải danh sách kiểm duyệt…" />}
+          {resource.refreshing && <RefreshStatus light label="Đang cập nhật danh sách kiểm duyệt…" />}
           {!loading && !error && items.length === 0 && <Text style={styles.detail}>Không có mục nào ở tab này.</Text>}
 
           {items.length > 0 && (
@@ -168,21 +151,22 @@ export default function ModerationQueueScreen() {
               value={reason}
               onChangeText={setReason}
               placeholder="Nhập lý do trước khi chọn thao tác"
+              placeholderTextColor="#6B7280"
               maxLength={1000}
               editable={!saving}
               style={styles.input}
             />
           )}
           {items.map((item) => {
-            const canDecide = !loading && !saving && reason.trim().length > 0;
+            const canDecide = !loading && !resource.error && !saving && reason.trim().length > 0;
             return (
-              <View key={item.id} style={styles.card}>
+              <View key={item.id} style={[styles.card, stacked && { flexBasis: 'auto', width: '100%' }]}>
                 <Text style={styles.itemTitle}>{item.title}</Text>
                 <Text style={styles.detail}>{item.detail}</Text>
                 {!!item.createdAt && <Text style={styles.detail}>{new Date(item.createdAt).toLocaleString('vi-VN')}</Text>}
                 {!!item.description && <Text style={styles.description}>{item.description}</Text>}
                 {tab === 'REVIEWS' && <Text style={styles.detail}>{item.hidden ? 'Đang ẩn' : 'Đang hiển thị'}</Text>}
-                <View style={styles.actions}>
+                <View style={[styles.actions, stacked && { alignItems: 'stretch' }]}>
                   {(tab !== 'REVIEWS' || item.hidden) && (
                     <Pressable
                       accessibilityRole="button"
@@ -208,7 +192,7 @@ export default function ModerationQueueScreen() {
             );
           })}
           {(totalPages > 1 || page > 0) && (
-            <View style={styles.actions}>
+            <View style={[styles.actions, stacked && { alignItems: 'stretch' }]}>
               <Pressable accessibilityRole="button" disabled={loading || saving || page === 0}
                 onPress={() => setPage((current) => current - 1)}>
                 <Text style={[styles.link, page === 0 && styles.disabled]}>Trang trước</Text>
@@ -230,20 +214,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: '#F9FAFB' },
   content: { padding: 24, gap: 16, maxWidth: 1440, width: '100%', alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 },
-  title: { color: '#111827', fontSize: 26, fontWeight: '800' },
+  title: { color: '#111827', fontSize: 24, fontWeight: '600' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
-  tab: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8, borderRadius: 8, backgroundColor: '#FFFFFF' },
+  tab: { flexDirection: 'row', maxWidth: '100%', minHeight: 48, alignItems: 'center', padding: 12, gap: 8, borderRadius: 8, backgroundColor: '#FFFFFF' },
   tabSelected: { backgroundColor: '#EEF2FF' },
-  link: { color: '#4648D4', fontWeight: '700', paddingVertical: 4 },
+  tabText: { color: '#4648D4', fontWeight: '600', fontSize: 14, flexShrink: 1 },
+  link: { color: '#4648D4', fontWeight: '600', paddingVertical: 12, flexShrink: 1, minHeight: 48 },
   detail: { color: '#4B5563', flexShrink: 1 },
   description: { color: '#111827' },
   error: { color: '#B91C1C' },
-  feedback: { color: '#065F46' },
-  input: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#9CA3AF', borderRadius: 8, padding: 12 },
+  input: { color: '#111827', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#9CA3AF', borderRadius: 8, padding: 12 },
   card: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 12, padding: 16, gap: 8 },
   itemTitle: { color: '#111827', fontSize: 18, fontWeight: '700' },
-  button: { borderRadius: 8, padding: 12, backgroundColor: '#4648D4' },
+  button: { minHeight: 48, maxWidth: '100%', justifyContent: 'center', borderRadius: 12, padding: 12, backgroundColor: '#4648D4' },
   reject: { backgroundColor: '#B91C1C' },
   disabled: { opacity: 0.55 },
-  buttonText: { color: '#FFFFFF', fontWeight: '700' },
+  buttonText: { color: '#FFFFFF', fontWeight: '600', textAlign: 'center' },
 });

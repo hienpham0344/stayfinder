@@ -1,3 +1,5 @@
+import { apiErrorMessage } from '../utils/apiErrorMessage.ts';
+
 const configuredBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
 
 export type DemoManagementApi = {
@@ -43,30 +45,49 @@ export class ApiError extends Error {
 }
 
 type Envelope<T> = { code: string; message: string; result: T };
+export function accessDenied(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
 type ErrorBody = { code?: string; message?: string; diagnosticId?: string };
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; token?: string; body?: unknown; signal?: AbortSignal };
+const READ_TIMEOUT_MS = 20000;
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}, baseUrl = configuredBaseUrl,
                                     transport: typeof fetch = fetch): Promise<T> {
-  if (!/^https?:\/\//.test(baseUrl)) throw new ApiError('Set EXPO_PUBLIC_API_BASE_URL to the backend HTTP address.', 0);
+  if (!/^https?:\/\//.test(baseUrl)) throw new ApiError('Chưa thể kết nối dịch vụ. Vui lòng thử lại sau.', 0);
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
-  let response: Response;
+  const deadline = (options.method ?? 'GET') === 'GET' ? new AbortController() : null;
+  const cancel = () => deadline?.abort();
+  let timedOut = false;
+  const timer = deadline && setTimeout(() => { timedOut = true; deadline.abort(); }, READ_TIMEOUT_MS);
+  if (deadline && options.signal) {
+    if (options.signal.aborted) cancel();
+    else options.signal.addEventListener('abort', cancel, { once: true });
+  }
   try {
-    response = await transport(`${baseUrl}${path}`, {
+    const response = await transport(`${baseUrl}${path}`, {
       method: options.method ?? 'GET', headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: options.signal,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: deadline?.signal ?? options.signal,
     });
+    const body = await response.json().catch((error: unknown) => {
+      if (deadline?.signal.aborted || options.signal?.aborted) throw error;
+      return null;
+    }) as (Envelope<T> & ErrorBody) | null;
+    if (!response.ok || !body || body.code !== 'SUCCESS') {
+      throw new ApiError(apiErrorMessage(response.status, body?.code, path), response.status, body?.code, body?.diagnosticId);
+    }
+    return body.result;
   } catch (error) {
+    if (timedOut) throw new ApiError('Máy chủ phản hồi quá lâu. Vui lòng thử lại.', 0);
     if (options.signal?.aborted) throw error;
-    throw new ApiError('Cannot reach StayFinder API. Check the server and network.', 0);
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(apiErrorMessage(0), 0);
+  } finally {
+    if (timer != null) clearTimeout(timer);
+    if (deadline) options.signal?.removeEventListener('abort', cancel);
   }
-  const body = await response.json().catch(() => null) as (Envelope<T> & ErrorBody) | null;
-  if (!response.ok || !body || body.code !== 'SUCCESS') {
-    throw new ApiError(body?.message || `Request failed (${response.status}).`, response.status, body?.code, body?.diagnosticId);
-  }
-  return body.result;
 }
 
 export type ApiPage<T> = { content: T[]; totalPages: number; number: number; totalElements: number; size: number; first: boolean; last: boolean };

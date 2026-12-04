@@ -1,11 +1,14 @@
+import { useScreenLayout } from '../ui/useScreenLayout';
+import { AppText as Text } from '../ui/AppText';
+import { useReducedMotion } from '../ui/useReducedMotion';
 import { tripQuery } from '../search/catalogSelection';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ApiAccommodationDetail, stayApi } from '../../services/api';
+import { ApiAccommodationDetail, ApiError, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { travelNights } from '../../utils/frontendState';
-import { COLORS, SIZES } from '../../constants/tokens';
+import { COLORS } from '../../constants/tokens';
 import { LiveButton, LiveField, LiveMessage, LiveScreen, formatVnd } from './LiveUi';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,8 +22,11 @@ import { LiveRoomComparison, useAvailableRooms, useRoomCheckout, useRoomRoute } 
 import { isBookableRoom, roomForTrip, type TravelParty } from '../room/liveRoomChoice';
 import { useCatalogPages } from '../room/useCatalogPages';
 import { MissingStay } from '../ui/MissingStay';
+import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
 import { MotionScreen } from '../ui/MotionScreen';
 import { StayImage } from '../ui/StayImage';
+import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
+import { useAppNotice } from '../ui/AppNotice';
 
 function backToStays() {
   if (router.canGoBack()) router.back();
@@ -41,7 +47,7 @@ function StayReviews({ id }: { id: string }) {
         <Text style={detailUi.description}>{review.reply}</Text>
       </View>}
     </View>)}
-    {reviews.loading && <LiveMessage loading text="Đang tải đánh giá…" />}
+    {reviews.loading && (reviews.items.length ? <RefreshStatus label="Đang cập nhật đánh giá…" /> : <LoadingSkeleton variant="compact" label="Đang tải đánh giá…" />)}
     {!!reviews.error && <LiveMessage text={reviews.error} />}
     {!reviews.loading && !reviews.error && !reviews.items.length && <Text style={detailUi.description}>Chưa có đánh giá.</Text>}
     {(reviews.more || !!reviews.error) && <LiveButton secondary disabled={reviews.loading}
@@ -66,26 +72,37 @@ export function LiveStayDetailScreen() {
 type StayProps = { id: string; party: TravelParty; preferredId?: string };
 
 function StayDetail({ id, party, preferredId }: StayProps) {
+  const reduced = useReducedMotion();
   const insets = useSafeAreaInsets();
-  const { favoriteIds, token, toggleFavorite, checkFavoriteStatus } = useLiveState();
+  const { gutter } = useScreenLayout();
+  const { catalog, favoriteIds, token, toggleFavorite, checkFavoriteStatus } = useLiveState();
+  const notify = useAppNotice();
   const [detail, setDetail] = useState<ApiAccommodationDetail | null>(null);
   const [failure, setFailure] = useState('');
+  const [unavailableStay, setUnavailableStay] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [actionError, setActionError] = useState('');
   const [favoriteReady, setFavoriteReady] = useState(false);
   const [favoriteAttempt, setFavoriteAttempt] = useState(0);
   const savingFavorite = useRef(false);
+  const saveSession = useRef(0);
   const [gallery, setGallery] = useState(false);
   const [comparing, setComparing] = useState(false);
   const rooms = useAvailableRooms(id, party, preferredId);
   const book = useRoomCheckout(party);
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let current = true;
-    setFailure('');
-    void stayApi.accommodation(id).then((item) => { if (current) setDetail(item); })
-      .catch((error) => { if (current) setFailure(error instanceof Error ? error.message : 'Không thể tải chỗ ở.'); });
+    setFailure(''); setLoading(true);
+    void stayApi.accommodation(id).then((item) => {
+      if (current) { setDetail(item); setUnavailableStay(false); }
+    }).catch((error) => {
+      if (!current) return;
+      if (error instanceof ApiError && [403, 404].includes(error.status)) { setDetail(null); setUnavailableStay(true); }
+      setFailure(error instanceof Error ? error.message : 'Không thể tải chỗ ở.');
+    }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [id, attempt]);
+  }, [id, attempt]));
   useFocusEffect(useCallback(() => {
     let active = true;
     setFavoriteReady(false); setActionError('');
@@ -93,23 +110,29 @@ function StayDetail({ id, party, preferredId }: StayProps) {
       .catch((error) => { if (active) setActionError(error instanceof Error ? error.message : 'Không tải được trạng thái yêu thích.'); });
     return () => { active = false; };
   }, [token, id, favoriteAttempt, checkFavoriteStatus]));
-  if (!detail) return <LiveScreen title="Chi tiết chỗ ở">
-    <LiveMessage loading={!failure} text={failure || 'Đang tải chi tiết…'} />
+  useFocusEffect(useCallback(() => {
+    saveSession.current += 1;
+    savingFavorite.current = false;
+    return () => { saveSession.current += 1; };
+  }, [token, id]));
+  if (unavailableStay) return <LiveScreen title="Chi tiết chỗ ở">
+    {loading ? <LoadingSkeleton variant="detail" label="Đang kiểm tra chỗ ở…" /> : <LiveMessage text={failure} />}
     {!!failure && <LiveButton title="Thử lại" onPress={() => setAttempt((n) => n + 1)} />}
     <LiveButton secondary title="Quay lại tìm kiếm" onPress={backToStays} />
   </LiveScreen>;
 
-  const stay = detail.accommodation;
-  const images = [...new Set(detail.images.map((image) => image.url).filter(Boolean))];
+  const stay = detail?.accommodation ?? catalog.find((entry) => entry.id === id);
+  const images = [...new Set(detail?.images.map((image) => image.url).filter(Boolean) ?? [])];
+  if (!images.length && stay?.thumbnailUrl) images.push(stay.thumbnailUrl);
   const saved = favoriteIds.includes(id);
   const room = rooms.room;
   const unavailable = !rooms.valid ? 'Chọn lại ngày ở hoặc số khách.' : rooms.error || (rooms.loading ? 'Đang kiểm tra phòng…' : preferredId ? 'Phòng đã chọn không còn trống cho chuyến đi này.' : 'Không có phòng trống cho chuyến đi này.');
   const selectRooms = () => router.push(`/room/select?${tripQuery(id, party, room?.id)}` as never);
   return <MotionScreen style={detailUi.screen}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 124 + insets.bottom }}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
       <View>
         {images.length ? <ImageCarousel images={images} onOpen={() => setGallery(true)} /> :
-          <View style={sectionStyles.noPhoto}><ImageOff size={28} color={COLORS.textMuted} /><Text style={detailUi.helperText}>Chưa có ảnh chỗ ở</Text></View>}
+          <View style={sectionStyles.noPhoto}>{!!detail && <><ImageOff size={28} color={COLORS.textMuted} /><Text style={detailUi.helperText}>Chưa có ảnh chỗ ở</Text></>}</View>}
         <View style={[detailUi.heroActions, { top: insets.top + 6 }]}>
           <Pressable style={detailUi.roundAction} onPress={backToStays} accessibilityRole="button" accessibilityLabel="Quay lại"><ArrowLeft size={20} color={COLORS.dark} /></Pressable>
           <Pressable style={detailUi.roundAction} accessibilityRole="button" accessibilityLabel={saved ? 'Bỏ lưu chỗ ở' : 'Lưu chỗ ở'}
@@ -118,22 +141,31 @@ function StayDetail({ id, party, preferredId }: StayProps) {
               if (!favoriteReady || savingFavorite.current) return;
               savingFavorite.current = true;
               setActionError('');
-              void toggleFavorite(id).catch((error) => setActionError(error instanceof Error ? error.message : 'Không cập nhật được danh sách yêu thích.'))
-                .finally(() => { savingFavorite.current = false; });
+              const session = saveSession.current;
+              void toggleFavorite(id).then(() => {
+                if (session === saveSession.current) notify(saved ? 'Đã bỏ lưu chỗ ở' : 'Đã lưu chỗ ở');
+              }).catch((error) => {
+                if (session === saveSession.current) setActionError(error instanceof Error ? error.message : 'Không cập nhật được danh sách yêu thích.');
+              }).finally(() => {
+                if (session === saveSession.current) savingFavorite.current = false;
+              });
             }}><Heart size={20} fill={saved ? COLORS.accentRed : 'none'} color={saved ? COLORS.accentRed : COLORS.dark} /></Pressable>
         </View>
       </View>
-      <View style={detailUi.body}>
-        <Text accessibilityRole="header" style={detailUi.title}>{stay.name}</Text>
-        {!!stay.address && <View style={detailUi.locationLine}><MapPin size={16} color={COLORS.textSecondary} /><Text style={detailUi.locationText}>{stay.address}</Text></View>}
+      <View style={[detailUi.body, { paddingHorizontal: gutter }]}>
+        <Text accessibilityRole="header" style={detailUi.title}>{stay?.name || 'Chi tiết chỗ ở'}</Text>
+        {!!stay?.address && <View style={detailUi.locationLine}><MapPin size={16} color={COLORS.textSecondary} /><Text style={detailUi.locationText}>{stay.address}</Text></View>}
+        {loading && (detail ? <RefreshStatus label="Đang cập nhật chi tiết…" /> : <LoadingSkeleton variant="compact" label="Đang tải chi tiết…" />)}
+        {!!failure && <><LiveMessage text={failure} /><LiveButton secondary title="Thử tải lại chi tiết" onPress={() => setAttempt((n) => n + 1)} /></>}
         {!!actionError && <><LiveMessage text={actionError} /><LiveButton secondary title="Tải lại trạng thái yêu thích" onPress={() => setFavoriteAttempt((value) => value + 1)} /></>}
-        {detail.features.length > 0 && <AmenityGrid title="Tiện nghi nổi bật" amenities={detail.features.map((item) => ({ ...item, icon: 'CheckCircle2' }))} />}
-        {!!stay.description && <View style={detailUi.aboutSection}><Text style={detailUi.sectionTitle}>Về chỗ ở này</Text><Text style={detailUi.description}>{stay.description}</Text></View>}
+        {!!detail?.features.length && <AmenityGrid title="Tiện nghi nổi bật" amenities={detail.features.map((item) => ({ ...item, icon: 'CheckCircle2' }))} />}
+        {!!stay?.description && <View style={detailUi.aboutSection}><Text style={detailUi.sectionTitle}>Về chỗ ở này</Text><Text style={detailUi.description}>{stay.description}</Text></View>}
         <View style={detailUi.aboutSection}>
           <Text style={detailUi.sectionTitle}>Phòng cho chuyến đi của bạn</Text>
           <View style={detailUi.locationLine}><CalendarDays size={16} color={COLORS.primary} /><Text style={detailUi.locationText}>{partyLabel(party)}</Text></View>
           {room ? <Text style={detailUi.description}>{room.name} · {formatVnd(room.price)} / đêm</Text> : <LiveMessage loading={rooms.loading} text={unavailable} />}
-          {!!rooms.error && <LiveButton secondary title="Kiểm tra lại phòng" onPress={rooms.loadMore} />}
+          {room && rooms.loading && <RefreshStatus label="Đang cập nhật phòng trống…" />}
+          {!!rooms.error && <>{room && <LiveMessage text={rooms.error} />}<LiveButton secondary title="Kiểm tra lại phòng" onPress={rooms.loadMore} /></>}
           <Pressable accessibilityRole="button" onPress={selectRooms} style={detailUi.compareCard}>
             <View style={detailUi.compareCopy}><Text style={detailUi.compareTitle}>Xem phòng trống</Text><Text style={detailUi.compareSubtitle}>Chọn phòng hoặc đổi ngày ở</Text></View><ChevronRight size={19} color={COLORS.primary} />
           </Pressable>
@@ -143,8 +175,8 @@ function StayDetail({ id, party, preferredId }: StayProps) {
     </ScrollView>
     <PriceFooter pricePerNight={room?.price ?? 0} eyebrowLabel="Giá phòng" unitLabel={room ? '/ đêm' : ''}
       priceLabel={room ? formatVnd(room.price) : rooms.loading ? 'Đang kiểm tra…' : 'Chưa có giá'} onCompare={() => setComparing(true)} />
-    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} party={party} room={room} onBook={book} reason={room ? undefined : unavailable} />
-    <Modal visible={gallery} animationType="fade" onRequestClose={() => setGallery(false)}>
+    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} party={party} room={rooms.verified ? room : undefined} onBook={book} reason={rooms.verified && room ? undefined : unavailable} />
+    <Modal visible={gallery} animationType={reduced ? 'none' : 'fade'} onRequestClose={() => setGallery(false)}>
       <View style={[detailUi.gallery, { paddingTop: insets.top }]}><View style={detailUi.galleryHeader}>
         <Text style={detailUi.galleryTitle}>Ảnh chỗ ở</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng thư viện ảnh" onPress={() => setGallery(false)} style={detailUi.galleryClose}><X size={24} color={COLORS.photoText} /></Pressable>
       </View><ScrollView contentContainerStyle={detailUi.galleryList}>{images.map((uri) => <StayImage key={uri} source={{ uri }} style={detailUi.galleryImage} />)}</ScrollView></View>
@@ -159,6 +191,9 @@ export function LiveRoomSelectionScreen() {
 
 function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
   const insets = useSafeAreaInsets();
+  const { gutter } = useScreenLayout();
+  const { width, fontScale } = useUserWindowDimensions();
+  const stackedFooter = width <= 340 || fontScale > 1.2;
   const [party, setParty] = useState(initialParty);
   const [editing, setEditing] = useState(false);
   const [selectedId, setSelectedId] = useState(preferredId);
@@ -173,12 +208,12 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
     setSelectedId(undefined);
   }
 
-  return <MotionScreen style={[selectUi.screen, { paddingTop: insets.top }]}>
+  return <MotionScreen style={[selectUi.screen, { paddingTop: insets.top }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
     <View style={selectUi.header}>
       <Pressable style={selectUi.back} onPress={backToStays} accessibilityLabel="Quay lại" accessibilityRole="button"><ArrowLeft size={20} color={COLORS.dark} /></Pressable>
       <Text style={selectUi.headerTitle}>StayFinder</Text><View style={selectUi.back} />
     </View>
-    <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[selectUi.list, { paddingBottom: SIZES.stickyCta + insets.bottom + 40 }]}>
+    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[selectUi.list, { paddingBottom: 24, paddingHorizontal: gutter }]}>
       <Text style={detailUi.title} accessibilityRole="header">Chọn phòng</Text>
       <Pressable style={sectionStyles.dates} onPress={() => setEditing(!editing)} accessibilityRole="button" accessibilityState={{ expanded: editing }}>
         <CalendarDays size={18} color={COLORS.primary} /><Text style={detailUi.locationText}>{partyLabel(party)}</Text><Text style={detailUi.readMoreText}>{editing ? 'Đóng' : 'Chỉnh sửa'}</Text>
@@ -189,14 +224,14 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
         <LiveField label="Số khách" keyboardType="numeric" value={party.guests ? String(party.guests) : ''} onChangeText={(v) => updateParty({ guests: Number(v) })} />
       </View>}
       {!rooms.valid && <LiveMessage text="Chọn ngày nhận và trả phòng trong khoảng 1–365 đêm, từ 1 đến 100 khách." />}
-      {rooms.valid && rooms.loading && <LiveMessage loading text="Đang kiểm tra phòng trống…" />}
+      {rooms.valid && rooms.loading && (rooms.items.length ? <RefreshStatus label="Đang cập nhật phòng trống…" /> : <LoadingSkeleton label="Đang kiểm tra phòng trống…" />)}
       {!!rooms.error && <><LiveMessage text={rooms.error} /><LiveButton secondary title="Thử tải lại phòng" onPress={rooms.loadMore} /></>}
       {rooms.valid && !rooms.loading && !rooms.error && !rooms.items.length && <LiveMessage text="Không có phòng trống cho ngày đã chọn." />}
       {rooms.items.map((room) => {
         const checked = room.id === selected?.id;
         const canBook = isBookableRoom(room, id, party.guests);
         return <React.Fragment key={room.id}><Pressable style={[selectUi.card, sectionStyles.roomCard, checked && selectUi.selectedCard]}
-          disabled={!canBook} accessibilityRole="radio" accessibilityState={{ checked, disabled: !canBook }}
+          disabled={!canBook} accessibilityRole="radio" aria-checked={checked} accessibilityState={{ checked, disabled: !canBook }}
           accessibilityLabel={`${room.name}, ${formatVnd(room.price)} mỗi đêm`} onPress={() => setSelectedId(room.id)}>
           <View style={sectionStyles.roomCardBody}>
             <View style={selectUi.titleRow}><Text style={selectUi.roomTitle}>{room.name}</Text>
@@ -215,21 +250,21 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
       })}
       {rooms.more && !rooms.error && <LiveButton secondary title="Xem thêm phòng" onPress={rooms.loadMore} disabled={rooms.loading} />}
     </ScrollView>
-    <View style={[selectUi.footer, { paddingBottom: Math.max(16, insets.bottom) }]}>
-      <View style={selectUi.footerPriceWrap}><Text style={selectUi.footerLabel}>Tổng cho {nights > 0 ? nights : '—'} đêm · 1 phòng</Text>
+    <View style={[selectUi.footer, stackedFooter && selectUi.stackedFooter, { paddingBottom: Math.max(16, insets.bottom), paddingHorizontal: gutter }]}>
+      <View style={[selectUi.footerPriceWrap, stackedFooter && selectUi.stackedFooterPrice]}><Text style={selectUi.footerLabel}>Tổng cho {nights > 0 ? nights : '—'} đêm · 1 phòng</Text>
         <Text style={selectUi.footerPrice}>{selected ? formatVnd(selected.price * nights) : 'Chưa chọn'}</Text></View>
-      <Pressable style={[selectUi.continueButton, !selected && sectionStyles.disabled]} accessibilityRole="button" disabled={!selected}
-        accessibilityState={{ disabled: !selected }} onPress={() => selected && book(selected)}>
+      <Pressable style={[selectUi.continueButton, stackedFooter && selectUi.stackedContinue, (!selected || !rooms.verified) && sectionStyles.disabled]} accessibilityRole="button" disabled={!selected || !rooms.verified}
+        accessibilityState={{ disabled: !selected || !rooms.verified }} onPress={() => selected && rooms.verified && book(selected)}>
         <Text style={selectUi.continueText}>Tiếp tục</Text><ArrowRight size={16} color={COLORS.onPrimary} /></Pressable>
     </View>
-    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} room={selected} party={party} onBook={book} />
-  </MotionScreen>;
+    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} room={rooms.verified ? selected : undefined} party={party} onBook={book} />
+  </KeyboardAvoidingView></MotionScreen>;
 }
 
 const sectionStyles = StyleSheet.create({
   gap: { gap: 12 },
   noPhoto: { height: 256, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.bgSecondary },
-  dates: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 52, borderRadius: 16, paddingHorizontal: 12, backgroundColor: COLORS.surfaceMint },
+  dates: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 52, paddingVertical: 12, borderRadius: 16, paddingHorizontal: 12, backgroundColor: COLORS.surfaceMint },
   form: { paddingHorizontal: 8 },
   check: { flexDirection: 'row', gap: 5 },
   roomCard: { height: undefined },

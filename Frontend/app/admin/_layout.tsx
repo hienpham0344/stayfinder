@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { KeyboardAvoidingView, Platform, View, StyleSheet } from 'react-native';
+import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import { Redirect, Slot } from 'expo-router';
 import { apiEnabled } from '../../services/api';
 import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
@@ -8,25 +9,26 @@ import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
 import { LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
 
 const ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: 'Tổng quan (Overview)', href: '/admin', icon: LayoutDashboard },
-  { label: 'Người dùng & Đối tác', href: '/admin/users', icon: Users },
+  { label: 'Tổng quan', href: '/admin', icon: LayoutDashboard },
+  { label: 'Người dùng và đối tác', href: '/admin/users', icon: Users },
   { label: 'Hàng đợi kiểm duyệt', href: '/admin/moderation', icon: ShieldAlert },
 ];
 
 function LiveAdminLayout() {
   const { user } = useLiveState();
-  const compact = useWindowDimensions().width < 768;
+  const { width, fontScale, insets } = useScreenLayout();
+  const compact = width < 1024 || fontScale >= 1.3;
   if (!user) return <Redirect href="/auth/demo?mode=login" />;
   if (user.role !== 'ADMIN') return <Redirect href="/(tabs)/profile" />;
   return (
-    <View style={[styles.container, compact && styles.compact]}>
+    <View style={[styles.container, compact && styles.compact, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
       <DashboardSidebar role="admin" compact={compact} brandTitle="StayFinder" items={ADMIN_NAV_ITEMS} />
-      <View style={styles.main}>
+      <KeyboardAvoidingView style={styles.main} enabled={Platform.OS !== 'web'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <DashboardHeader role="admin" userName={user.fullName} />
         <View style={styles.content}>
-          <Slot />
+          <Slot key={user.id} />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }
