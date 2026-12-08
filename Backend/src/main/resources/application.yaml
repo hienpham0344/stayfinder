@@ -41,6 +41,12 @@ server:
       remote-ip-header: ${AUTH_REMOTE_IP_HEADER:}
       protocol-header: ${AUTH_PROTOCOL_HEADER:}
 
+price-providers:
+  booking:
+    base-url: ${BOOKING_API_BASE_URL:http://localhost:8091}
+  agoda:
+    base-url: ${AGODA_API_BASE_URL:http://localhost:8092}
+
 stayfinder:
   db:
     verify-migrations: ${VERIFY_MIGRATIONS:true}

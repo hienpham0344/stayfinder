@@ -60,7 +60,7 @@ function savingsAgainst(offer: RoomOffer, alternatives: readonly RoomOffer[]) {
 }
 
 function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch; scenario: ComparisonScenario; mockRoom?: MockComparisonRoom }) {
-  const { roomId, checkIn, checkOut, adults, rooms, currency } = search;
+  const { accommodationId, roomId, checkIn, checkOut, adults, rooms, currency } = search;
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -79,7 +79,7 @@ function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch;
         active = false;
       }
     }, 15000) : undefined;
-    fetchRoomComparison({ roomId, checkIn, checkOut, adults, rooms, currency }, scenario, controller.signal, mockRoom)
+    fetchRoomComparison({ accommodationId, roomId, checkIn, checkOut, adults, rooms, currency }, scenario, controller.signal, mockRoom)
       .then(({ result: next }) => { if (active) setResult(next); })
       .catch((failure: unknown) => {
         if (active) {
@@ -92,7 +92,7 @@ function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch;
         if (active) setLoading(false);
       });
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [roomId, checkIn, checkOut, adults, rooms, currency, scenario, attempt, mockRoom]);
+  }, [accommodationId, roomId, checkIn, checkOut, adults, rooms, currency, scenario, attempt, mockRoom]);
 
   function retry() {
     setLinkError('');
@@ -185,7 +185,7 @@ export function ComparePricesModal({ visible, onClose, roomName, search, mockRoo
             </View>}
             <Text style={styles.detail}>Tổng cho {travelNights(search.checkIn, search.checkOut)} đêm · Đã gồm thuế và phí bắt buộc</Text>
             {visible && <QuoteResults
-              key={[search.roomId, search.checkIn, search.checkOut, search.adults, search.rooms, search.currency, scenario].join('|')}
+              key={[search.accommodationId, search.roomId, search.checkIn, search.checkOut, search.adults, search.rooms, search.currency, scenario].join('|')}
               search={search} scenario={scenario} mockRoom={mockRoom} />}
           </> : <Text style={styles.detail}>{unavailableReason ?? 'Chưa có dữ liệu để so sánh phòng này.'}</Text>}
           {onContinueBooking && <Pressable accessibilityRole="button" onPress={onContinueBooking} style={styles.bookingButton}>
