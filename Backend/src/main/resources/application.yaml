@@ -29,5 +29,11 @@ spring:
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:}
 
+price-providers:
+  booking:
+    base-url: ${BOOKING_API_BASE_URL:http://localhost:8091}
+  agoda:
+    base-url: ${AGODA_API_BASE_URL:http://localhost:8092}
+
 
 

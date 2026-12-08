@@ -11,6 +11,7 @@ import { ImageCarousel } from '../room/ImageCarousel';
 import { ComparePricesModal } from '../room/ComparePricesModal';
 import { SearchResultCard } from '../search/SearchResultCard';
 import { MOCK_STAYS } from '../../constants/mockStays';
+import { findStay } from '../../constants/stayCatalog';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 
 type Group = 'states' | 'overlays' | 'filters' | 'property' | 'shared';
@@ -122,7 +123,7 @@ function CompareLoadingPreview() {
   const [visible, setVisible] = useState(true);
   const [pricesVisible, setPricesVisible] = useState(false);
   const insets = useSafeAreaInsets();
-  const stay = MOCK_STAYS[0];
+  const stay = findStay('stay-alpine')!;
   return <>
     <View style={s.overlayLaunch}><Text style={s.cardBody}>Xem trạng thái so sánh giá mẫu trên màn hình.</Text><Button title="Mở bản xem" size="lg" onPress={() => setVisible(true)} /></View>
     <Modal visible={visible} transparent animationType="none" onRequestClose={() => setVisible(false)}>

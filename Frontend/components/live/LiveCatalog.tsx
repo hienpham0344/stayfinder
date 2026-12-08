@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { ApiAccommodationDetail, ApiReview, ApiRoom, stayApi } from '../../services/api';
+import { ApiAccommodationDetail, ApiPriceComparison, ApiReview, ApiRoom, stayApi } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { validTravelDates } from '../../utils/frontendState';
+import { buildPriceComparisonRows } from '../../utils/priceComparison';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { LiveButton, LiveField, LiveMessage, LiveScreen, LiveStayCard, formatVnd } from './LiveUi';
 
@@ -109,8 +110,15 @@ export function LiveRoomSelectionScreen() {
   const [rooms, setRooms] = useState<ApiRoom[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [comparison, setComparison] = useState<ApiPriceComparison | null>(null);
+  const [comparisonRoomId, setComparisonRoomId] = useState('');
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const [comparisonError, setComparisonError] = useState('');
+  const comparisonRequest = useRef(0);
   const valid = validTravelDates(trip.checkIn, trip.checkOut) && trip.guests >= 1;
   useEffect(() => {
+    comparisonRequest.current += 1;
+    setComparison(null); setComparisonRoomId(''); setComparisonError(''); setComparisonLoading(false);
     if (!accommodationId || !valid) { setRooms([]); return; }
     let active = true;
     setLoading(true); setError('');
@@ -120,6 +128,15 @@ export function LiveRoomSelectionScreen() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [accommodationId, trip.checkIn, trip.checkOut, trip.guests, valid]);
+  const compareRoom = (room: ApiRoom) => {
+    if (!accommodationId || !valid) return;
+    const requestId = ++comparisonRequest.current;
+    setComparisonRoomId(room.id); setComparison(null); setComparisonError(''); setComparisonLoading(true);
+    void stayApi.priceComparison(accommodationId, room.id, trip.checkIn, trip.checkOut, 1, trip.guests)
+      .then((result) => { if (requestId === comparisonRequest.current) setComparison(result); })
+      .catch((failure) => { if (requestId === comparisonRequest.current) setComparisonError(failure instanceof Error ? failure.message : 'Không thể so sánh giá.'); })
+      .finally(() => { if (requestId === comparisonRequest.current) setComparisonLoading(false); });
+  };
   return <LiveScreen title="Chọn phòng" back>
     <View style={styles.row}>
       <View style={styles.flex}><LiveField label="Nhận phòng" value={trip.checkIn} onChangeText={(checkIn) => setTrip((current) => ({ ...current, checkIn }))} /></View>
@@ -133,6 +150,20 @@ export function LiveRoomSelectionScreen() {
             <Text style={styles.roomTitle}>{room.name}</Text>
             {!!room.description && <Text style={styles.description}>{room.description}</Text>}
             <Text style={styles.price}>{formatVnd(room.price)} / đêm</Text>
+            <LiveButton secondary title="So sánh giá" disabled={room.price == null || room.price <= 0}
+              onPress={() => compareRoom(room)} />
+            {comparisonRoomId === room.id && comparisonLoading && <LiveMessage text="Đang lấy giá từ Booking và Agoda…" loading />}
+            {comparisonRoomId === room.id && !!comparisonError && <LiveMessage text={comparisonError} />}
+            {comparisonRoomId === room.id && comparison && <View testID="live-price-comparison" style={styles.comparison}>
+              <Text style={styles.comparisonTitle}>So sánh {comparison.roomName}</Text>
+              <Text style={styles.hint}>{comparison.nights} đêm · {comparison.guests} khách · Giá đã gồm phí mô phỏng</Text>
+              {buildPriceComparisonRows(comparison).map((row) => <View key={row.provider} style={[styles.quote, row.bestValue && styles.bestQuote]}>
+                <View style={styles.quoteHeader}><Text style={styles.roomTitle}>{row.provider}</Text>
+                  {row.bestValue && <Text style={styles.bestLabel}>GIÁ TỐT NHẤT</Text>}</View>
+                <Text style={row.status === 'AVAILABLE' ? styles.price : styles.hint}>{row.totalText}</Text>
+                <Text style={styles.hint}>{row.detailText}</Text>
+              </View>)}
+            </View>}
             <LiveButton title="Chọn phòng này" disabled={room.price == null || room.price <= 0} onPress={() => {
               setTrip((current) => ({ ...current, accommodationId, roomId: room.id }));
               router.push('/booking/checkout');
@@ -157,4 +188,10 @@ const styles = StyleSheet.create({
   reviewRating: { color: COLORS.primary, fontSize: 17, marginBottom: 5 },
   room: { backgroundColor: COLORS.bgSurface, borderRadius: 18, padding: 18, marginBottom: 14, borderWidth: 1, borderColor: COLORS.borderLight },
   roomTitle: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 19, marginBottom: 8 },
+  comparison: { marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: COLORS.bgSecondary, gap: 10 },
+  comparisonTitle: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 18 },
+  quote: { padding: 12, borderRadius: 12, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderLight },
+  bestQuote: { borderColor: COLORS.primary, borderWidth: 2 },
+  quoteHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  bestLabel: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.bold, fontSize: 10 },
 });

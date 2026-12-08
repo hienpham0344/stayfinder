@@ -56,7 +56,8 @@ for path in JAVA.rglob('*.java'):
 
 ENUMS = {'UserRole': ['CUSTOMER','PARTNER','ADMIN'], 'AccommodationStatus': ['PENDING','ACTIVE','INACTIVE'],
          'BookingStatus': ['PENDING','CONFIRMED','CANCELLED','COMPLETED'], 'PaymentStatus': ['PENDING','SUCCESS','FAILED','REFUNDED'],
-         'RoomStatus': ['AVAILABLE','MAINTENANCE','UNAVAILABLE'], 'PartnerApplication.Status': ['PENDING','APPROVED','REJECTED']}
+         'RoomStatus': ['AVAILABLE','MAINTENANCE','UNAVAILABLE'], 'PriceProvider': ['STAYFINDER','BOOKING','AGODA'],
+         'PartnerApplication.Status': ['PENDING','APPROVED','REJECTED']}
 
 def schema(kind):
     kind = re.sub(r'\s+', '', kind)

@@ -7,6 +7,8 @@
 # Build & Test Outputs
 outputs/
 pnpm-lock.yaml
+MockServers/**/target/
+Frontend/node_modules.codex-backup/
 
 # Codex local project agents/config
 .codex/

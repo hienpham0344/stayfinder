@@ -85,6 +85,17 @@ export type ApiUser = {
 export type ApiAuth = { token: string; user: ApiUser };
 export type ApiFavorite = { id: string; accommodationId: string };
 export type ApiReview = { id: string; userId: string; bookingId: string; accommodationId: string; rating: number; comment: string; createdAt: string; hidden?: boolean };
+export type ApiPriceQuote = {
+  provider: 'STAYFINDER' | 'BOOKING' | 'AGODA'; status: 'AVAILABLE' | 'UNAVAILABLE';
+  pricePerNight: number | null; taxesAndFees: number | null; totalPrice: number | null;
+  currency: string; availableRooms: number | null; refundable: boolean; bestValue: boolean;
+  bookingUrl: string | null; message: string;
+};
+export type ApiPriceComparison = {
+  accommodationId: string; roomId: string; accommodationName: string; roomName: string;
+  checkIn: string; checkOut: string; rooms: number; guests: number; nights: number;
+  quotes: ApiPriceQuote[];
+};
 export type ApiRewardAccount = { points: number; currency: string; earnVndPerPoint: number };
 export type ApiRewardCatalog = { id: string; name: string; pointsCost: number; discountAmount: number; minSpend: number; validityDays: number };
 export type ApiRewardVoucher = { id: string; catalogId: string; discountAmount: number; status: string; expiresAt: string };
@@ -136,6 +147,8 @@ export const stayApi = {
   accommodation: (id: string) => apiRequest<ApiAccommodationDetail>(`/api/accommodations/${encodeURIComponent(id)}`),
   rooms: (id: string, checkIn: string, checkOut: string, guests: number) =>
     apiRequest<ApiRoom[]>(`/api/accommodations/${encodeURIComponent(id)}/rooms?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}`),
+  priceComparison: (accommodationId: string, roomId: string, checkIn: string, checkOut: string, rooms: number, guests: number) =>
+    apiRequest<ApiPriceComparison>(priceComparisonPath(accommodationId, roomId, checkIn, checkOut, rooms, guests)),
   favorites: (token: string) => apiRequest<ApiFavorite[]>('/api/favorites', { token }),
   addFavorite: (id: string, token: string) => apiRequest<ApiFavorite>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'PUT', token }),
   removeFavorite: (id: string, token: string) => apiRequest<null>(`/api/favorites/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
@@ -185,3 +198,8 @@ export const stayApi = {
   partnerPayments: (token: string, page = 0) =>
     apiRequest<ApiPage<ApiPayment>>(`/api/partner/payments?page=${page}&size=20`, { token }),
 };
+
+export function priceComparisonPath(accommodationId: string, roomId: string, checkIn: string, checkOut: string, rooms: number, guests: number): string {
+  const query = new URLSearchParams({ roomId, checkIn, checkOut, rooms: String(rooms), guests: String(guests) });
+  return `/api/accommodations/${encodeURIComponent(accommodationId)}/price-comparison?${query.toString()}`;
+}
