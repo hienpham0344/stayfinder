@@ -8,6 +8,7 @@ const mealPlans = ['ROOM_ONLY', 'BREAKFAST_INCLUDED', 'HALF_BOARD', 'FULL_BOARD'
 const emptyStatuses = ['TIMEOUT', 'SOLD_OUT', 'NOT_MAPPED', 'NOT_CONNECTED', 'NO_COMPARABLE_RATE', 'PROVIDER_ERROR'] as const;
 
 export type RoomOfferSearch = {
+  accommodationId?: string;
   roomId: string;
   checkIn: string;
   checkOut: string;
@@ -168,6 +169,40 @@ function isExpectedComparison(value: unknown, expected: RoomOfferSearch): value 
     && isRecord(sources) && isSourceResult(sources.BOOKING_COM) && isSourceResult(sources.AGODA);
 }
 
+function backendSource(quotes: unknown[], provider: 'BOOKING' | 'AGODA', quotedAt: string): SourceResult | null {
+  const quote = quotes.find((item) => isRecord(item) && item.provider === provider);
+  if (!isRecord(quote) || (quote.status !== 'AVAILABLE' && quote.status !== 'UNAVAILABLE')) return null;
+  if (quote.status === 'UNAVAILABLE') return { status: 'NO_COMPARABLE_RATE', offers: [] };
+  if (!Number.isSafeInteger(quote.totalPrice) || Number(quote.totalPrice) <= 0
+      || typeof quote.refundable !== 'boolean' || !isBookingUrl(quote.bookingUrl)) return null;
+  return {
+    status: 'AVAILABLE',
+    offers: [{
+      totalStayPrice: Number(quote.totalPrice),
+      mealPlan: 'ROOM_ONLY',
+      cancellationPolicy: quote.refundable ? 'Hoàn tiền theo chính sách đối tác' : 'Không hoàn tiền',
+      quotedAt,
+      bookingUrl: String(quote.bookingUrl),
+    }],
+  };
+}
+
+function mapStayFinderComparison(value: unknown, expected: RoomOfferSearch): ComparisonResponse | null {
+  if (!expected.accommodationId || !isRecord(value) || value.code !== 'SUCCESS' || typeof value.message !== 'string'
+      || !isRecord(value.result) || value.result.accommodationId !== expected.accommodationId
+      || value.result.roomId !== expected.roomId || value.result.checkIn !== expected.checkIn
+      || value.result.checkOut !== expected.checkOut || value.result.rooms !== expected.rooms
+      || value.result.guests !== expected.adults || !Array.isArray(value.result.quotes)) return null;
+  const quotedAt = new Date().toISOString();
+  const booking = backendSource(value.result.quotes, 'BOOKING', quotedAt);
+  const agoda = backendSource(value.result.quotes, 'AGODA', quotedAt);
+  if (!booking || !agoda) return null;
+  return {
+    code: 'SUCCESS', message: value.message,
+    result: { dataMode: 'MOCK', search: { ...expected }, sources: { BOOKING_COM: booking, AGODA: agoda } },
+  };
+}
+
 function offersUrl(search: RoomOfferSearch): string {
   let base: URL;
   try {
@@ -182,6 +217,13 @@ function offersUrl(search: RoomOfferSearch): string {
     checkIn: search.checkIn, checkOut: search.checkOut, adults: String(search.adults),
     rooms: String(search.rooms), currency: search.currency,
   });
+  if (search.accommodationId) {
+    query.delete('adults');
+    query.delete('currency');
+    query.set('roomId', search.roomId);
+    query.set('guests', String(search.adults));
+    return `${base.href.replace(/\/+$/, '')}/api/accommodations/${encodeURIComponent(search.accommodationId)}/price-comparison?${query}`;
+  }
   return `${base.href.replace(/\/+$/, '')}/api/rooms/${encodeURIComponent(search.roomId)}/offers?${query}`;
 }
 
@@ -207,6 +249,11 @@ export async function fetchRoomComparison(
     const message = isRecord(body) && typeof body.message === 'string' && body.message.trim()
       ? body.message : `Máy chủ so sánh giá trả lỗi HTTP ${response.status}.`;
     throw Object.assign(new Error(message), { status: response.status, code: isRecord(body) ? body.code : undefined });
+  }
+  if (search.accommodationId) {
+    const mapped = mapStayFinderComparison(body, search);
+    if (!mapped) throw new Error('Phản hồi so sánh giá không khớp yêu cầu hoặc sai định dạng.');
+    return mapped;
   }
   if (!isExpectedComparison(body, search)) throw new Error('Phản hồi so sánh giá không khớp yêu cầu hoặc sai định dạng.');
   return body;
