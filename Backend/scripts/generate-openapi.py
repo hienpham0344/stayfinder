@@ -57,7 +57,8 @@ for path in JAVA.rglob('*.java'):
 
 ENUMS = {'UserRole': ['CUSTOMER','PARTNER','ADMIN'], 'AccommodationStatus': ['PENDING','ACTIVE','INACTIVE'],
          'BookingStatus': ['PENDING','CONFIRMED','CANCELLED','COMPLETED'], 'PaymentStatus': ['PENDING','SUCCESS','FAILED','REFUNDED'],
-         'RoomStatus': ['AVAILABLE','MAINTENANCE','UNAVAILABLE'], 'PartnerApplication.Status': ['PENDING','APPROVED','REJECTED']}
+         'RoomStatus': ['AVAILABLE','MAINTENANCE','UNAVAILABLE'], 'PriceProvider': ['STAYFINDER','BOOKING','AGODA'],
+         'PartnerApplication.Status': ['PENDING','APPROVED','REJECTED']}
 
 ERROR_CODES = re.findall(r'^\s+([A-Z][A-Z_]*)\("', (JAVA / 'common/exception/ErrorCode.java').read_text(), re.M)
 for _path in sorted(JAVA.rglob('*.java')):

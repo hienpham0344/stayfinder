@@ -48,7 +48,7 @@ export function LiveRoomComparison({ visible, onClose, room, party, reason, onBo
 }) {
   return <ComparePricesModal visible={visible} onClose={onClose} roomName={room?.name ?? 'Phòng đã chọn'}
     mockRoom={room}
-    search={room ? { roomId: room.id, checkIn: party.checkIn, checkOut: party.checkOut, adults: party.guests, rooms: 1, currency: 'VND' } : null}
+    search={room ? { accommodationId: room.accommodationId, roomId: room.id, checkIn: party.checkIn, checkOut: party.checkOut, adults: party.guests, rooms: 1, currency: 'VND' } : null}
     unavailableReason={reason ?? 'Chưa có báo giá so sánh cho phòng này.'}
     onContinueBooking={room ? () => { onClose(); onBook(room); } : undefined} />;
 }
