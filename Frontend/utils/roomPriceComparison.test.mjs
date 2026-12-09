@@ -124,6 +124,34 @@ test('public GET prefers the price server, falls back to the shared base, and ac
   }
 });
 
+test('Spring live rooms use the backend aggregator and map Booking and Agoda quotes', async (t) => {
+  const service = await loadComparisonService(' ', 'http://shared.example/');
+  const liveSearch = { ...search, accommodationId: '11111111-1111-4111-8111-111111111111' };
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    code: 'SUCCESS', message: 'Success', result: {
+      accommodationId: liveSearch.accommodationId, roomId: liveSearch.roomId,
+      accommodationName: 'Villa Azure', roomName: 'Deluxe Ocean View',
+      checkIn: liveSearch.checkIn, checkOut: liveSearch.checkOut,
+      rooms: liveSearch.rooms, guests: liveSearch.adults, nights: 2,
+      quotes: [
+        { provider: 'STAYFINDER', status: 'AVAILABLE', totalPrice: 2_000_000, refundable: true, bookingUrl: null },
+        { provider: 'BOOKING', status: 'AVAILABLE', totalPrice: 2_195_000, refundable: true,
+          bookingUrl: 'https://mock.booking.local/quote' },
+        { provider: 'AGODA', status: 'AVAILABLE', totalPrice: 2_143_000, refundable: false,
+          bookingUrl: 'https://mock.agoda.local/quote' },
+      ],
+    },
+  }));
+
+  const response = await service.fetchRoomComparison(liveSearch, 'bothAvailable');
+  assert.equal(response.result.dataMode, 'MOCK');
+  assert.equal(response.result.sources.BOOKING_COM.offers[0].totalStayPrice, 2_195_000);
+  assert.equal(response.result.sources.AGODA.offers[0].totalStayPrice, 2_143_000);
+  assert.equal(response.result.sources.AGODA.offers[0].cancellationPolicy, 'Không hoàn tiền');
+  const [url] = transport.mock.calls[0].arguments;
+  assert.equal(url, `http://shared.example/api/accommodations/${liveSearch.accommodationId}/price-comparison?checkIn=2027-01-10&checkOut=2027-01-12&rooms=1&roomId=${liveSearch.roomId}&guests=2`);
+});
+
 test('two empty base URLs use the local scenario and allow cancellation without network access', async (t) => {
   const transport = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected HTTP request'));
   const service = await loadComparisonService('', '  ');

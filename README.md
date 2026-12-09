@@ -193,6 +193,20 @@ The Expo app sends requests to the Spring Boot REST API. The API enforces role a
 
 [OpenAPI contract](Backend/docs/openapi.yaml) · [Backend operations](Backend/docs/OPERATIONS.md) · [Frontend audit](Frontend/FRONTEND_AUDIT.md) · [MIT license](LICENSE)
 
+## Mock price providers
+
+Run Booking.com and Agoda in separate terminals before using live price comparison:
+
+```powershell
+cd MockServers
+.\mvnw.cmd -pl booking spring-boot:run
+.\mvnw.cmd -pl agoda spring-boot:run
+```
+
+Booking listens on port `8091` and Agoda on `8092`. Backend defaults to those addresses; override them with
+`BOOKING_API_BASE_URL` and `AGODA_API_BASE_URL` in the local `Backend/.env`. See [MockServers/README.md](MockServers/README.md)
+for the quote contract and example payload.
+
 ## Manual frontend verification
 
 <details>
