@@ -22,8 +22,8 @@ public class HttpPriceProviderGateway implements PriceProviderGateway {
     private final Map<PriceProvider, RestClient> clients;
 
     public HttpPriceProviderGateway(
-            @Value("${price-providers.booking.base-url}") String bookingBaseUrl,
-            @Value("${price-providers.agoda.base-url}") String agodaBaseUrl) {
+            @Value("${price-providers.booking.base-url:http://localhost:8091}") String bookingBaseUrl,
+            @Value("${price-providers.agoda.base-url:http://localhost:8092}") String agodaBaseUrl) {
         clients = Map.of(
                 PriceProvider.BOOKING, client(bookingBaseUrl),
                 PriceProvider.AGODA, client(agodaBaseUrl));
