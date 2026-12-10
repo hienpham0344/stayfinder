@@ -2,20 +2,43 @@
 
 ## Chạy bằng một lệnh trên máy hiện tại
 
-Từ thư mục gốc, chạy `bash dev.sh`. Lệnh khởi động PostgreSQL, Spring Boot, Expo web và trang thanh toán SePay sandbox. Lần đầu, đăng nhập SePay theo mã mà CLI hiển thị và cấp quyền. Tài khoản SePay cần bật Test Mode. Lệnh tự cấu hình tài khoản ngân hàng thử, webhook và relay. Dữ liệu cùng phiên CLI nằm trong `.local/stayfinder` và được giữ lại khi chạy lần sau.
+Từ thư mục gốc, chạy `bash dev.sh`. Lệnh tự động khởi động **6 tiến trình cục bộ** với luồng so sánh giá trực tiếp qua Backend (`STAYFINDER`, `Booking.com`, `Agoda`) và thanh toán SePay sandbox:
 
-1. Mở [app](http://127.0.0.1:49519), đăng ký tài khoản rồi tìm **River Hotel · Demo** hoặc **Azure Villa · Demo**.
-2. Chọn ngày tương lai và phòng còn trống. Trong **So sánh giá**, thử **Cả hai có giá** và **Agoda chưa trả giá**.
-3. Bấm **Tiếp tục đặt với StayFinder**, giữ phòng rồi tạo mã thanh toán SePay.
-4. Mở [trang thanh toán sandbox](http://127.0.0.1:49518), chọn đúng mã đơn và gửi giao dịch thử lên SePay. Trở lại app để xem đơn chuyển sang đã xác nhận.
+| Tiến trình | Cổng / Địa chỉ | Chức năng |
+| --- | --- | --- |
+| `PostgreSQL` | `127.0.0.1:49516` | Cơ sở dữ liệu `stayfinder_demo` riêng trong `.local/stayfinder`, tự chạy migration và nạp `scripts/dev-seed.sql` |
+| `StayFinder API` | `http://127.0.0.1:49517` | Spring Boot REST API tổng hợp giá (`STAYFINDER`, `Booking.com`, `Agoda`), giữ phòng, khuyến mãi và đối soát SePay |
+| `Booking.com Mock` | `http://127.0.0.1:8091` | Dịch vụ báo giá OTA mô phỏng Booking.com (`MockServers/booking`) |
+| `Agoda Mock` | `http://127.0.0.1:8092` | Dịch vụ báo giá OTA mô phỏng Agoda (`MockServers/agoda`) |
+| `SePay Sandbox Simulator + Relay` | `http://127.0.0.1:49518` | Trang mô phỏng thanh toán SePay kết hợp tiến trình CLI relay chuyển tiếp webhook có chữ ký về API `:49517` |
+| `Expo Web` | `http://127.0.0.1:49519` | Ứng dụng web cho cả 3 vai trò (`CUSTOMER`, `PARTNER`, `ADMIN`), kết nối trực tiếp `http://127.0.0.1:49517` |
 
-Giá so sánh là dữ liệu mẫu. Tổng tiền đặt phòng được Spring tính theo phòng và ngày đã chọn. Trang thanh toán gọi CLI SePay chính thức để tạo giao dịch sandbox. CLI relay nhận webhook có chữ ký từ SePay và chuyển tới backend trên máy. Kết nối sandbox cần Internet. [Chi tiết luồng sandbox](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery)
+Lần đầu chạy, đăng nhập SePay theo mã thiết bị mà CLI hiển thị và cấp quyền (tài khoản SePay cần bật **Test Mode**). Lệnh tự cấu hình tài khoản ngân hàng thử, webhook có chữ ký và relay; dữ liệu cùng phiên CLI nằm trong `.local/stayfinder` và được giữ lại cho các lần chạy sau. Kết nối SePay sandbox cần Internet. [Chi tiết luồng sandbox](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery)
 
-Nhấn Ctrl+C ở terminal để dừng. Dùng `bash dev.sh --check` để kiểm tra công cụ hoặc `bash dev.sh --no-open` để khởi động mà không mở trình duyệt. Nếu phòng đã được đặt cho khoảng ngày đang chọn, chọn phòng khác hoặc đổi ngày.
+### Tài khoản & dữ liệu demo có sẵn (`scripts/dev-seed.sql`)
+
+Khi chạy `bash dev.sh`, hệ thống nạp sẵn 3 tài khoản theo đúng 3 vai trò cùng 2 chỗ nghỉ đang hoạt động (**River Hotel · Demo** tại Hoàn Kiếm, Hà Nội và **Azure Villa · Demo** tại Sơn Trà, Đà Nẵng — tổng cộng 6 phòng) để giảng viên/hội đồng UIT chấm ngay mà không cần chạy SQL thủ công:
+
+| Vai trò | Email đăng nhập | Mật khẩu | Dữ liệu & luồng chấm điểm có sẵn |
+| --- | --- | --- | --- |
+| `CUSTOMER` | `customer.demo@stayfinder.local` | `StayFinder@2026` | Có sẵn 1 đơn `COMPLETED` (đã thanh toán `2,000,000 VND`) tại **River Hotel · Demo** để chấm ngay luồng **Đánh giá/Review** mà không cần chờ qua `12:00` trưa ngày trả phòng; thử gợi ý trang chủ, sắp xếp tìm kiếm, so sánh giá và đặt phòng mới. |
+| `PARTNER` | `partner.demo@stayfinder.local` | `StayFinder@2026` | Quản lý **River Hotel · Demo** & **Azure Villa · Demo**, có sẵn mã khuyến mãi **`RIVER15`** giảm `15%` cho đơn từ `500,000 VND` (tối đa 100 lượt, hạn 365 ngày) tại **River Hotel · Demo**, theo dõi đơn đặt và **phản hồi review** tại mục **Đánh giá từ khách**. |
+| `ADMIN` | `admin.demo@stayfinder.local` | `StayFinder@2026` | Duyệt hồ sơ đối tác và chỗ nghỉ chờ duyệt, kiểm duyệt review tại **Hàng đợi kiểm duyệt**, quản lý tài khoản, xem thống kê **Tổng quan** và tra cứu sổ cái giao dịch tại tab **Đơn đặt & Thanh toán** (`/admin/bookings`). |
+
+### Trình tự chấm nhanh trên `bash dev.sh`
+
+1. Mở [Expo Web](http://127.0.0.1:49519) và đăng nhập `customer.demo@stayfinder.local` / `StayFinder@2026`. Tại **Trang chủ**, kiểm tra mục **"Gợi ý dành cho bạn"**; sang **Tìm kiếm**, thử thanh sắp xếp trực tiếp (**Mới nhất**, **Giá thấp → cao**, **Giá cao → thấp**, **Tên A → Z**) và mở **River Hotel · Demo** hoặc **Azure Villa · Demo**.
+2. Chọn ngày ở tương lai (1 phòng) và bấm **So sánh giá**. Backend truy vấn song song `Booking.com Mock (:8091)` và `Agoda Mock (:8092)` để đối chiếu trực tiếp với giá **`STAYFINDER`** (hiển thị trạng thái từng nguồn và nút **"Thử lại"** nếu máy chủ báo giá phản hồi chậm hoặc lỗi mạng).
+3. Bấm **Tiếp tục đặt với StayFinder**, áp mã khuyến mãi **`RIVER15`** (với đơn tại **River Hotel · Demo** từ `500,000 VND`), giữ phòng và tạo mã thanh toán SePay. Ngay trên màn hình Checkout, bấm nút tắt **"Mở trang mô phỏng SePay Sandbox (:49518)"** (hoặc mở [trang thanh toán sandbox](http://127.0.0.1:49518)), chọn đúng mã đơn và gửi giao dịch thử. Trở lại app để xem đơn tự chuyển sang `CONFIRMED`.
+4. Vào danh sách đặt phòng của `customer.demo@stayfinder.local`, mở đơn `COMPLETED` tại **River Hotel · Demo** để gửi đánh giá sao và nhận xét. Đăng nhập `partner.demo@stayfinder.local` để phản hồi review, quản lý mã `RIVER15` và kiểm tra đơn mới; sau đó đăng nhập `admin.demo@stayfinder.local` để kiểm duyệt nội dung và đối chiếu đơn/thanh toán tại tab **"Đơn đặt & Thanh toán"**.
+
+Nhấn `Ctrl+C` ở terminal để dừng toàn bộ 6 tiến trình. Dùng `bash dev.sh --check` để kiểm tra công cụ (`Java 21`, `PostgreSQL`, `Node`, `Maven`, `Expo`, `SePay CLI`) hoặc `bash dev.sh --no-open` để khởi động mà không tự mở trình duyệt. Nếu phòng đã được giữ/đặt cho khoảng ngày đang chọn, hãy chọn phòng khác hoặc đổi ngày.
 
 ## 1. Chuẩn bị môi trường demo
 
-Cần Node.js 22 LTS (22.13+), Java 21, PostgreSQL 16+, `psql` và `openssl`. Chạy các lệnh sau tại thư mục gốc. Dùng một cơ sở dữ liệu cục bộ, trống, mang tên `stayfinder_demo`. Nếu đã có PostgreSQL, tạo database này và cấu hình biến kết nối cho `psql`. Có thể dùng Docker cho một PostgreSQL riêng như sau:
+> **Lưu ý:** Mục 1 và Mục 2 hướng dẫn **khởi tạo thủ công từ cơ sở dữ liệu trống (`stayfinder_demo`)** bằng `Backend/scripts/setup-demo-database.sh` khi không dùng bộ tài khoản/chỗ nghỉ dựng sẵn của `bash dev.sh`.
+
+Cần Node.js 22 LTS (22.13+), Java 21, PostgreSQL 16+, `psql` và `openssl`. Chạy các lệnh sau tại thư mục gốc với một cơ sở dữ liệu cục bộ, trống mang tên `stayfinder_demo`. Nếu chưa có PostgreSQL cục bộ, có thể khởi chạy nhanh bằng Docker:
 
 ```bash
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -26,7 +49,7 @@ docker run --name stayfinder-demo-db --detach \
 docker exec stayfinder-demo-db pg_isready -U stayfinder_demo -d stayfinder_demo
 ```
 
-Khi PostgreSQL đã sẵn sàng, chạy migration và seed danh mục chỗ nghỉ, loại phòng, tiện nghi. Script từ chối host ngoài loopback và database đã có dữ liệu.
+Khi PostgreSQL đã sẵn sàng, chạy migration và seed danh mục loại hình chỗ nghỉ, loại phòng, tiện nghi cơ bản (script từ chối host ngoài loopback và database đã có bảng dữ liệu):
 
 ```bash
 export PGHOST=127.0.0.1 PGPORT=55438 PGUSER=stayfinder_demo
@@ -34,33 +57,46 @@ export PGPASSWORD="$POSTGRES_PASSWORD"  # Với PostgreSQL có sẵn, dùng mậ
 bash Backend/scripts/setup-demo-database.sh
 ```
 
-Chạy backend trong cùng terminal. Dùng cổng đã cấu hình ở trên và giữ bí mật trong môi trường cục bộ. Khi chạy demo SePay, nạp `SEPAY_BANK_ACCOUNT_NUMBER` và `SEPAY_WEBHOOK_SECRET` từ cấu hình sandbox riêng trước khi khởi động; theo [hướng dẫn relay sandbox](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery).
+Để sử dụng luồng **So sánh giá trực tiếp** qua Backend, mở hai terminal riêng để chạy hai dịch vụ `MockServers` (`Booking.com :8091` và `Agoda :8092`). Trên Windows PowerShell, thay `./mvnw` bằng `.\mvnw.cmd`:
+
+```bash
+(cd MockServers && ./mvnw -pl booking spring-boot:run)
+```
+
+```bash
+(cd MockServers && ./mvnw -pl agoda spring-boot:run)
+```
+
+Chạy Backend ở terminal đã nạp biến môi trường database. Backend mặc định trỏ `BOOKING_API_BASE_URL=http://localhost:8091` và `AGODA_API_BASE_URL=http://localhost:8092`. Khi trình diễn thanh toán SePay thủ công, nạp thêm `SEPAY_BANK_ACCOUNT_NUMBER` và `SEPAY_WEBHOOK_SECRET` từ cấu hình sandbox riêng trước khi khởi động theo [hướng dẫn relay sandbox](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery):
 
 ```bash
 export SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:$PGPORT/stayfinder_demo"
 export SPRING_DATASOURCE_USERNAME="$PGUSER" SPRING_DATASOURCE_PASSWORD="$PGPASSWORD"
 export JWT_SECRET_BASE64="$(openssl rand -base64 32)"
 export CORS_ALLOWED_ORIGINS=http://localhost:8081,http://localhost:8082
-(cd Backend && bash ./mvnw spring-boot:run)
+(cd Backend && ./mvnw spring-boot:run)
 ```
 
-Ở terminal khác, kiểm tra health rồi chạy frontend. Với thiết bị Android thật, dùng địa chỉ LAN phù hợp với thiết bị. Với trình giả lập Android, có thể dùng `http://10.0.2.2:8080`.
+Ở terminal khác, kiểm tra health rồi chạy Frontend. Đặt `EXPO_PUBLIC_PRICE_API_BASE_URL=http://127.0.0.1:8080` để gọi API tổng hợp giá thật trên Backend (kết nối `MockServers` `:8091` và `:8092`), hoặc đổi thành `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` nếu muốn mô phỏng ngoại tuyến ngay trên trình duyệt (chuyển nhanh giữa **Cả hai có giá** và **Agoda chưa trả giá** khi không bật `MockServers`). Với thiết bị Android thật, dùng địa chỉ LAN của máy; với trình giả lập Android, dùng `http://10.0.2.2:8080`:
 
 ```bash
 curl --fail http://127.0.0.1:8080/actuator/health
 (cd Frontend && npm ci && \
-  EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080 EXPO_PUBLIC_PRICE_API_BASE_URL=mock \
+  EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080 \
+  EXPO_PUBLIC_PRICE_API_BASE_URL=http://127.0.0.1:8080 \
   npm run web -- --host localhost --port 8081)
 ```
 
-Mở `http://localhost:8081`, chọn phòng còn trống và ngày ở rồi bấm **So sánh giá**. Với `mock`, bạn có thể đổi giữa **Cả hai có giá** và **Agoda chưa trả giá**. Chọn **Tiếp tục đặt với StayFinder** để giữ phòng và tạo mã SePay theo giá do Spring tính.
+Mở `http://localhost:8081`, chọn phòng còn trống và ngày ở rồi bấm **So sánh giá** để kiểm tra bảng đối chiếu `STAYFINDER` với `Booking.com` và `Agoda` (kèm nút **"Thử lại"** khi thử tắt một mock server). Chọn **Tiếp tục đặt với StayFinder** để giữ phòng và tạo mã SePay theo giá VND do Spring tính.
 
 ## 2. Chuẩn bị ba vai trò và dữ liệu
 
-1. Đăng ký ba tài khoản demo bằng giao diện. Dùng địa chỉ riêng cho Admin, người sẽ nộp hồ sơ Partner, và khách đặt phòng.
-2. Khởi tạo Admin một lần bằng quyền quản trị database demo. Trong một terminal có `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` của database demo, nhập chính xác email đã đăng ký. Lệnh chỉ tác động tài khoản khớp email nếu database là `stayfinder_demo` và chưa có Admin. Sau khi nhận `UPDATE 1`, đăng nhập lại.
-3. Từ hồ sơ của tài khoản ứng viên, nhập tên doanh nghiệp và mô tả, rồi gửi hồ sơ đối tác. Đăng nhập Admin, mở **Hàng đợi kiểm duyệt**, duyệt hồ sơ và đăng nhập lại bằng tài khoản Partner để nhận phiên với quyền mới.
-4. Partner tạo chỗ nghỉ và một phòng sử dụng danh mục đã seed. Chọn phòng `AVAILABLE`, giá nguyên VND và sức chứa ít nhất hai khách. Admin duyệt chỗ nghỉ sau lần chỉnh sửa phòng cuối cùng. Khách tìm theo tên chỗ nghỉ và chọn ngày ở tương lai.
+> **Chỉ áp dụng khi khởi tạo database trống thủ công (`setup-demo-database.sh`):** Đoạn lệnh SQL nâng quyền `admin` dưới đây dùng cho database vừa tạo ở Mục 1 khi chưa có tài khoản quản trị nào (`NOT EXISTS (SELECT FROM public.users WHERE role = 'admin')`). Nếu chạy bằng `bash dev.sh`, `scripts/dev-seed.sql` đã tạo sẵn đủ 3 tài khoản `admin.demo@stayfinder.local`, `partner.demo@stayfinder.local` và `customer.demo@stayfinder.local` nên không cần bước này.
+
+1. Đăng ký ba tài khoản demo bằng giao diện. Dùng địa chỉ email riêng cho Admin, người sẽ nộp hồ sơ Partner, và khách đặt phòng.
+2. Khởi tạo Admin một lần bằng quyền quản trị database demo. Trong terminal có `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` của `stayfinder_demo`, nhập chính xác email Admin vừa đăng ký. Lệnh chỉ cập nhật tài khoản khớp email khi database là `stayfinder_demo` và chưa tồn tại Admin nào. Sau khi nhận `UPDATE 1`, đăng nhập lại.
+3. Từ hồ sơ của tài khoản ứng viên, nhập tên doanh nghiệp và mô tả rồi gửi hồ sơ đối tác. Đăng nhập Admin, mở **Hàng đợi kiểm duyệt**, duyệt hồ sơ và đăng nhập lại bằng tài khoản Partner để nhận phiên với quyền mới.
+4. Partner tạo chỗ nghỉ, thêm phòng `AVAILABLE` (giá nguyên VND, sức chứa ít nhất 2 khách) và cấu hình **Mã khuyến mãi** nếu cần. Admin duyệt chỗ nghỉ sau lần chỉnh sửa phòng cuối cùng. Khách tìm theo tên chỗ nghỉ và chọn ngày ở tương lai.
 
 ```bash
 read -r -p 'Email Admin đã đăng ký trong database demo: ' demo_admin_email
@@ -75,26 +111,27 @@ WHERE current_database() = 'stayfinder_demo'
 SQL
 ```
 
-Hợp đồng payload và mã phản hồi nằm trong [OpenAPI](Backend/docs/openapi.yaml). Dùng phiên trình duyệt riêng cho từng vai trò để chuyển cảnh khi bảo vệ. Chuẩn bị một chỗ nghỉ đã duyệt từ trước để có sẵn dữ liệu khi trình diễn thanh toán, sau đó tạo một chỗ nghỉ khác để minh họa kiểm duyệt.
+Hợp đồng payload và mã phản hồi nằm trong [OpenAPI](Backend/docs/openapi.yaml). Dùng phiên trình duyệt riêng cho từng vai trò để chuyển cảnh mượt khi bảo vệ.
 
 ## 3. Kịch bản trình diễn và bằng chứng
 
 | Kịch bản | Điều cần quan sát |
 | --- | --- |
-| Phân quyền | Đăng ký tạo `CUSTOMER`. Admin duyệt hồ sơ. Partner đăng nhập lại rồi mở dashboard và xem đúng các chỗ nghỉ thuộc tài khoản của mình. |
-| Chuẩn bị phòng | Partner thêm phòng. Admin thấy chỗ nghỉ chờ duyệt. Khách thấy chỗ nghỉ trong kết quả tìm kiếm sau khi đã duyệt. |
-| Thanh toán thành công | Khách tạo booking, kiểm tra tổng tiền VND rồi tạo mã SePay. Dùng CLI sandbox và relay theo runbook để mô phỏng đúng số tiền. Booking chuyển `CONFIRMED`, Partner thấy đơn trong danh sách và Admin kiểm tra thống kê. |
-| Đơn hết hạn | Tạo đơn thứ hai, chờ hết hạn giữ chỗ, rồi kiểm tra đơn chuyển `CANCELLED` và checkout ngừng hiển thị hướng dẫn chuyển khoản. Có thể đặt cấu hình `STAYFINDER_BOOKING_HOLD_MINUTES=1` cho buổi diễn tập riêng để rút ngắn thời gian chờ. |
-| Tranh cùng một phòng | Chạy ca `ownershipCapacityAndConcurrentBookingAreEnforcedByPostgres`. Hai yêu cầu cùng khoảng ngày chỉ tạo một booking, yêu cầu còn lại nhận HTTP 409. |
-| Lặp webhook | Chạy ca tích hợp webhook của backend hoặc phát lại cùng giao dịch sandbox theo runbook. Kiểm tra số payment thành công và thay đổi trạng thái sau lần phát lại. |
+| Phân quyền & 3 workspace | Đăng ký mới tạo `CUSTOMER`. Admin duyệt hồ sơ đối tác, Partner đăng nhập lại và chỉ quản lý đúng chỗ nghỉ thuộc tài khoản của mình; Admin xem toàn hệ thống và tab **Đơn đặt & Thanh toán**. |
+| Khám phá, sắp xếp & so sánh giá | Trang chủ hiển thị **"Gợi ý dành cho bạn"**; trang Tìm kiếm sắp xếp theo **Mới nhất**, **Giá thấp → cao**, **Giá cao → thấp**, **Tên A → Z**; bảng **So sánh giá** đối chiếu `STAYFINDER` với `Booking.com` (`:8091`) và `Agoda` (`:8092`) và cho phép bấm **"Thử lại"** khi gặp lỗi/timeout. |
+| Khuyến mãi & thanh toán SePay | Khách áp mã `RIVER15` (giảm 15% cho đơn từ `500,000 VND` tại `River Hotel · Demo`), tạo booking `PENDING` và mở nhanh SePay Sandbox (`http://127.0.0.1:49518`) ngay từ Checkout để gửi giao dịch đúng số tiền. Booking chuyển `CONFIRMED`, Partner thấy đơn mới và Admin kiểm tra trong **Tổng quan** cùng **Đơn đặt & Thanh toán**. |
+| Đánh giá, phản hồi & kiểm duyệt | Với `customer.demo@stayfinder.local`, mở ngay đơn `COMPLETED` có sẵn tại `River Hotel · Demo` để gửi đánh giá mà không phải đợi sau `12:00` trưa ngày trả phòng; Partner phản hồi tại **Đánh giá từ khách** và Admin ẩn/hiện tại **Hàng đợi kiểm duyệt**. |
+| Đơn hết hạn | Tạo đơn thứ hai, chờ hết hạn giữ chỗ rồi kiểm tra đơn chuyển `CANCELLED` và Checkout ngừng hiển thị hướng dẫn chuyển khoản. Có thể đặt cấu hình `stayfinder.booking.hold-minutes=1` (`STAYFINDER_BOOKING_HOLD_MINUTES=1`) cho buổi diễn tập riêng để rút ngắn thời gian chờ. |
+| Tranh cùng một phòng | Chạy ca `ownershipCapacityAndConcurrentBookingAreEnforcedByPostgres`. Hai yêu cầu đặt trùng khoảng ngày trên cùng phòng vật lý chỉ tạo một booking, yêu cầu còn lại nhận HTTP `409`. |
+| Lặp webhook | Chạy ca tích hợp webhook của Backend hoặc phát lại cùng giao dịch sandbox theo runbook. Giao dịch chỉ được ghi nhận một lần, không nhân đôi payment hay điểm thưởng. |
 
-Tách cơ sở dữ liệu kiểm thử `stayfinder_test` khỏi `stayfinder_demo`. Nếu dùng container ở trên, có thể tạo database thứ hai bằng `docker exec stayfinder-demo-db createdb -U stayfinder_demo stayfinder_test`. Dùng lại các biến `PG*` của container để chạy:
+Tách cơ sở dữ liệu kiểm thử `stayfinder_test` khỏi `stayfinder_demo`. Nếu dùng container Docker ở Mục 1, tạo database thứ hai bằng `docker exec stayfinder-demo-db createdb -U stayfinder_demo stayfinder_test` và dùng lại các biến `PG*` để chạy:
 
 ```bash
 bash Backend/scripts/test-database.sh
 ```
 
-Giữ báo cáo Maven và ảnh trạng thái booking đã che thông tin tài khoản, token và dữ liệu người dùng. Lưu kết quả theo commit đã demo. Chế độ USD chạy khi không có API URL và mô phỏng dữ liệu khách. Bằng chứng API, PostgreSQL và SePay thuộc kịch bản VND riêng. Hai chức năng mô phỏng trong chế độ demo là so sánh nguồn giá bên ngoài và các phương thức thanh toán ngoài SePay.
+Giữ báo cáo Maven và ảnh chụp trạng thái booking đã che thông tin tài khoản thật, token và bí mật cấu hình; lưu bằng chứng theo đúng commit bảo vệ. Chế độ USD chạy khi để trống `EXPO_PUBLIC_API_BASE_URL` và chỉ mô phỏng dữ liệu trên trình duyệt. Trong chế độ VND kết nối Backend, giá OTA đến từ `MockServers` cục bộ (`:8091`, `:8092`) qua bộ tổng hợp của Spring Boot (hoặc mô phỏng tại client khi đặt `EXPO_PUBLIC_PRICE_API_BASE_URL=mock`), còn thanh toán thực hiện qua SePay sandbox.
 
 ## 4. Sơ đồ dùng khi bảo vệ
 

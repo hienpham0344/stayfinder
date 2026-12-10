@@ -1,6 +1,6 @@
 # StayFinder
 
-StayFinder is an accommodation booking app with a mobile guest experience and separate workspaces for property partners and administrators. Guests search by where they want to stay, their travel dates, and how many people are going. Partners manage the rooms guests can book. Admins approve what goes into the public catalog. At checkout, the backend holds the room while it waits for payment confirmation from SePay.
+StayFinder is an accommodation booking app with a mobile guest experience and separate workspaces for property partners and administrators. Guests discover recommendations, sort and filter stays, compare direct StayFinder rates against OTA quotes, apply partner promotions and reward vouchers, and pay through SePay sandbox while the backend holds the room. Partners manage properties, room rates, promo codes, bookings, and review replies. Admins approve partner applications and listings, moderate reviews, and inspect platform-wide bookings and payments.
 
 [Quick start](#quick-start) · [How a booking works](#how-a-booking-works) · [Guest experience](#guest-experience) · [Partner workspace](#partner-workspace) · [Admin workspace](#admin-workspace) · [Full sandbox setup](#run-all-three-roles)
 
@@ -16,17 +16,36 @@ In the web demo, open **Search → Villa Azure Retreat → So sánh giá**. For 
 
 ## Quick start
 
-To start the local full-stack setup on this machine, run from the repository root.
+To start the complete local stack on this machine, run from the repository root:
 
 ```bash
 bash dev.sh
 ```
 
-The launcher starts an isolated PostgreSQL database, Spring Boot and Expo web, seeds **River Hotel · Demo** and **Azure Villa · Demo** with six rooms, and opens [the app](http://127.0.0.1:49519). Booking.com and Agoda use local mock prices. On the first run, approve the official SePay CLI device login with your SePay account and enable Test Mode for your company. The launcher prepares a sandbox bank account and signed webhook and starts the CLI relay to the local backend. [SePay sandbox requirements](https://developer.sepay.vn/en/agents/cli/bat-dau-nhanh)
+The launcher starts **6 local processes** with live Backend price comparison (`STAYFINDER`, `Booking.com`, `Agoda`), seeds **River Hotel · Demo** and **Azure Villa · Demo** (six rooms total) plus three ready-to-use role accounts via `scripts/dev-seed.sql`, and opens [the app](http://127.0.0.1:49519):
 
-Register a customer account, select future dates and book a room. After creating the SePay payment code, open [the sandbox payment page](http://127.0.0.1:49518) and submit the test payment for that booking. The page creates the transaction through the official SePay CLI. SePay delivers its signed webhook through the local relay and the app displays the resulting confirmation. [Sandbox runbook](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery)
+| Process | Address / Port | Purpose |
+| --- | --- | --- |
+| `PostgreSQL` | `127.0.0.1:49516` | Isolated `stayfinder_demo` database under `.local/stayfinder` with migrations and `scripts/dev-seed.sql` |
+| `StayFinder API` | `http://127.0.0.1:49517` | Spring Boot REST API for catalog, live price comparison, room holds, promotions, rewards, and SePay webhooks |
+| `Booking.com Mock` | `http://127.0.0.1:8091` | Local Spring Boot OTA quote simulator (`MockServers/booking`) |
+| `Agoda Mock` | `http://127.0.0.1:8092` | Local Spring Boot OTA quote simulator (`MockServers/agoda`) |
+| `SePay Sandbox Simulator + Relay` | `http://127.0.0.1:49518` | Local SePay sandbox payment simulator paired with the official SePay CLI signed-webhook relay |
+| `Expo Web` | `http://127.0.0.1:49519` | Web interface for `CUSTOMER`, `PARTNER`, and `ADMIN` connected to `http://127.0.0.1:49517` |
 
-Use Ctrl+C to stop the services. Accounts, bookings and the CLI session persist in the ignored `.local/stayfinder` directory. `bash dev.sh --check` checks prerequisites. `bash dev.sh --no-open` starts the services without opening the app browser. The launcher uses Node dependencies already installed in `Frontend/node_modules`, Java 21, PostgreSQL 16 and SePay CLI available on this machine or in the repository's verification runtime cache. SePay sandbox needs an internet connection.
+On the first run, approve the official SePay CLI device login with your SePay account and enable Test Mode for your company. The launcher prepares a sandbox bank account and signed webhook and starts the CLI relay to the local backend. [SePay sandbox requirements](https://developer.sepay.vn/en/agents/cli/bat-dau-nhanh)
+
+### Seeded demo accounts (`scripts/dev-seed.sql`)
+
+| Role | Email | Password | Pre-seeded data & workflows |
+| --- | --- | --- | --- |
+| `CUSTOMER` | `customer.demo@stayfinder.local` | `StayFinder@2026` | Includes 1 `COMPLETED` booking (`2,000,000 VND`) at **River Hotel · Demo** so post-stay rating/review can be tested immediately without waiting past `12:00` noon on check-out day. |
+| `PARTNER` | `partner.demo@stayfinder.local` | `StayFinder@2026` | Manages **River Hotel · Demo** and **Azure Villa · Demo** (6 rooms), active promo code **`RIVER15`** (`15%` off orders from `500,000 VND` at **River Hotel · Demo**), bookings, and customer review replies. |
+| `ADMIN` | `admin.demo@stayfinder.local` | `StayFinder@2026` | Approves partner applications and pending listings, moderates reviews, inspects platform analytics, and audits orders/payments in the **Đơn đặt & Thanh toán** (`/admin/bookings`) tab. |
+
+Sign in as `customer.demo@stayfinder.local` (or register a new account), pick future dates, compare live `STAYFINDER` vs `Booking.com` and `Agoda` quotes, apply **`RIVER15`** on **River Hotel · Demo**, and create a SePay payment code. From Checkout, click **"Mở trang mô phỏng SePay Sandbox (:49518)"** (or open [the sandbox payment page](http://127.0.0.1:49518)) and submit the test payment for that booking. The page creates the transaction through the official SePay CLI, SePay delivers its signed webhook through the local relay, and the app updates the reservation to `CONFIRMED`. [Sandbox runbook](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery) · [Vietnamese UIT defense guide](DEMO.md)
+
+Use `Ctrl+C` to stop all 6 processes. Accounts, bookings, and the CLI session persist in the ignored `.local/stayfinder` directory. `bash dev.sh --check` checks prerequisites (`Java 21`, `PostgreSQL`, `Node`, `Maven`, `Expo`, `SePay CLI`). `bash dev.sh --no-open` starts the services without opening a browser window. SePay sandbox requires an internet connection.
 
 ### Frontend demo
 
@@ -42,26 +61,26 @@ Open [localhost:8081](http://localhost:8081) with `EXPO_PUBLIC_API_BASE_URL` uns
 
 ### Connect a price server
 
-Set the following public origins in `Frontend/.env.local` and restart Expo. Re-export static web builds after changing either value.
+Set the following public origins in `Frontend/.env.local` (or environment variables) and restart Expo. Re-export static web builds after changing either value.
 
 | Configuration | Catalog | Room price comparison |
 | --- | --- | --- |
-| Both URLs empty | Demo catalog | Local mock with both-price and Agoda-timeout controls |
-| Only `EXPO_PUBLIC_PRICE_API_BASE_URL` set | Demo catalog | Your price server, using the contract fixture room ID for Villa Azure’s Deluxe Ocean View |
-| Only `EXPO_PUBLIC_API_BASE_URL` set | Spring Boot | The same origin, which must serve or proxy the offers endpoint |
-| Spring URL and `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` | Spring Boot | Local Booking.com and Agoda samples for the selected Spring room and dates |
-| Both set to HTTP(S) origins | Spring Boot | The separate price server, using the actual room UUID from Spring Boot |
+| Both URLs empty | Demo catalog | Offline client mock with **Cả hai có giá** and **Agoda chưa trả giá** controls |
+| Only `EXPO_PUBLIC_PRICE_API_BASE_URL` set | Demo catalog | Standalone price server (`/api/rooms/{roomId}/offers`), using the built-in client fixture room ID (`7bc99018-65e4-4b22-aad6-ca067f209749` in `Frontend/services/roomPriceComparison.ts`) for Villa Azure's Deluxe Ocean View |
+| `EXPO_PUBLIC_API_BASE_URL` set and `EXPO_PUBLIC_PRICE_API_BASE_URL` empty or set to the same Backend URL | Spring Boot | Live Backend price comparison (`/api/accommodations/{accommodationId}/price-comparison`) aggregating `STAYFINDER` with parallel `Booking.com` (`:8091`) and `Agoda` (`:8092`) quotes |
+| Spring URL and `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` | Spring Boot | Offline client-side Booking.com and Agoda simulation for the selected Spring room and dates |
+| Both set to distinct HTTP(S) origins | Spring Boot | Custom price server origin queried with the Spring accommodation and room UUIDs |
 
 ```dotenv
-EXPO_PUBLIC_API_BASE_URL=http://localhost:8080
-EXPO_PUBLIC_PRICE_API_BASE_URL=mock
+EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080
+EXPO_PUBLIC_PRICE_API_BASE_URL=http://127.0.0.1:8080
 ```
 
-With `mock`, open an available room and select **So sánh giá**. Switch between **Cả hai có giá** and **Agoda chưa trả giá**. Select **Tiếp tục đặt với StayFinder** to book at the StayFinder price. When the price server is ready, replace `mock` with its origin (for example `http://localhost:8090`) and restart Expo.
+With live Backend price comparison enabled and [MockServers](#mock-price-providers) running on `:8091` and `:8092`, open an available room and select **So sánh giá** to compare the direct `STAYFINDER` rate against `Booking.com` and `Agoda` (`rooms = 1`). Individual provider timeouts or errors are surfaced cleanly alongside a **"Thử lại"** retry action. For offline UI testing without `MockServers`, set `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` to toggle between **Cả hai có giá** and **Agoda chưa trả giá** locally.
 
-Enter each server origin without `/api`. On web, each server must allow your Expo origin through CORS. On a phone, use the computer’s LAN address. The price server receives a public GET with the room UUID, both dates, adult count, room count and currency. Its room mapping must use the same UUIDs as the catalog. The app displays individual provider timeouts and offers a retry when a request fails. [Price server contract and examples](Backend/contracts/room-price-comparison.openapi.yaml)
+Enter each server origin without `/api`. On web, each server must allow your Expo origin through CORS. On a phone, use the computer's LAN address (`http://10.0.2.2:8080` on the Android emulator). [Backend room price comparison OpenAPI contract (`/api/accommodations/{accommodationId}/price-comparison`)](Backend/contracts/room-price-comparison.openapi.yaml)
 
-With `EXPO_PUBLIC_API_BASE_URL` set, sign in to save stays, edit your profile and view your bookings in the guest interface. You can resume a pending booking from the bookings tab. Checkout shows the transfer instructions and confirms the reservation when Spring records the SePay payment.
+With `EXPO_PUBLIC_API_BASE_URL` set, sign in to save stays, edit your profile, redeem promotions and reward vouchers, and view your bookings. You can resume a pending booking from the bookings tab, jump to the SePay sandbox simulator (`http://127.0.0.1:49518`) from checkout, and see confirmation as soon as Spring records the signed SePay webhook.
 
 Run `npm run preview` for a production web build served locally at [localhost:8082](http://localhost:8082). For a phone, run `npm start` and scan the QR code with a compatible Expo Go version. For a configured emulator or simulator, use `npm run android` or `npm run ios`.
 
@@ -72,11 +91,11 @@ The full flow below runs with PostgreSQL and SePay sandbox. It starts before a g
 | Step | What someone does | What StayFinder does |
 | --- | --- | --- |
 | 1. Approve a partner | A signed-in customer submits a partner application. An admin reviews the application in the moderation queue. | Approval grants the `PARTNER` role. The applicant signs in again to open their workspace. |
-| 2. Publish a property | The partner creates a listing, adds an available room, and sets the nightly rate and capacity. The admin approves the listing. | An approved listing becomes `ACTIVE` and can appear in the public catalog. Adding or editing a room sends the listing back for review. |
-| 3. Find an available room | The guest searches for a stay using a date range, guest count, and price filters. | Search returns the lowest rate among rooms that match the criteria. A cheaper room with insufficient capacity or unavailable dates is excluded from that price. |
-| 4. Hold the reservation | The guest selects one room and continues to checkout. | The API checks availability again inside a database transaction, calculates the total in VND, and records the booking as `PENDING`. The default hold is 15 minutes. |
-| 5. Confirm payment | Checkout shows the SePay payment code, receiving account, and amount. The guest completes the sandbox transfer. | A valid signed webhook with the matching code and amount changes the payment to `SUCCESS` and the booking to `CONFIRMED`. The guest sees confirmation and the partner can see the order in their workspace. |
-| 6. Complete the stay | After the stay ends, the guest can review it from My Bookings. | The scheduler completes eligible paid bookings and awards loyalty points once. Public reviews can be moderated by an admin. |
+| 2. Publish a property | The partner creates a listing, adds an available room, sets the nightly rate and capacity, and optionally creates a promo code. The admin approves the listing. | An approved listing becomes `ACTIVE` and can appear in the public catalog. Adding or editing a room sends the listing back for review. |
+| 3. Find & compare a room | The guest browses **"Gợi ý dành cho bạn"** on Home or searches with dates, guest count, price filters, and server-side sorting, then opens **So sánh giá**. | Search returns the lowest rate among matching available rooms. Live price comparison checks single-room (`rooms=1`) StayFinder availability and queries Booking.com and Agoda in parallel. |
+| 4. Hold the reservation | The guest selects one room, optionally applies a partner promo code (such as `RIVER15`) and/or reward voucher, and continues to checkout. | The API rechecks availability inside a database transaction, calculates the discounted VND total, and records the booking as `PENDING` (15-minute default hold). |
+| 5. Confirm payment | Checkout shows the SePay payment code, receiving account, amount, and a shortcut to the local SePay Sandbox (`:49518`). The guest completes the sandbox transfer. | A valid signed webhook with the matching code and amount changes the payment to `SUCCESS` and the booking to `CONFIRMED`. Guest, Partner, and Admin **Đơn đặt & Thanh toán** views reflect the confirmed payment. |
+| 6. Complete & review the stay | After completion (or immediately via `customer.demo@stayfinder.local`'s seeded completed booking), the guest rates and reviews the stay from My Bookings. | The scheduler completes eligible paid bookings after `12:00` (`Asia/Ho_Chi_Minh`) on check-out day and awards loyalty points once. Partners can post replies, and admins can moderate public reviews. |
 
 ### What happens between checkout and confirmation
 
@@ -115,7 +134,7 @@ sequenceDiagram
 | Two guests try to reserve the same physical room for overlapping dates | One request holds the room. The competing request gets `409 Conflict`. |
 | The hold expires before payment | The expired hold stops blocking availability. The scheduler marks the unpaid booking `CANCELLED`. |
 | SePay delivers the same provider transaction again | The transaction is processed once. The booking and payment are not duplicated. |
-| A booking uses a reward voucher | The voucher is reserved for the hold, consumed on successful payment, and released if the booking is cancelled or expires. |
+| A booking uses a partner promo code and/or reward voucher | Partner percentage promos (e.g. `RIVER15`) validate minimum spend and usage limits; vouchers are reserved for the hold, consumed on payment, and released on cancellation or expiry. |
 
 [Demo walkthrough and test scenarios](DEMO.md#3-kịch-bản-trình-diễn-và-bằng-chứng) · [Three-role QA and stacked discounts](Backend/docs/evidence/three-role-qa.md) · [Booking, payment, and rewards rules](Backend/docs/OPERATIONS.md#bookingpaymentrewards-rules) · [Recorded SePay sandbox outcomes](Backend/docs/evidence/sepay-sandbox-e2e.json)
 
@@ -123,7 +142,7 @@ sequenceDiagram
 
 **Home → Search → Property → Compare Prices → Room selection → Guest details → Checkout → Confirmation → My Bookings**
 
-Search and property details help guests narrow their options before committing. For example, in the USD demo, **Deluxe Ocean View** fits up to three guests. Search Villa Azure Retreat for four guests in one room and the displayed rate changes to the **$450 Premium Suite**. Guests can also save a property to their wishlist and leave a review after a completed stay.
+Home highlights personalized recommendations under **"Gợi ý dành cho bạn"**, while Search combines destination, date, guest capacity, price, category, and amenity filters with live sorting (**Mới nhất**, **Giá thấp → cao**, **Giá cao → thấp**, **Tên A → Z**). In the USD demo, **Deluxe Ocean View** fits up to three guests; searching Villa Azure Retreat for four guests in one room updates the displayed rate to the **$450 Premium Suite**. In live API mode, **So sánh giá** compares `STAYFINDER` against `Booking.com` and `Agoda` with a **"Thử lại"** retry action, Checkout links straight to SePay Sandbox (`http://127.0.0.1:49518`), and guests can save properties to their wishlist and review completed stays.
 
 | Discover stays | Filter results | Inspect the property |
 | :---: | :---: | :---: |
@@ -139,9 +158,9 @@ Search and property details help guests narrow their options before committing. 
 
 ## Partner workspace
 
-**Apply for access → Add a property → Set room rates and capacity → Track bookings**
+**Apply for access → Add a property → Set room rates and promotions → Track bookings and reply to reviews**
 
-Partners sign in at `/auth/demo?mode=login` and land in `/partner`. In **Properties**, they can see which listings are active or awaiting moderation. **Rooms and rates** controls what guests can reserve. **Bookings** shows the stay dates, selected room, and order total for the partner's properties. The overview shows their booking counts and received revenue.
+Partners sign in at `/auth/demo?mode=login` (for example with `partner.demo@stayfinder.local` / `StayFinder@2026`) and land in `/partner`. **Chỗ nghỉ của tôi** (`/partner/properties`) tracks active listings and properties awaiting moderation. **Phòng và bảng giá** (`/partner/rooms`) controls room rates, capacity, and availability. **Mã khuyến mãi** (`/partner/promotions`) manages property promo codes such as `RIVER15` (`15%` off orders from `500,000 VND`). **Đơn đặt phòng** (`/partner/bookings`) and **Đánh giá từ khách** (`/partner/reviews`) let partners monitor reservations, revenue, and post official replies to guest reviews.
 
 | Properties and approval status | Rooms and nightly rates |
 | :---: | :---: |
@@ -153,9 +172,9 @@ Partners sign in at `/auth/demo?mode=login` and land in `/partner`. In **Propert
 
 ## Admin workspace
 
-**Review an application → Approve a property → Manage accounts and moderate reviews**
+**Review an application → Approve a property → Audit bookings & payments → Manage accounts and moderate reviews**
 
-Admins land in `/admin`. The moderation queue keeps partner applications, pending properties, and guest reviews in separate tabs. Admins can grant partner access, publish a property after review, and hide reviews when needed. Account management controls roles and access, while the overview displays booking counts and received revenue across the platform.
+Admins sign in (for example with `admin.demo@stayfinder.local` / `StayFinder@2026`) and land in `/admin`. **Tổng quan** (`/admin`) displays platform-wide booking counts and received revenue. **Đơn đặt & Thanh toán** (`/admin/bookings`) provides a dedicated ledger of reservations, payment statuses, and reconciliation records across properties. **Hàng đợi kiểm duyệt** (`/admin/moderation`) separates partner applications, pending properties, and guest reviews into dedicated moderation tabs, while **Người dùng và đối tác** (`/admin/users`) manages account roles and access.
 
 | Partner applications | Properties awaiting approval |
 | :---: | :---: |
@@ -173,39 +192,42 @@ Admins land in `/admin`. The moderation queue keeps partner applications, pendin
 
 | | Web demo | API mode |
 | --- | --- | --- |
-| Data | Sample catalog and browser-session state | PostgreSQL-backed accounts, listings, bookings, reviews, and rewards |
-| Screens | Guest journey, with simulated sign-in and checkout | Guest journey plus Partner and Admin workspaces |
+| Data | Sample catalog and browser-session state | PostgreSQL-backed accounts, listings, bookings, promotions, reviews, and rewards |
+| Screens | Guest journey, with simulated sign-in and checkout | Guest journey plus Partner (`/partner`) and Admin (`/admin`) workspaces |
 | Payment | Simulated USD checkout | Single-room VND bookings with SePay sandbox |
 
-1. Install **Java 21** and **PostgreSQL 16+**. Follow [database setup in the demo guide](DEMO.md#1-chuẩn-bị-môi-trường-demo) to create and seed a disposable database. For an existing schema, follow the [migration guide](Backend/docs/OPERATIONS.md#schema-migration).
-2. In `Backend/`, copy `.env.example` to `.env`, configure PostgreSQL, JWT, CORS, and SePay sandbox, then run `bash ./mvnw spring-boot:run`. Check the local API with `curl --fail http://127.0.0.1:8080/actuator/health`.
-3. In `Frontend/`, copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL=http://localhost:8080`. Restart Expo. Use `10.0.2.2` on the Android emulator or the host's LAN address on a physical device. Add the web frontend's exact origin to `CORS_ALLOWED_ORIGINS`.
-4. Create separate customer, partner applicant, and admin accounts. Follow the [role setup instructions](DEMO.md#2-chuẩn-bị-ba-vai-trò-và-dữ-liệu) to bootstrap the admin and approve the applicant. Use the [SePay sandbox relay instructions](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery) for the payment step.
+For instant grading with pre-seeded `CUSTOMER`, `PARTNER`, and `ADMIN` accounts plus live MockServers and SePay relay, run `bash dev.sh` as shown in [Quick start](#quick-start). To set up every component manually from an empty database instead:
+
+1. Install **Java 21** and **PostgreSQL 16+**. Follow [database setup in the demo guide](DEMO.md#1-chuẩn-bị-môi-trường-demo) to create and seed an empty disposable `stayfinder_demo` database with `Backend/scripts/setup-demo-database.sh`. For an existing schema, follow the [migration guide](Backend/docs/OPERATIONS.md#schema-migration).
+2. Start the [mock price providers](#mock-price-providers) on `:8091` and `:8092`. In `Backend/`, copy `.env.example` to `.env`, configure PostgreSQL, JWT, CORS, and SePay sandbox, then run `./mvnw spring-boot:run` (or `.\mvnw.cmd spring-boot:run` on Windows PowerShell). Check the local API with `curl --fail http://127.0.0.1:8080/actuator/health`.
+3. In `Frontend/`, copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:8080` and `EXPO_PUBLIC_PRICE_API_BASE_URL=http://127.0.0.1:8080` (or `mock` for offline client-only OTA simulation). Restart Expo. Use `http://10.0.2.2:8080` on the Android emulator or the host's LAN address on a physical device, and include the web frontend's exact origin in `CORS_ALLOWED_ORIGINS`.
+4. Register separate customer, partner applicant, and admin accounts, then follow the [manual empty-DB role bootstrap instructions](DEMO.md#2-chuẩn-bị-ba-vai-trò-và-dữ-liệu) to promote the first admin and approve the partner applicant. Follow the [SePay sandbox relay instructions](Backend/docs/OPERATIONS.md#verified-sepay-sandbox-delivery) for signed webhook delivery.
 
 ## Codebase and verification
 
-The Expo app sends requests to the Spring Boot REST API. The API enforces role and property ownership, computes booking amounts, and uses PostgreSQL transactions to manage room holds. A booking stores a snapshot of the purchased room and price so later property edits leave the reservation history intact. SePay supplies the payment event, and checkout reads the resulting booking status from the API.
+The Expo app communicates with the Spring Boot REST API. The API enforces RBAC and property ownership, aggregates live OTA quotes from `MockServers`, computes VND booking amounts with partner promo and reward discounts, and uses PostgreSQL locks and transactions to manage room holds. Each booking stores commercial snapshots of the accommodation and room so later listing edits leave historical reservations intact. `.gitattributes` enforces LF line endings across scripts, SQL migrations, and `mvnw` wrappers so migration SHA-256 checksums and shell scripts work reliably across Linux, macOS, and Windows.
 
 | Path | Responsibility | Checks |
 | --- | --- | --- |
 | [Frontend/](Frontend/) | Expo Router screens, React Native components, TypeScript session state and API client | `npm run typecheck`, `npm test`, `npm run preview` |
-| [Backend/](Backend/) | Spring Boot REST API, authorization, booking transactions, PostgreSQL persistence and SePay integration | `bash ./mvnw test`, `bash scripts/test-database.sh` for isolated PostgreSQL tests |
+| [Backend/](Backend/) | Spring Boot REST API, RBAC, price aggregation, booking transactions, PostgreSQL persistence and SePay integration | `./mvnw test` (`.\mvnw.cmd test` on Windows PowerShell), `bash scripts/test-database.sh` for isolated PostgreSQL tests |
+| [MockServers/](MockServers/) | Standalone Spring Boot Booking.com (`:8091`) and Agoda (`:8092`) mock quote providers | `./mvnw test` (`.\mvnw.cmd test` on Windows PowerShell) |
 
 [OpenAPI contract](Backend/docs/openapi.yaml) · [Backend operations](Backend/docs/OPERATIONS.md) · [Frontend audit](Frontend/FRONTEND_AUDIT.md) · [MIT license](LICENSE)
 
 ## Mock price providers
 
-Run Booking.com and Agoda in separate terminals before using live price comparison:
+`bash dev.sh` launches both mock OTA servers automatically. When running the Backend manually, start Booking.com and Agoda in separate terminals before using live price comparison:
 
-```powershell
+```bash
 cd MockServers
-.\mvnw.cmd -pl booking spring-boot:run
-.\mvnw.cmd -pl agoda spring-boot:run
+./mvnw -pl booking spring-boot:run
+./mvnw -pl agoda spring-boot:run
 ```
 
-Booking listens on port `8091` and Agoda on `8092`. Backend defaults to those addresses; override them with
-`BOOKING_API_BASE_URL` and `AGODA_API_BASE_URL` in the local `Backend/.env`. See [MockServers/README.md](MockServers/README.md)
-for the quote contract and example payload.
+> On Windows PowerShell, use `.\mvnw.cmd -pl booking spring-boot:run` and `.\mvnw.cmd -pl agoda spring-boot:run`.
+
+Booking listens on port `8091` and Agoda on `8092`. Backend defaults to `http://localhost:8091` and `http://localhost:8092`; override them with `BOOKING_API_BASE_URL` (or `BOOKING_MOCK_BASE_URL`) and `AGODA_API_BASE_URL` (or `AGODA_MOCK_BASE_URL`) in `Backend/.env`. See [MockServers/README.md](MockServers/README.md) for the `POST /api/v1/quotes` contract, date validation rules, and example payload.
 
 ## Manual frontend verification
 
