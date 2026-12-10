@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { catalogDetailRoute, catalogQuery, emptyCatalogFilters, validPriceRange } from '../components/search/catalogSelection.ts';
+import {
+  areFavoritesReady, catalogDetailRoute, catalogQuery, emptyCatalogFilters, trackedFavoriteIds, trackedFavoriteKey, validPriceRange,
+} from '../components/search/catalogSelection.ts';
 import { pageQuery } from '../services/api.ts';
 
 const trip = { checkIn: '2027-01-04', checkOut: '2027-01-08', guests: 3 };
@@ -31,4 +33,38 @@ test('detail links retain the backend property and matched room for the same tri
   assert.deepEqual(Object.fromEntries(match.searchParams), { id, ...trip, guests: '3', roomId: matchedRoomId });
   const unfiltered = new URL(catalogDetailRoute({ id }, trip), 'http://example.test');
   assert.equal(unfiltered.searchParams.has('roomId'), false);
+});
+
+test('favorite IDs are trimmed, deduplicated and sorted across catalog and recommendations', () => {
+  const ids = trackedFavoriteIds([{ id: ' catalog-b ' }, { id: 'catalog-a' }, { id: '' }],
+    ['recommendation', 'catalog-a ', ' catalog-b', '  ']);
+  const reorderedIds = trackedFavoriteIds([{ id: 'catalog-a' }, { id: 'catalog-b' }], ['catalog-b', 'recommendation']);
+  assert.deepEqual(ids, ['catalog-a', 'catalog-b', 'recommendation']);
+  assert.equal(trackedFavoriteKey(ids), trackedFavoriteKey(reorderedIds));
+  assert.notEqual(trackedFavoriteKey(['ab', 'c']), trackedFavoriteKey(['a', 'bc']));
+});
+
+test('recommendations require a completed favorite check even when the catalog is empty', () => {
+  const ids = trackedFavoriteIds([], ['recommendation']);
+  const trackedKey = trackedFavoriteKey(ids);
+  assert.deepEqual(ids, ['recommendation']);
+  assert.equal(areFavoritesReady('session', trackedKey, null), false);
+  assert.equal(areFavoritesReady('session', trackedKey, { token: 'session', trackedKey }), true);
+});
+
+test('favorites are immediately ready when there are no IDs or no session', () => {
+  const emptyKey = trackedFavoriteKey(trackedFavoriteIds([]));
+  const recommendationKey = trackedFavoriteKey(['recommendation']);
+  assert.equal(areFavoritesReady('session', emptyKey, null), true);
+  assert.equal(areFavoritesReady(null, recommendationKey, null), true);
+  assert.equal(areFavoritesReady(undefined, recommendationKey, null), true);
+});
+
+test('favorite checks are invalidated by a new session or newly arrived recommendations', () => {
+  const catalog = [{ id: 'catalog' }];
+  const checked = { token: 'session', trackedKey: trackedFavoriteKey(trackedFavoriteIds(catalog)) };
+  const nextKey = trackedFavoriteKey(trackedFavoriteIds(catalog, ['recommendation']));
+  assert.equal(areFavoritesReady('next-session', checked.trackedKey, checked), false);
+  assert.equal(areFavoritesReady('session', nextKey, checked), false);
+  assert.equal(areFavoritesReady('session', nextKey, { ...checked, trackedKey: nextKey }), true);
 });

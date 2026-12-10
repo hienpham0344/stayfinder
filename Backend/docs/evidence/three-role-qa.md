@@ -36,7 +36,7 @@ Kịch bản tạo tài khoản QA độc lập trong `stayfinder_demo`, không 
 | MockServers (`agoda` + `booking`) | `bash MockServers/mvnw -f MockServers/pom.xml -B test` | **18/18 PASS** (`0` fail, `0` skip, `27.652 s`) |
 | Regression migration (`000..010`) | `python3 Backend/scripts/test-migrations.py --output Backend/docs/evidence/migrations.json` | **10/10 PASS** (`3.208 s`) |
 | Backend unit + PostgreSQL integration & race suite | `bash Backend/scripts/test-database.sh -B` (`VERIFY_MIGRATIONS=true`, `-Dstayfinder.integration=true`) | **321/321 PASS** trên **60** suite (`0` fail, `0` error, `0` skip, `76 s`) |
-| Frontend unit & contract tests | `cd Frontend && npm test` | **72/72 PASS** (`0` fail, `0` skip, `4.43 s`) |
+| Frontend unit & contract tests | `cd Frontend && npm test` | **76/76 PASS** (`0` fail, `0` skip, `4.52 s`) |
 | Frontend TypeScript & Web bundle export | `cd Frontend && npm run typecheck && npx expo export --platform web --output-dir /tmp/stayfinder-web-export` | **PASS** (`0` lỗi type, xuất bundle sạch) |
 | Kiểm thử đơn vị cổng thanh toán dev | `python3 -m unittest -v scripts/test-dev-payment.py` | **16/16 PASS** (`0.061 s`) |
 | Đồng bộ hợp đồng OpenAPI | `python3 Backend/scripts/generate-openapi.py --check` | **PASS** (`OpenAPI spec is in sync`) |

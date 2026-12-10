@@ -4,7 +4,7 @@ import { stayApi, type AccommodationQuery, type ApiAccommodation } from '../../s
 import { catalogKey } from '../../state/catalogCache';
 import { useAppNotice } from '../ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
-import { catalogDetailRoute, type CatalogTrip } from './catalogSelection';
+import { areFavoritesReady, catalogDetailRoute, trackedFavoriteIds, trackedFavoriteKey, type CatalogTrip } from './catalogSelection';
 
 export function useCatalogMetadata() {
   const [data, setData] = useState<Awaited<ReturnType<typeof stayApi.catalogMetadata>> | null>(null);
@@ -20,7 +20,7 @@ export function useCatalogMetadata() {
   return { data, error, retry: () => setRetry((current) => current + 1) };
 }
 
-export function useGuestCatalog(query: AccommodationQuery & CatalogTrip) {
+export function useGuestCatalog(query: AccommodationQuery & CatalogTrip, extraFavoriteIds: readonly string[] = []) {
   const { catalogCache, setTrip, token, favoriteIds, checkFavoriteStatus, toggleFavorite } = useLiveState();
   const notify = useAppNotice();
   const key = catalogKey(query);
@@ -33,19 +33,21 @@ export function useGuestCatalog(query: AccommodationQuery & CatalogTrip) {
   const [actionError, setActionError] = useState('');
   const [busyId, setBusyId] = useState('');
   const changingFavorite = useRef(false);
-  const [checked, setChecked] = useState<{ token: string; items: ApiAccommodation[] } | null>(null);
-  const favoritesReady = checked?.token === token && checked.items === catalog;
+  const trackedKey = trackedFavoriteKey(trackedFavoriteIds(catalog, extraFavoriteIds));
+  const [checked, setChecked] = useState<{ token: string; trackedKey: string } | null>(null);
+  const favoritesReady = areFavoritesReady(token, trackedKey, checked);
   const [favoriteCheck, setFavoriteCheck] = useState(0);
 
   useFocusEffect(useCallback(() => {
     let active = true;
     setActionError(''); setChecked(null);
-    if (token && catalog.length) {
-      void checkFavoriteStatus(catalog.map((item) => item.id)).then(() => { if (active) setChecked({ token, items: catalog }); })
+    const trackedIds = trackedKey ? trackedKey.split('\0') : [];
+    if (token && trackedIds.length > 0) {
+      void checkFavoriteStatus(trackedIds).then(() => { if (active) setChecked({ token, trackedKey }); })
         .catch((failure) => { if (active) setActionError(failure instanceof Error ? failure.message : "Không thể tải danh sách đã lưu."); });
     }
     return () => { active = false; };
-  }, [catalog, token, checkFavoriteStatus, favoriteCheck]));
+  }, [trackedKey, token, checkFavoriteStatus, favoriteCheck]));
 
   const saveSession = useRef(0);
   useFocusEffect(useCallback(() => {
@@ -84,5 +86,5 @@ export function useGuestCatalog(query: AccommodationQuery & CatalogTrip) {
     catalogHasMore: result.hasMore, moreError: result.moreError, loadingMore: result.pending === 'more',
     loadMore: () => catalogCache.request(query, 'more'), retry, open, actionError,
     retryFavorites: () => setFavoriteCheck((current) => current + 1), favoriteIds,
-    save, busyId, disableSave: !!busyId || (!!token && !favoritesReady) };
+    save, busyId, disableSave: !!busyId || !favoritesReady };
 }
