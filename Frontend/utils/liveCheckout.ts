@@ -17,3 +17,18 @@ export function transferForBooking(booking: ApiBooking, payment: ApiPayment, now
 export function bookingPath(page: 'checkout' | 'confirmation', bookingId?: string) {
   return '/booking/' + page + (bookingId ? '?bookingId=' + encodeURIComponent(bookingId) : '');
 }
+
+export const SEPAY_SANDBOX_URL = 'http://127.0.0.1:49518';
+const localHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+export function shouldShowSepaySandboxHelper(apiBaseUrl: string, isDev = false): boolean {
+  if (isDev) return true;
+  if (typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) return false;
+  try {
+    const parsed = new URL(apiBaseUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return localHosts.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}

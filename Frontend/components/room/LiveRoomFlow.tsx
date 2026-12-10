@@ -42,13 +42,14 @@ export function useRoomCheckout(party: TravelParty) {
   };
 }
 
-export function LiveRoomComparison({ visible, onClose, room, party, reason, onBook }: {
+export function LiveRoomComparison({ visible, onClose, room, party, reason, checkoutNote, onBook }: {
   visible: boolean; onClose: () => void; room?: PricedRoom; party: TravelParty;
-  reason?: string; onBook: (room: PricedRoom) => void;
+  reason?: string; checkoutNote?: string; onBook: (room: PricedRoom) => void;
 }) {
   return <ComparePricesModal visible={visible} onClose={onClose} roomName={room?.name ?? 'Phòng đã chọn'}
     mockRoom={room}
     search={room ? { accommodationId: room.accommodationId, roomId: room.id, checkIn: party.checkIn, checkOut: party.checkOut, adults: party.guests, rooms: 1, currency: 'VND' } : null}
     unavailableReason={reason ?? 'Chưa có báo giá so sánh cho phòng này.'}
+    checkoutNote={checkoutNote ?? 'Mã khuyến mãi của Đối tác và voucher điểm thưởng StayFinder sẽ được áp dụng thêm tại bước Thanh toán.'}
     onContinueBooking={room ? () => { onClose(); onBook(room); } : undefined} />;
 }

@@ -4,8 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
-import { comparisonUsesHttp, fetchRoomComparison } from '../../services/roomPriceComparison';
-import type { ComparisonResponse, ComparisonScenario, MockComparisonRoom, RoomOffer, RoomOfferSearch } from '../../services/roomPriceComparison';
+import { Sparkles } from '../../constants/icons';
+import { canOpenExternalOfferUrl, comparisonUsesHttp, fetchRoomComparison, parseVndAmount } from '../../services/roomPriceComparison';
+import type { ComparisonResponse, ComparisonScenario, MockComparisonRoom, RoomOffer, RoomOfferSearch, SourceResult } from '../../services/roomPriceComparison';
 import { travelNights } from '../../utils/frontendState';
 import { formatVnd } from '../live/LiveUi';
 import { useOverlayMotion } from '../ui/useOverlayMotion';
@@ -18,6 +19,7 @@ interface ComparePricesModalProps {
   search: RoomOfferSearch | null;
   mockRoom?: MockComparisonRoom;
   unavailableReason?: string;
+  checkoutNote?: string;
   onContinueBooking?: () => void;
 }
 
@@ -59,7 +61,35 @@ function savingsAgainst(offer: RoomOffer, alternatives: readonly RoomOffer[]) {
   return Math.min(...matches.map((other) => other.totalStayPrice)) - offer.totalStayPrice;
 }
 
-function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch; scenario: ComparisonScenario; mockRoom?: MockComparisonRoom }) {
+function fallbackDirectSource(search: RoomOfferSearch, mockRoom?: MockComparisonRoom): SourceResult | undefined {
+  if (!mockRoom) return undefined;
+  const unitPrice = parseVndAmount(mockRoom.price);
+  const nights = travelNights(search.checkIn, search.checkOut);
+  if (unitPrice === null || nights < 1) return undefined;
+  if (Number.isInteger(mockRoom.capacity) && mockRoom.capacity > 0 && search.adults > mockRoom.capacity) {
+    return { status: 'NO_COMPARABLE_RATE', offers: [] };
+  }
+  return {
+    status: 'AVAILABLE',
+    offers: [{
+      totalStayPrice: unitPrice * nights,
+      mealPlan: 'ROOM_ONLY',
+      cancellationPolicy: 'Đặt trực tiếp trên StayFinder',
+      quotedAt: new Date().toISOString(),
+      bookingUrl: '',
+      bestValue: true,
+      pricePerNight: unitPrice,
+      taxesAndFees: 0,
+    }],
+  };
+}
+
+function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
+  search: RoomOfferSearch;
+  scenario: ComparisonScenario;
+  mockRoom?: MockComparisonRoom;
+  checkoutNote?: string;
+}) {
   const { accommodationId, roomId, checkIn, checkOut, adults, rooms, currency } = search;
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [error, setError] = useState('');
@@ -114,26 +144,71 @@ function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch;
         <Text accessibilityLiveRegion="polite" style={styles.detail}>Đang tải báo giá…</Text></View>;
   }
 
+  const directSource = result.sources.STAYFINDER ?? fallbackDirectSource(search, mockRoom);
+  const directOffers = directSource?.status === 'AVAILABLE' ? directSource.offers : [];
+  const bookingOffers = result.sources.BOOKING_COM.status === 'AVAILABLE' ? result.sources.BOOKING_COM.offers : [];
+  const agodaOffers = result.sources.AGODA.status === 'AVAILABLE' ? result.sources.AGODA.offers : [];
+  const otaOffers = [...bookingOffers, ...agodaOffers];
+  const allTotals = [...directOffers, ...otaOffers].map((offer) => offer.totalStayPrice);
+  const lowestTotal = allTotals.length ? Math.min(...allTotals) : null;
+  const lowestOtaTotal = otaOffers.length ? Math.min(...otaOffers.map((offer) => offer.totalStayPrice)) : null;
+
   return <View style={styles.offers} accessibilityLiveRegion="polite">
-    {comparisonUsesHttp && <Text style={styles.controlLabel}>{result.dataMode === 'MOCK' ? 'Giá mô phỏng từ server' : 'Báo giá từ đối tác'}</Text>}
+    {comparisonUsesHttp && <Text style={styles.controlLabel}>{result.dataMode === 'MOCK' ? 'Giá mô phỏng từ server' : 'So sánh giá trực tiếp và đối tác'}</Text>}
+    {directSource && <View style={[styles.card, styles.directCard]}>
+      <View style={styles.providerRow}>
+        <View style={styles.provider}>
+          <View style={[styles.providerIcon, styles.directIcon]}>
+            <Sparkles size={15} color={COLORS.onPrimary} />
+          </View>
+          <Text style={styles.providerName}>StayFinder</Text>
+          <View style={styles.directTag}><Text style={styles.directTagText}>Giá trực tiếp</Text></View>
+        </View>
+      </View>
+      {directSource.status === 'AVAILABLE' ? directSource.offers.map((offer, index) => {
+        const isBestValue = offer.bestValue === true || (lowestTotal !== null && offer.totalStayPrice <= lowestTotal);
+        const directSavings = lowestOtaTotal !== null ? lowestOtaTotal - offer.totalStayPrice : 0;
+        return <View key={index} style={styles.offer}>
+          <View style={styles.priceRow}>
+            <Text style={styles.price}>{formatVnd(offer.totalStayPrice)}</Text>
+            {isBestValue && <View style={styles.bestBadge}><Text style={styles.bestBadgeText}>Giá tốt nhất</Text></View>}
+          </View>
+          <Text style={styles.detail}>{mealLabels[offer.mealPlan]} · {offer.cancellationPolicy}</Text>
+          {directSavings > 0 && <Text style={styles.savings}>Tiết kiệm {formatVnd(directSavings)} so với giá OTA thấp nhất</Text>}
+          <Text style={styles.promoNote}>
+            {checkoutNote ?? 'Mã khuyến mãi của Đối tác và voucher điểm thưởng StayFinder có thể giảm thêm tại bước Thanh toán.'}
+          </Text>
+        </View>;
+      }) : <>
+        <Text style={styles.detail}>{statusLabels[directSource.status]}</Text>
+        {(directSource.status === 'TIMEOUT' || directSource.status === 'PROVIDER_ERROR') && retryButton}
+      </>}
+    </View>}
     {providers.map(({ id, name, image }) => {
       const source = result.sources[id];
-      const other = result.sources[id === 'AGODA' ? 'BOOKING_COM' : 'AGODA'];
+      const otherOta = result.sources[id === 'AGODA' ? 'BOOKING_COM' : 'AGODA'];
+      const comparisonPool = [...directOffers, ...(otherOta.status === 'AVAILABLE' ? otherOta.offers : [])];
       return <View key={id} style={styles.card}>
         <View style={styles.provider}>
           <View style={styles.providerIcon}><Image source={image} resizeMode="cover" style={styles.providerImage} /></View>
           <Text style={styles.providerName}>{name}</Text>
         </View>
         {source.status === 'AVAILABLE' ? source.offers.map((offer, index) => {
-          const savings = savingsAgainst(offer, other.offers);
+          const savings = savingsAgainst(offer, comparisonPool);
+          const externalUrl = offer.deepLinkUrl ?? offer.bookingUrl;
+          const showExternalLink = canOpenExternalOfferUrl(externalUrl, result.dataMode);
+          const isBestOta = offer.bestValue === true && (lowestTotal === null || offer.totalStayPrice <= lowestTotal);
           return <View key={index} style={styles.offer}>
-            <Text style={styles.price}>{formatVnd(offer.totalStayPrice)}</Text>
+            <View style={styles.priceRow}>
+              <Text style={styles.price}>{formatVnd(offer.totalStayPrice)}</Text>
+              {isBestOta && <View style={styles.bestBadge}><Text style={styles.bestBadgeText}>Giá tốt nhất</Text></View>}
+            </View>
             <Text style={styles.detail}>{mealLabels[offer.mealPlan]} · {offer.cancellationPolicy}</Text>
             <Text style={styles.quoteTime}>Báo giá lúc {new Date(offer.quotedAt).toLocaleTimeString('vi-VN')}</Text>
             {savings > 0 && <Text style={styles.savings}>Tiết kiệm {formatVnd(savings)}</Text>}
-            {result.dataMode === 'LIVE' && <Pressable accessibilityRole="link" style={styles.retryButton} onPress={() => {
+            {showExternalLink && <Pressable accessibilityRole="link" style={styles.retryButton} onPress={() => {
               setLinkError('');
-              void Linking.openURL(offer.bookingUrl).catch(() => setLinkError(`Không mở được liên kết đặt phòng của ${name}.`));
+              void Linking.openURL(externalUrl).catch(() => setLinkError(`Không mở được liên kết đặt phòng của ${name}.`));
             }}><Text style={styles.retryText}>Xem giá tại {name}</Text></Pressable>}
           </View>;
         }) : <>
@@ -147,7 +222,7 @@ function QuoteResults({ search, scenario, mockRoom }: { search: RoomOfferSearch;
   </View>;
 }
 
-export function ComparePricesModal({ visible, onClose, roomName, search, mockRoom, unavailableReason, onContinueBooking }: ComparePricesModalProps) {
+export function ComparePricesModal({ visible, onClose, roomName, search, mockRoom, unavailableReason, checkoutNote, onContinueBooking }: ComparePricesModalProps) {
   const insets = useSafeAreaInsets();
   const { gutter } = useScreenLayout();
   const { height } = useUserWindowDimensions();
@@ -186,7 +261,7 @@ export function ComparePricesModal({ visible, onClose, roomName, search, mockRoo
             <Text style={styles.detail}>Tổng cho {travelNights(search.checkIn, search.checkOut)} đêm · Đã gồm thuế và phí bắt buộc</Text>
             {visible && <QuoteResults
               key={[search.accommodationId, search.roomId, search.checkIn, search.checkOut, search.adults, search.rooms, search.currency, scenario].join('|')}
-              search={search} scenario={scenario} mockRoom={mockRoom} />}
+              search={search} scenario={scenario} mockRoom={mockRoom} checkoutNote={checkoutNote} />}
           </> : <Text style={styles.detail}>{unavailableReason ?? 'Chưa có dữ liệu để so sánh phòng này.'}</Text>}
           {onContinueBooking && <Pressable accessibilityRole="button" onPress={onContinueBooking} style={styles.bookingButton}>
             <Text style={styles.bookingText}>Tiếp tục đặt với StayFinder</Text>
@@ -219,14 +294,23 @@ const styles = StyleSheet.create({
   selectedSwitchText: { color: COLORS.onPrimary },
   offers: { gap: 10 },
   card: { borderRadius: 16, borderWidth: 1, borderColor: COLORS.borderLight, padding: 14, gap: 8 },
-  provider: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  directCard: { borderColor: COLORS.primary, backgroundColor: COLORS.bgCard },
+  providerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  provider: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   providerIcon: { width: 28, height: 28, borderRadius: RADII.full, overflow: 'hidden', backgroundColor: COLORS.bgWhite },
+  directIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary },
+  directTag: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl },
+  directTagText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 12, lineHeight: 16 },
   providerImage: { position: 'absolute', height: '100%', width: '183.51%', left: '-41.76%' },
   providerName: { flexShrink: 1, color: COLORS.dark, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 16, lineHeight: 22 },
-  offer: { gap: 2 },
+  offer: { gap: 4 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   price: { color: COLORS.dark, fontFamily: TYPOGRAPHY.families.bold, fontSize: 20, lineHeight: 26 },
+  bestBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADII.full, backgroundColor: COLORS.primary },
+  bestBadgeText: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 12, lineHeight: 16 },
   quoteTime: { color: COLORS.textMuted, fontFamily: TYPOGRAPHY.families.regular, fontSize: 12, lineHeight: 18 },
   savings: { color: COLORS.accentOrange, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20 },
+  promoNote: { marginTop: 2, color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.regular, fontSize: 13, lineHeight: 18 },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   retryButton: { alignSelf: 'flex-start', minHeight: 48, paddingHorizontal: 16, justifyContent: 'center', borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl },
   retryText: { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },

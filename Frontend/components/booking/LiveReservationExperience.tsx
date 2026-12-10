@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from '../ui/AppText';
 import { useScreenLayout } from '../ui/useScreenLayout';
 import { CalendarDays, Check, Home, Wallet, X } from '../../constants/icons';
-import { COLORS } from '../../constants/tokens';
-import { stayApi, type ApiBooking } from '../../services/api';
+import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
+import { apiBaseUrl, stayApi, type ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
-import { bookingPath, reservationStatus, transferForBooking } from '../../utils/liveCheckout';
+import { bookingPath, reservationStatus, SEPAY_SANDBOX_URL, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
 import { formatVnd } from '../live/LiveUi';
 import { MotionScreen } from '../ui/MotionScreen';
 import { LoadingSkeleton } from '../ui/AsyncFeedback';
@@ -112,6 +112,17 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
 
   if (confirmation && booking && !error) return <BookingReceipt booking={booking} now={now} refresh={refresh} />;
   const transfer = booking && payment && checkedPayment && transferForBooking(booking, payment, now) ? payment : null;
+  const showSandboxHelper = Boolean(transfer) && shouldShowSepaySandboxHelper(apiBaseUrl, typeof __DEV__ !== 'undefined' && __DEV__);
+  const openSepaySandbox = () => {
+    setActionError('');
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(SEPAY_SANDBOX_URL, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    void Linking.openURL(SEPAY_SANDBOX_URL).catch(() => {
+      setActionError('Không thể mở trang mô phỏng SePay Sandbox.');
+    });
+  };
   const canCreate = !!booking && status === 'PENDING' && checkedPayment && !payment;
   const action = !booking || error ? 'Kiểm tra trạng thái' : status !== 'PENDING' ? 'Xem trạng thái đơn'
     : canCreate ? 'Tạo mã thanh toán SePay' : 'Kiểm tra trạng thái';
@@ -157,6 +168,30 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
           <Text style={styles.methodSubtitle}>Số tiền</Text><Text selectable style={styles.stayName}>{formatVnd(transfer.amount)}</Text>
           <Text style={styles.methodSubtitle}>Tài khoản nhận</Text><Text selectable style={styles.stayName}>{transfer.receivingAccountNumber}</Text>
           <Text style={styles.methodSubtitle}>Nội dung chuyển khoản</Text><Text selectable style={styles.stayName}>{transfer.paymentCode}</Text>
+        </View>}
+        {transfer && showSandboxHelper && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 12, borderColor: COLORS.primary, gap: 10 }]}>
+          <Text style={styles.summaryTitle}>Mô phỏng thanh toán cục bộ (SePay Sandbox)</Text>
+          <Text style={styles.methodSubtitle}>
+            Môi trường demo cục bộ đang hoạt động. Mở cổng mô phỏng SePay để gửi giao dịch chuyển khoản có chữ ký với đúng số tiền {formatVnd(transfer.amount)} và nội dung {transfer.paymentCode}.
+          </Text>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Mở trang mô phỏng SePay Sandbox (:49518)"
+            onPress={openSepaySandbox}
+            style={{
+              minHeight: 48,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              borderRadius: RADII.md,
+              backgroundColor: COLORS.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+              Mở trang mô phỏng SePay Sandbox (:49518)
+            </Text>
+          </Pressable>
         </View>}
         {status === 'PENDING' && payment && checkedPayment && !transfer && <Text accessibilityRole="alert" style={styles.failedText}>
           Chưa có đủ thông tin chuyển khoản hợp lệ. Hãy kiểm tra lại trạng thái trước khi thanh toán.

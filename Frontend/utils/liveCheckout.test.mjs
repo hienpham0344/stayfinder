@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bookingPath, reservationStatus, transferForBooking } from './liveCheckout.ts';
+import {
+  bookingPath,
+  reservationStatus,
+  SEPAY_SANDBOX_URL,
+  shouldShowSepaySandboxHelper,
+  transferForBooking,
+} from './liveCheckout.ts';
 
 const now = Date.parse('2027-01-01T09:00:00Z');
 const booking = { id: 'booking-a', status: 'PENDING', totalPrice: 900000, expiresAt: '2027-01-01T09:15:00Z', cancellationReason: null };
@@ -27,4 +33,14 @@ test('a hold deadline hides payment and the stored backend status determines con
 test('checkout and confirmation preserve the persisted booking in the route', () => {
   assert.equal(bookingPath('checkout', booking.id), '/booking/checkout?bookingId=booking-a');
   assert.equal(bookingPath('confirmation', 'one&two'), '/booking/confirmation?bookingId=one%26two');
+});
+test('SePay sandbox helper shows only for local loopback APIs or dev mode', () => {
+  assert.equal(SEPAY_SANDBOX_URL, 'http://127.0.0.1:49518');
+  assert.equal(shouldShowSepaySandboxHelper('http://127.0.0.1:49517', false), true);
+  assert.equal(shouldShowSepaySandboxHelper('http://localhost:8080', false), true);
+  assert.equal(shouldShowSepaySandboxHelper('http://[::1]:49517', false), true);
+  assert.equal(shouldShowSepaySandboxHelper('https://api.stayfinder.vn', true), true);
+  assert.equal(shouldShowSepaySandboxHelper('https://api.stayfinder.vn', false), false);
+  assert.equal(shouldShowSepaySandboxHelper('', false), false);
+  assert.equal(shouldShowSepaySandboxHelper('not-a-url', false), false);
 });

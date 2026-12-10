@@ -6,11 +6,12 @@ import { apiEnabled } from '../../services/api';
 import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
-import { LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
+import { CreditCard, LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
 
 const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Tổng quan', href: '/admin', icon: LayoutDashboard },
   { label: 'Người dùng và đối tác', href: '/admin/users', icon: Users },
+  { label: 'Đơn đặt & Thanh toán', href: '/admin/bookings', icon: CreditCard },
   { label: 'Hàng đợi kiểm duyệt', href: '/admin/moderation', icon: ShieldAlert },
 ];
 

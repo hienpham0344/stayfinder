@@ -112,8 +112,8 @@ export default function PartnerBookingsScreen() {
           <View style={styles.searchWrap}>
             <Search size={16} color={PARTNER_THEME.muted} />
             <TextInput
-              accessibilityLabel="Tìm mã đơn đặt phòng"
-              placeholder="Tìm nhanh theo mã đơn (ví dụ: bk-1001)…"
+              accessibilityLabel="Lọc mã đơn đặt phòng trong trang hiện tại"
+              placeholder="Lọc mã đơn trong trang đang tải (ví dụ: bk-1001)…"
               placeholderTextColor={PARTNER_THEME.muted}
               value={search}
               editable={!busy}
