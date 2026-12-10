@@ -1,7 +1,5 @@
 package io.github.hienpham0344.stayfinder.pricecomparison.service;
 
-import io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationDetailResponse;
-import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationService;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.PriceComparisonResponse;
@@ -11,64 +9,55 @@ import io.github.hienpham0344.stayfinder.pricecomparison.dto.ProviderQuoteReques
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.ProviderQuoteResponse;
 import io.github.hienpham0344.stayfinder.room.dto.RoomResponse;
 import io.github.hienpham0344.stayfinder.room.service.RoomService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.task.VirtualThreadTaskExecutor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Service
 public class PriceComparisonService {
+    private static final Logger log = LoggerFactory.getLogger(PriceComparisonService.class);
+    private static final Executor PROVIDER_EXECUTOR = new VirtualThreadTaskExecutor("price-provider-");
     private static final String AVAILABLE = "AVAILABLE";
     private static final String UNAVAILABLE = "UNAVAILABLE";
-    private final AccommodationService accommodationService;
+    private static final String TIMEOUT = "TIMEOUT";
+    private static final String PROVIDER_ERROR = "PROVIDER_ERROR";
     private final RoomService roomService;
     private final PriceProviderGateway providerGateway;
 
-    public PriceComparisonService(AccommodationService accommodationService, RoomService roomService,
-                                  PriceProviderGateway providerGateway) {
-        this.accommodationService = accommodationService;
+    public PriceComparisonService(RoomService roomService, PriceProviderGateway providerGateway) {
         this.roomService = roomService;
         this.providerGateway = providerGateway;
     }
 
     public PriceComparisonResponse compare(UUID accommodationId, UUID roomId, LocalDate checkIn,
                                            LocalDate checkOut, int rooms, int guests) {
-        if (accommodationId == null || roomId == null || checkIn == null || checkOut == null
-                || !checkIn.isBefore(checkOut) || rooms < 1 || rooms > 20 || guests < 1 || guests > 100) {
+        if (rooms != 1) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
 
-        AccommodationDetailResponse detail = accommodationService.get(accommodationId);
-        RoomResponse room = roomService.listAvailable(accommodationId, checkIn, checkOut, guests,
-                        0, 100, List.of("price,asc")).stream()
-                .filter(candidate -> candidate.id().equals(roomId))
-                .findFirst()
-                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE));
-        if (room.price() == null || room.price().signum() <= 0) {
-            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
-        }
-
+        RoomService.AvailableRoom availableRoom = roomService.getAvailableRoom(accommodationId, roomId, checkIn,
+                checkOut, guests);
+        RoomResponse room = availableRoom.room();
         int nights = Math.toIntExact(ChronoUnit.DAYS.between(checkIn, checkOut));
         ProviderQuoteRequest request = new ProviderQuoteRequest(accommodationId, roomId,
-                detail.accommodation().name(), room.name(), room.price(), checkIn, checkOut, rooms, guests, "VND");
+                availableRoom.accommodationName(), room.name(), room.price(), checkIn, checkOut, rooms, guests, "VND");
 
-        List<PriceQuoteResponse> quotes = new ArrayList<>();
-        BigDecimal stayfinderTotal = room.price().multiply(BigDecimal.valueOf(nights))
-                .multiply(BigDecimal.valueOf(rooms));
-        quotes.add(new PriceQuoteResponse(PriceProvider.STAYFINDER, AVAILABLE, room.price(), BigDecimal.ZERO,
-                stayfinderTotal, "VND", rooms, true, false, null, "Đặt trực tiếp với StayFinder"));
-        quotes.add(providerQuote(PriceProvider.BOOKING, request));
-        quotes.add(providerQuote(PriceProvider.AGODA, request));
-
-        quotes.sort(Comparator
-                .comparing((PriceQuoteResponse quote) -> !AVAILABLE.equals(quote.status()))
-                .thenComparing(PriceQuoteResponse::totalPrice, Comparator.nullsLast(Comparator.naturalOrder())));
+        CompletableFuture<PriceQuoteResponse> booking = fetchAsync(PriceProvider.BOOKING, request, nights);
+        CompletableFuture<PriceQuoteResponse> agoda = fetchAsync(PriceProvider.AGODA, request, nights);
+        BigDecimal stayfinderTotal = room.price().multiply(BigDecimal.valueOf(nights));
+        PriceQuoteResponse stayfinder = new PriceQuoteResponse(PriceProvider.STAYFINDER, AVAILABLE,
+                room.price(), BigDecimal.ZERO, stayfinderTotal, "VND", rooms, true, false, null,
+                "Đặt trực tiếp với StayFinder");
+        List<PriceQuoteResponse> quotes = List.of(stayfinder, booking.join(), agoda.join());
         BigDecimal bestTotal = quotes.stream()
                 .filter(quote -> AVAILABLE.equals(quote.status()))
                 .map(PriceQuoteResponse::totalPrice)
@@ -79,21 +68,55 @@ public class PriceComparisonService {
                         && quote.totalPrice().compareTo(bestTotal) == 0))
                 .toList();
 
-        return new PriceComparisonResponse(accommodationId, roomId, detail.accommodation().name(), room.name(),
+        return new PriceComparisonResponse(accommodationId, roomId, availableRoom.accommodationName(), room.name(),
                 checkIn, checkOut, rooms, guests, nights, markedQuotes);
     }
 
-    private PriceQuoteResponse providerQuote(PriceProvider provider, ProviderQuoteRequest request) {
-        Optional<ProviderQuoteResponse> response = providerGateway.fetch(provider, request);
-        if (response.isEmpty() || !matchesRequest(response.get(), request)
-                || response.get().availableRooms() < request.rooms()) {
-            return new PriceQuoteResponse(provider, UNAVAILABLE, null, null, null, "VND", null,
-                    false, false, null, "Nhà cung cấp hiện không có báo giá cho phòng này");
+    private CompletableFuture<PriceQuoteResponse> fetchAsync(PriceProvider provider, ProviderQuoteRequest request,
+                                                            int nights) {
+        return CompletableFuture.supplyAsync(() -> providerQuote(provider, request, nights), PROVIDER_EXECUTOR)
+                .exceptionally(exception -> {
+                    log.warn("Price provider {} quote failed: {}", provider, exception.getCause());
+                    return providerError(provider);
+                });
+    }
+
+    private PriceQuoteResponse providerQuote(PriceProvider provider, ProviderQuoteRequest request, int nights) {
+        PriceProviderGateway.Result result = providerGateway.fetch(provider, request);
+        return switch (result.outcome()) {
+            case SUCCESS -> validateQuote(provider, request, result.quote(), nights);
+            case TIMEOUT -> noQuote(provider, TIMEOUT, "Nhà cung cấp phản hồi quá thời gian chờ");
+            case ERROR -> providerError(provider);
+        };
+    }
+
+    private PriceQuoteResponse validateQuote(PriceProvider provider, ProviderQuoteRequest request,
+                                             ProviderQuoteResponse quote, int nights) {
+        if (quote == null || !matchesRequest(quote, request)) {
+            return providerError(provider);
         }
-        ProviderQuoteResponse quote = response.get();
+        Integer availableRooms = quote.availableRooms();
+        if (Boolean.FALSE.equals(quote.available()) || (availableRooms != null && availableRooms <= 0)) {
+            return noQuote(provider, UNAVAILABLE, "Nhà cung cấp hiện không còn phòng");
+        }
+        if (availableRooms == null || !"VND".equals(quote.currency()) || !Integer.valueOf(nights).equals(quote.nights())
+                || quote.pricePerNight() == null || quote.pricePerNight().signum() < 0
+                || quote.taxesAndFees() == null || quote.taxesAndFees().signum() < 0
+                || quote.totalPrice() == null || quote.totalPrice().signum() <= 0) {
+            return providerError(provider);
+        }
         return new PriceQuoteResponse(provider, AVAILABLE, quote.pricePerNight(), quote.taxesAndFees(),
-                quote.totalPrice(), quote.currency(), quote.availableRooms(), quote.refundable(), false,
+                quote.totalPrice(), quote.currency(), availableRooms, quote.refundable(), false,
                 quote.bookingUrl(), "Báo giá mô phỏng từ " + provider.name());
+    }
+
+    private PriceQuoteResponse providerError(PriceProvider provider) {
+        return noQuote(provider, PROVIDER_ERROR, "Nhà cung cấp không trả về báo giá hợp lệ");
+    }
+
+    private PriceQuoteResponse noQuote(PriceProvider provider, String status, String message) {
+        return new PriceQuoteResponse(provider, status, null, null, null, "VND", null,
+                false, false, null, message);
     }
 
     private boolean matchesRequest(ProviderQuoteResponse quote, ProviderQuoteRequest request) {
@@ -101,10 +124,7 @@ public class PriceComparisonService {
                 && request.roomId().equals(quote.roomId())
                 && request.checkIn().equals(quote.checkIn())
                 && request.checkOut().equals(quote.checkOut())
-                && request.rooms() == quote.rooms()
-                && request.guests() == quote.guests()
-                && "VND".equals(quote.currency())
-                && quote.pricePerNight() != null && quote.pricePerNight().signum() > 0
-                && quote.totalPrice() != null && quote.totalPrice().signum() > 0;
+                && Integer.valueOf(request.rooms()).equals(quote.rooms())
+                && Integer.valueOf(request.guests()).equals(quote.guests());
     }
 }

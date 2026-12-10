@@ -16,7 +16,7 @@ public class PaymentBackgroundScheduler {
         this.coordinator = coordinator;
     }
 
-    @Scheduled(fixedDelayString = "${stayfinder.payment.transfer-retry-delay-ms:30000}")
+    @Scheduled(fixedDelayString = "${stayfinder.payment.reconciliation.transfer-retry-delay-ms:30000}")
     public void retryTransfers() {
         try {
             int n = coordinator.retryDue(RETRY_BATCH);

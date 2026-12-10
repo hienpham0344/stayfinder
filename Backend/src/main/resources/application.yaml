@@ -43,9 +43,9 @@ server:
 
 price-providers:
   booking:
-    base-url: ${BOOKING_API_BASE_URL:http://localhost:8091}
+    base-url: ${BOOKING_MOCK_BASE_URL:${BOOKING_API_BASE_URL:http://localhost:8091}}
   agoda:
-    base-url: ${AGODA_API_BASE_URL:http://localhost:8092}
+    base-url: ${AGODA_MOCK_BASE_URL:${AGODA_API_BASE_URL:http://localhost:8092}}
 
 stayfinder:
   db:

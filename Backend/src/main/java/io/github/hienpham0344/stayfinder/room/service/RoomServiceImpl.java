@@ -1,5 +1,6 @@
 package io.github.hienpham0344.stayfinder.room.service;
 
+import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationBookingView;
 import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationLookup;
 import io.github.hienpham0344.stayfinder.common.validation.Paging;
 import io.github.hienpham0344.stayfinder.room.repository.RoomSearchRepository;
@@ -19,14 +20,15 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.Clock;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class RoomServiceImpl implements RoomService, RoomLookup {
+    private static final ZoneId BOOKING_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private final RoomRepository roomRepository;
     private final AccommodationLookup accommodationLookup;
     private final RoomSearchRepository searchRepository;
@@ -55,24 +57,52 @@ public class RoomServiceImpl implements RoomService, RoomLookup {
     @Transactional(readOnly = true)
     public Page<RoomResponse> listAvailable(UUID accommodationId, LocalDate checkIn, LocalDate checkOut, int guests,
                                             int page, int size, List<String> sort) {
-        if (checkIn == null || checkOut == null || !checkIn.isBefore(checkOut) || guests < 1 || guests > 100
-                || checkIn.isBefore(LocalDate.now(clock.withZone(ZoneId.of("Asia/Ho_Chi_Minh"))))
-                || checkOut.isAfter(checkIn.plusDays(365))) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        }
+        validateStay(checkIn, checkOut, guests);
         Pageable pageable = Paging.sorted(page, size, sort, SORTS, Sort.by(Sort.Order.asc("price")));
-        if (accommodationLookup.findBookingView(accommodationId).isEmpty()) {
-            throw new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND);
-        }
+        requireAccommodation(accommodationId);
         return searchRepository.searchAvailable(accommodationId, checkIn, checkOut, guests, clock.instant(), pageable);
     }
 
     @Override
     @Transactional(readOnly = true)
     public RoomResponse get(UUID accommodationId, UUID roomId) {
-        if (accommodationLookup.findBookingView(accommodationId).isEmpty()) {
-            throw new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND);
+        requireAccommodation(accommodationId);
+        return requireRoom(accommodationId, roomId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AvailableRoom getAvailableRoom(UUID accommodationId, UUID roomId, LocalDate checkIn, LocalDate checkOut,
+                                          int guests) {
+        if (accommodationId == null || roomId == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
+        validateStay(checkIn, checkOut, guests);
+
+        AccommodationBookingView accommodation = requireAccommodation(accommodationId);
+        RoomResponse room = requireRoom(accommodationId, roomId);
+        if (room.status() != RoomStatus.AVAILABLE || room.capacity() < guests
+                || room.price() == null || room.price().signum() <= 0
+                || !searchRepository.isFreeOfActiveBookings(roomId, checkIn, checkOut, clock.instant())) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
+        }
+        return new AvailableRoom(room, accommodation.name());
+    }
+
+    private void validateStay(LocalDate checkIn, LocalDate checkOut, int guests) {
+        if (checkIn == null || checkOut == null || !checkIn.isBefore(checkOut) || guests < 1 || guests > 100
+                || checkIn.isBefore(LocalDate.now(clock.withZone(BOOKING_ZONE)))
+                || ChronoUnit.DAYS.between(checkIn, checkOut) > 365) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+    }
+
+    private AccommodationBookingView requireAccommodation(UUID accommodationId) {
+        return accommodationLookup.findBookingView(accommodationId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
+    }
+
+    private RoomResponse requireRoom(UUID accommodationId, UUID roomId) {
         return searchRepository.findInAccommodation(accommodationId, roomId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }

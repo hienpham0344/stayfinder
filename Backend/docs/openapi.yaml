@@ -473,7 +473,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 1
             }
           },
           {
@@ -482,7 +484,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100
             }
           }
         ]
@@ -11213,39 +11217,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "id",
-                  "transferAmount",
-                  "code",
-                  "accountNumber",
-                  "transferType"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 1
-                  },
-                  "transferAmount": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 1
-                  },
-                  "code": {
-                    "type": "string",
-                    "description": "Payment code returned by payment creation"
-                  },
-                  "accountNumber": {
-                    "type": "string"
-                  },
-                  "transferType": {
-                    "type": "string",
-                    "enum": [
-                      "in"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/SepayWebhookPayload"
               }
             }
           }
@@ -15038,6 +15010,45 @@
           "capacity": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "SepayWebhookPayload": {
+        "type": "object",
+        "required": [
+          "id",
+          "transferAmount",
+          "accountNumber",
+          "transferType"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "transferAmount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Payment code returned by payment creation. If absent, the code is extracted from transfer content."
+          },
+          "content": {
+            "type": "string",
+            "description": "Bank transfer content"
+          },
+          "accountNumber": {
+            "type": "string"
+          },
+          "transferType": {
+            "type": "string",
+            "enum": [
+              "in"
+            ]
           }
         }
       },

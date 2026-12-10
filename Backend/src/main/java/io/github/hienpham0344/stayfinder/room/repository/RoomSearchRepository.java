@@ -51,6 +51,13 @@ public class RoomSearchRepository {
                 new MapSqlParameterSource("id", roomId).addValue("acc", accommodationId), ROW).stream().findFirst();
     }
 
+    public boolean isFreeOfActiveBookings(UUID roomId, LocalDate checkIn, LocalDate checkOut, Instant now) {
+        MapSqlParameterSource params = new MapSqlParameterSource("id", roomId)
+                .addValue("checkIn", checkIn).addValue("checkOut", checkOut).addValue("now", Timestamp.from(now));
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "select exists (select 1 from room r where r.id=:id" + OVERLAP + ")", params, Boolean.class));
+    }
+
     static String orderBy(Sort sort) {
         StringBuilder sql = new StringBuilder(" order by ");
         boolean idSeen = false;

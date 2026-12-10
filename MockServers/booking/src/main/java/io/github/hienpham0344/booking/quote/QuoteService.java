@@ -1,9 +1,13 @@
 package io.github.hienpham0344.booking.quote;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.temporal.ChronoUnit;
 
 @Service
@@ -13,6 +17,9 @@ public class QuoteService {
     private static final BigDecimal SERVICE_FEE_PER_ROOM = new BigDecimal("50000");
 
     public QuoteResponse quote(QuoteRequest request) {
+        if (!request.isDateRangeValid()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stay must be between 1 and 365 nights");
+        }
         int nights = Math.toIntExact(ChronoUnit.DAYS.between(request.checkIn(), request.checkOut()));
         BigDecimal pricePerNight = request.referencePricePerNight().multiply(RATE_FACTOR)
                 .setScale(0, RoundingMode.HALF_UP);
@@ -42,7 +49,10 @@ public class QuoteService {
                 request.currency(),
                 5,
                 true,
-                "https://mock.booking.local/hotel/" + request.accommodationId() + "/room/" + request.roomId());
+                "https://www.booking.com/searchresults.html?ss="
+                        + URLEncoder.encode(request.accommodationName(), StandardCharsets.UTF_8)
+                        + "&checkin=" + request.checkIn() + "&checkout=" + request.checkOut()
+                        + "&group_adults=" + request.guests() + "&no_rooms=" + request.rooms());
     }
 
     private String shortId(String value) {

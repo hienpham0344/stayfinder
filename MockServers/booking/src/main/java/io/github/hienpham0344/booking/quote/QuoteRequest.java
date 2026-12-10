@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 public record QuoteRequest(
@@ -23,8 +24,9 @@ public record QuoteRequest(
         @Positive int guests,
         @NotBlank @Pattern(regexp = "VND") String currency) {
 
-    @AssertTrue(message = "checkOut must be after checkIn")
+    @AssertTrue(message = "stay must be between 1 and 365 nights")
     public boolean isDateRangeValid() {
-        return checkIn == null || checkOut == null || checkOut.isAfter(checkIn);
+        return checkIn != null && checkOut != null && checkOut.isAfter(checkIn)
+                && ChronoUnit.DAYS.between(checkIn, checkOut) <= 365;
     }
 }
