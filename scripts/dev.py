@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -23,9 +24,11 @@ import webbrowser
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "Backend"
 FRONTEND = ROOT / "Frontend"
+MOCK_SERVERS = ROOT / "MockServers"
 RUNTIME = ROOT / ".local" / "stayfinder"
 CACHE = BACKEND / "target" / "verification-runtime"
-PORTS = {"database": 49516, "backend": 49517, "payment": 49518, "web": 49519}
+PORTS = {"database": 49516, "backend": 49517, "payment": 49518, "web": 49519,
+         "booking_mock": 8091, "agoda_mock": 8092}
 
 
 def fail(message):
@@ -42,39 +45,94 @@ def find_executable(name, candidates=()):
     fail(f"Thiếu {name}. Cài công cụ theo DEMO.md rồi chạy lại.")
 
 
+def path_candidates(name):
+    return [Path(directory) / name for directory in os.environ.get("PATH", "").split(os.pathsep) if directory]
+
+
+def executable(path):
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def executable_candidates(paths):
+    for path in dict.fromkeys(Path(os.path.abspath(path)) for path in paths):
+        if executable(path):
+            yield path
+
+
+def version_numbers(name):
+    return tuple(int(part) for part in re.findall(r"\d+", name))
+
+
+def java_version_order(path):
+    name = path.parent.parent.name
+    return "21" in name, version_numbers(name), name
+
+
+def probe_version(candidate, flag, env=None):
+    try:
+        result = subprocess.run([candidate, flag], capture_output=True, text=True, errors="replace",
+                                env=env, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stderr + "\n" + result.stdout
+
+
 def toolchain():
     home = Path.home()
-    java_homes = ([Path(os.environ["JAVA_HOME"])] if os.environ.get("JAVA_HOME") else [])
-    java_homes += sorted(home.glob(".jdks/*21*"), reverse=True)
-    java_homes += sorted(Path("/usr/lib/jvm").glob("*21*"), reverse=True)
-    java = next((item / "bin/java" for item in java_homes if (item / "bin/java").is_file()), None)
-    java = java or find_executable("java")
-    version = subprocess.run([java, "-version"], capture_output=True, text=True, check=True).stderr
-    if 'version "21.' not in version:
+    java_candidates = [Path(os.environ["JAVA_HOME"]) / "bin/java"] if os.environ.get("JAVA_HOME") else []
+    java_candidates += sorted(home.glob(".jdks/*/bin/java"), key=java_version_order, reverse=True)
+    java_candidates += sorted(Path("/usr/lib/jvm").glob("*/bin/java"), key=java_version_order, reverse=True)
+    java_candidates += path_candidates("java")
+    for java in executable_candidates(java_candidates):
+        version = probe_version(java, "-version")
+        if version and re.search(r'\b(?:version\s+"|(?:openjdk|java)\s+"?)21(?=[.\s"+-]|$)', version):
+            java = java.resolve()
+            break
+    else:
         fail("Backend cần Java 21. Đặt JAVA_HOME trỏ tới JDK 21 rồi chạy lại.")
-    pg_candidates = sorted(Path("/usr/lib/postgresql").glob("*/bin/postgres"), reverse=True)
-    pg_candidates += [CACHE / "pg-tools/usr/lib/postgresql/16/bin/postgres"]
-    postgres = find_executable("postgres", pg_candidates)
-    for name in ("initdb", "psql"):
-        if not (postgres.parent / name).is_file():
-            fail(f"Thiếu {name} trong {postgres.parent}.")
-    node_candidates = sorted(home.glob(".nvm/versions/node/v22*/bin/node"), reverse=True)
-    node = find_executable("node", node_candidates)
-    node_version = subprocess.run([node, "--version"], capture_output=True, text=True, check=True).stdout.strip()
-    if tuple(map(int, node_version.lstrip("v").split(".")[:2])) < (22, 13):
+
+    pg_candidates = path_candidates("postgres") + sorted(Path("/usr/lib/postgresql").glob("*/bin/postgres"),
+                                                           key=lambda path: version_numbers(path.parent.parent.name),
+                                                           reverse=True)
+    pg_candidates.append(CACHE / "pg-tools/usr/lib/postgresql/16/bin/postgres")
+    for postgres in executable_candidates(pg_candidates):
+        if all(executable(postgres.parent / name) for name in ("initdb", "psql")):
+            break
+    else:
+        fail("Cần bộ công cụ PostgreSQL có postgres, initdb và psql cùng thư mục.")
+
+    node_candidates = path_candidates("node") + sorted(home.glob(".nvm/versions/node/v*/bin/node"),
+                                                       key=lambda path: version_numbers(path.parent.parent.name),
+                                                       reverse=True)
+    for node in executable_candidates(node_candidates):
+        version = probe_version(node, "--version")
+        match = re.search(r"^v?(\d+)\.(\d+)(?:\.\d+)?(?:[-+]\S+)?$", version or "", re.MULTILINE)
+        if match and tuple(map(int, match.groups())) >= (22, 13):
+            break
+    else:
         fail("App cần Node.js 22.13 trở lên. Chọn phiên bản Node phù hợp rồi chạy lại.")
     if not (FRONTEND / "node_modules/.bin/expo").exists():
         fail("Chạy `cd Frontend && npm ci` một lần để cài thư viện của app.")
-    maven_candidates = sorted(home.glob(".m2/wrapper/dists/apache-maven-*/*/bin/mvn"), reverse=True)
-    maven = find_executable("mvn", maven_candidates)
+
+    maven_candidates = path_candidates("mvn") + sorted(home.glob(".m2/wrapper/dists/apache-maven-*/*/bin/mvn"),
+                                                      key=lambda path: version_numbers(path.parents[2].name),
+                                                      reverse=True)
+    maven_env = {**os.environ, "JAVA_HOME": str(java.parent.parent)}
+    for maven in executable_candidates(maven_candidates):
+        if probe_version(maven, "--version", maven_env) is not None:
+            break
+    else:
+        fail("Thiếu Maven hoạt động với Java 21. Cài công cụ theo DEMO.md rồi chạy lại.")
     return java, postgres, node, maven
 
 
 def local_environment(java, postgres, node):
     # Keep desktop/tool lookup variables while discarding inherited API and database config.
     allowed = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TERM", "DISPLAY",
-               "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
+               "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "MAVEN_USER_HOME")
     env = {name: os.environ[name] for name in allowed if name in os.environ}
+    env.setdefault("HOME", str(Path.home()))
+    env["MAVEN_USER_HOME"] = env.get("MAVEN_USER_HOME") or str(Path(env["HOME"]) / ".m2")
     env["PATH"] = os.pathsep.join([str(node.parent), str(postgres.parent), str(java.parent), env.get("PATH", "")])
     env["JAVA_HOME"] = str(java.parent.parent)
     if "pg-tools" in postgres.parts:
@@ -210,6 +268,26 @@ def start_database(postgres, services):
     services.run("seed", psql + ["-f", str(ROOT / "scripts/dev-seed.sql")])
 
 
+def start_mock_servers(java, services):
+    command = ["bash", str(MOCK_SERVERS / "mvnw"), "-f", str(MOCK_SERVERS / "pom.xml"),
+               "--no-transfer-progress", "-DskipTests", "package"]
+    repository = os.environ.get("MAVEN_REPO_LOCAL")
+    if not repository and not (Path(services.env["HOME"]) / ".m2/repository").exists() and (CACHE / "m2").is_dir():
+        repository = str(CACHE / "m2")
+    if repository:
+        command.insert(-1, "-Dmaven.repo.local=" + repository)
+    services.run("mock-servers-build", command, MOCK_SERVERS)
+    for provider in ("booking", "agoda"):
+        name = f"{provider}-mock-server"
+        jar = MOCK_SERVERS / provider / "target" / f"{name}-0.0.1-SNAPSHOT.jar"
+        if not jar.is_file():
+            fail(f"Thiếu {jar}. Xem {RUNTIME / 'mock-servers-build.log'}.")
+        services.start(name, [java, "-Xms64m", "-Xmx192m", "-jar", jar, "--server.address=127.0.0.1",
+                              f"--server.port={PORTS[provider + '_mock']}"], MOCK_SERVERS / provider)
+    for provider in ("booking", "agoda"):
+        wait_http(services.env[f"{provider.upper()}_MOCK_BASE_URL"] + "/actuator/health", services)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Kiểm tra công cụ, chưa khởi động dịch vụ")
@@ -229,6 +307,11 @@ def main():
             fail("Một phiên dev đang chạy trong checkout này. Dùng terminal đó để dừng bằng Ctrl+C.")
         ensure_free_ports()
         env = local_environment(java, postgres, node)
+        api_url = f"http://127.0.0.1:{PORTS['backend']}"
+        for provider in ("booking", "agoda"):
+            mock_url = f"http://127.0.0.1:{PORTS[provider + '_mock']}"
+            env[f"{provider.upper()}_MOCK_BASE_URL"] = mock_url
+            env[f"{provider.upper()}_API_BASE_URL"] = mock_url
         keys = credentials()
         env.update({"PGPASSWORD": keys["database"], "SPRING_DATASOURCE_PASSWORD": keys["database"],
                     "SPRING_DATASOURCE_URL": f"jdbc:postgresql://127.0.0.1:{PORTS['database']}/stayfinder_demo",
@@ -236,8 +319,8 @@ def main():
                     "SEPAY_WEBHOOK_SECRET": keys["webhook"], "DEV_PAYMENT_MODE": "official",
                     "CORS_ALLOWED_ORIGINS": f"http://127.0.0.1:{PORTS['web']},http://localhost:{PORTS['web']}",
                     "PAYMENT_RECONCILIATION_ENABLED": "false", "SPRING_CONFIG_IMPORT": "",
-                    "EXPO_NO_DOTENV": "1", "EXPO_PUBLIC_API_BASE_URL": f"http://127.0.0.1:{PORTS['backend']}",
-                    "EXPO_PUBLIC_PRICE_API_BASE_URL": "mock", "EXPO_OFFLINE": "1", "CI": "1", "BROWSER": "none",
+                    "EXPO_NO_DOTENV": "1", "EXPO_PUBLIC_API_BASE_URL": api_url,
+                    "EXPO_PUBLIC_PRICE_API_BASE_URL": api_url, "EXPO_OFFLINE": "1", "CI": "1", "BROWSER": "none",
                     "STAYFINDER_DEV_API_PORT": str(PORTS["backend"]), "STAYFINDER_DEV_PAYMENT_PORT": str(PORTS["payment"]),
                     "MAVEN_OPTS": "-Xmx384m"})
         module_spec = importlib.util.spec_from_file_location("dev_sepay", ROOT / "scripts/dev-sepay.py")
@@ -253,6 +336,8 @@ def main():
         try:
             print("Đang chuẩn bị database và phòng mẫu…", flush=True)
             start_database(postgres, services)
+            print("Đang khởi động mock server Booking và Agoda…", flush=True)
+            start_mock_servers(java, services)
             print("Đang biên dịch backend…", flush=True)
             settings = RUNTIME / "maven-settings.xml"
             settings.write_text("<settings/>\n")

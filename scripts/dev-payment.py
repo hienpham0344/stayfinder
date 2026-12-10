@@ -153,7 +153,7 @@ def handler(store, api, port, secret, account, env=None):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 1024:
                     raise ValueError()
-                fields = parse_qs(self.rfile.read(size).decode(), max_num_fields=3, strict_parsing=True)
+                fields = parse_qs(self.rfile.read(size).decode(), max_num_fields=4, strict_parsing=True)
                 if not hmac.compare_digest(fields.get("csrf", [""])[0].encode(), csrf.encode()):
                     self.reply(403, b"Forbidden")
                     return
@@ -167,7 +167,9 @@ def handler(store, api, port, secret, account, env=None):
                     if not payments or not payments[0]["payable"]:
                         self.reply(409, page(store.payments(), csrf, "Đơn đã được xử lý. Tải lại app để xem trạng thái."))
                         return
-                    SEPAY.simulate(payment_id, payments[0]["amount"], payment_code(payment_id), env or os.environ)
+                    options = {"replay": True} if fields.get("replay", [""])[0] == "1" else {}
+                    SEPAY.simulate(payment_id, payments[0]["amount"], payment_code(payment_id), env or os.environ,
+                                   **options)
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
                     current = store.payments(payment_id)
