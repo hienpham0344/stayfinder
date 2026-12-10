@@ -1,88 +1,122 @@
 {
-  "observed_utc": "2026-11-19T13:10:09.192310+00:00",
+  "observed_utc": "2026-12-10T07:38:50+00:00",
+  "commit": "fc5c261",
   "provider": "SePay Test mode sandbox",
   "cli_version": "0.1.9",
-  "method": "Official SePay CLI sandbox simulate -> webhook listen preserves provider signed raw body/headers -> isolated backend loopback58092",
+  "method": "Official SePay CLI sandbox simulate payment_in -> webhook listen preserves provider signed raw body/headers -> local backend :49517 /api/payments/webhook/sepay",
   "authentication": "HMAC-SHA256 timestamp.rawBody using independently configured shared secret; no local signing for these events",
   "paycode_structure": "SF + 26 NumberAndLetter; simulated full content override, no code truncation",
-  "test_data": "Synthetic bank account and disposable stayfinder_benchmark_test; no real money or live bank linked",
+  "intake_behavior": "Authenticated webhook events record incoming transfers in the payment ledger and return HTTP 200 on intake so non-recoverable business anomalies (UNDERPAID, LATE_PAYMENT, DUPLICATE_PAYMENT) are persisted for audit/refund workflows without triggering provider retry storms.",
+  "test_data": "Synthetic sandbox bank account and local stayfinder_demo QA fixtures; no real money, secrets, or live bank linked",
   "cases": {
     "valid": {
       "booking": "CONFIRMED",
       "payment": "SUCCESS",
       "transactionAssigned": true,
-      "amount": 380000,
+      "amount": 1000000,
       "anomalies": [],
       "relay_http_statuses": [
         200,
         200
-      ]
+      ],
+      "duplicate_transfer_anomalies": [
+        {
+          "reason": "DUPLICATE_PAYMENT",
+          "count": 1
+        }
+      ],
+      "revenue_double_counted": false
     },
     "wrong-amount": {
       "booking": "PENDING",
       "payment": "PENDING",
       "transactionAssigned": false,
-      "amount": 380000,
+      "amount": 1000000,
+      "simulated_transfer_amount": 950000,
       "anomalies": [
         {
-          "reason": "AMOUNT_MISMATCH",
+          "reason": "UNDERPAID",
           "count": 1
         }
       ],
       "relay_http_statuses": [
-        400
+        200
       ]
     },
     "cancelled": {
       "booking": "CANCELLED",
-      "payment": "PENDING",
+      "payment": "FAILED",
       "transactionAssigned": false,
-      "amount": 380000,
+      "amount": 1000000,
       "anomalies": [
         {
-          "reason": "BOOKING_NOT_PAYABLE",
+          "reason": "LATE_PAYMENT",
           "count": 1
         }
       ],
       "relay_http_statuses": [
-        409
+        200
       ]
     },
     "expired": {
       "booking": "PENDING",
       "payment": "PENDING",
       "transactionAssigned": false,
-      "amount": 380000,
+      "amount": 1000000,
       "anomalies": [
         {
-          "reason": "BOOKING_NOT_PAYABLE",
+          "reason": "LATE_PAYMENT",
           "count": 1
         }
       ],
       "relay_http_statuses": [
-        409
+        200
       ]
     }
   },
-  "expiry_control": "For expired case only, expiresAt moved into past on that synthetic pending booking; scheduling disabled; endpoint refuses confirmation and records anomaly. Scheduler/availability expiry covered separately by automated tests.",
+  "stacked_three_role_run": {
+    "bookingId": "004c03f0-242f-4500-b082-ebc8b75a17d5",
+    "paymentId": "239f9981-87bc-49fe-a0e1-58d19e885a63",
+    "subtotal": 1000000,
+    "promotionDiscountAmount": 200000,
+    "rewardDiscountAmount": 100000,
+    "settledAmount": 700000,
+    "booking": "CONFIRMED",
+    "relay_http_statuses": [
+      200
+    ]
+  },
+  "ui_river15_walkthrough_run": {
+    "bookingId": "7c75f93a-cbf5-468e-b9db-da8f5c279dcc",
+    "promotionCode": "RIVER15",
+    "subtotal": 3000000,
+    "promotionDiscountAmount": 450000,
+    "settledAmount": 2550000,
+    "booking": "CONFIRMED",
+    "relay_http_statuses": [
+      200
+    ]
+  },
+  "expiry_control": "For expired case only, expires_at moved to created_at + 10ms on that synthetic pending QA booking; endpoint refuses confirmation, records LATE_PAYMENT anomaly, and returns HTTP 200 intake.",
   "cleanup": {
-    "isolated_listener_and_backend_stopped": true,
-    "cli_server_revocation_and_local_logout_exit": 0
+    "all_six_local_services_stopped": true,
+    "ports_freed": [
+      49516,
+      49517,
+      49518,
+      49519,
+      8091,
+      8092
+    ]
   },
   "limitations": [
     "No real-bank transfer or production delivery tested",
-    "SePay concurrency/replay races tested separately in PostgreSQL integration; this provider test replays sequentially",
-    "Webhook is sandbox listen-only; no public HTTPS deployment tested"
+    "SePay concurrency/replay races tested separately in PostgresRaceIntegrationTest; this live provider run replays sequentially",
+    "Webhook is sandbox listen-only over official SSE relay; no public HTTPS deployment tested"
   ],
   "sources": [
     "https://developer.sepay.vn/vi/tien-ich-khac/test-mode/cau-hinh",
     "https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc",
     "https://github.com/sepayvn/sepay-cli"
-  ],
-  "artifact_traceability": {
-    "jar_sha256": null,
-    "reason": "Not recorded at the moment provider callbacks were received; do not infer a binary hash from later builds",
-    "source_scope": "Payment controller/provider/processor/code were unchanged by the subsequent operations repository query optimization; latest full PostgreSQL suite was run separately",
-    "latest_jar_claim": false
-  }
+  ]
 }

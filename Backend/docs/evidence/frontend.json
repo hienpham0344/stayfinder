@@ -1,27 +1,40 @@
 {
-  "observed_utc": "2026-11-17T13:36:22.661009+00:00",
+  "observed_utc": "2026-12-10T07:26:55+00:00",
+  "commit": "fc5c261",
   "node": "22.23.3",
   "working_directory": "Frontend",
   "checks": [
+    {
+      "command": "npm test",
+      "exit_code": 0,
+      "tests": 72,
+      "failures": 0,
+      "skipped": 0,
+      "duration_ms": 4429.28
+    },
     {
       "command": "npm run typecheck",
       "exit_code": 0
     },
     {
-      "command": "npm test",
+      "command": "npx expo export --platform web --output-dir /tmp/stayfinder-web-export",
       "exit_code": 0,
-      "tests": 9,
-      "failures": 0,
-      "skipped": 0
-    },
-    {
-      "command": "npm exec -- expo export --platform web --max-workers 1",
-      "exit_code": 0,
-      "observed": "Exported: dist"
+      "observed": "Exported: /tmp/stayfinder-web-export"
     }
   ],
+  "browser_walkthrough": {
+    "observed_utc": "2026-12-10T08:17:23+00:00",
+    "browser": "Headless Chromium (1440x900 full window, no crops)",
+    "target": "http://127.0.0.1:49519 against live 6-service dev.sh stack (:49516, :49517, :49518, :8091, :8092)",
+    "flows_verified": [
+      "Customer Home personalized recommendations (Gợi ý dành cho bạn) and Search price sorting",
+      "ComparePricesModal with all 3 live providers ready (STAYFINDER, Booking.com, Agoda)",
+      "ComparePricesModal partial failure when agoda-mock (:8092) is paused and live recovery via Thử lại",
+      "Checkout with RIVER15 Partner promotion, SePay Sandbox (:49518) helper callout, and live SePay confirmation",
+      "Customer 5-star review on COMPLETED stay, Partner reply, and Admin Đơn đặt & Thanh toán ledger view"
+    ]
+  },
   "limitations": [
-    "No real-device/manual end-to-end test claimed",
-    "API mode requires configured backend; default in-memory demo remains separate"
+    "Physical Android/iOS handset execution not claimed in this headless desktop/web run"
   ]
 }
