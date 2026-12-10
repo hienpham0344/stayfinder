@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QuoteServiceTest {
     private final QuoteService service = new QuoteService();
@@ -25,6 +26,7 @@ class QuoteServiceTest {
         assertEquals("AGODA", quote.provider());
         assertEquals(roomId, quote.roomId());
         assertEquals(3, quote.nights());
+        assertTrue(quote.bookingUrl().startsWith("https://www.agoda.com/search?textToSearch=Villa+Azure"));
         assertEquals(new BigDecimal("940000"), quote.pricePerNight());
         assertEquals(new BigDecimal("3177000"), quote.totalPrice());
         assertEquals(3, quote.availableRooms());

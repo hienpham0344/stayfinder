@@ -6,15 +6,18 @@ import io.github.hienpham0344.stayfinder.pricecomparison.dto.ProviderQuoteRespon
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
-import java.net.http.HttpClient;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Optional;
 
 @Component
 public class HttpPriceProviderGateway implements PriceProviderGateway {
@@ -30,24 +33,34 @@ public class HttpPriceProviderGateway implements PriceProviderGateway {
     }
 
     @Override
-    public Optional<ProviderQuoteResponse> fetch(PriceProvider provider, ProviderQuoteRequest request) {
+    public Result fetch(PriceProvider provider, ProviderQuoteRequest request) {
         RestClient client = clients.get(provider);
-        if (client == null) return Optional.empty();
+        if (client == null) return Result.ERROR;
         try {
-            return Optional.ofNullable(client.post()
+            ResponseEntity<ProviderQuoteResponse> response = client.post()
                     .uri("/api/v1/quotes")
                     .body(request)
                     .retrieve()
-                    .body(ProviderQuoteResponse.class));
+                    .toEntity(ProviderQuoteResponse.class);
+            return response.getStatusCode() == HttpStatus.OK && response.getBody() != null
+                    ? Result.success(response.getBody()) : Result.ERROR;
+        } catch (RestClientResponseException exception) {
+            log.warn("Price provider {} responded with HTTP {}", provider, exception.getStatusCode().value());
+            return Result.ERROR;
         } catch (RestClientException exception) {
-            log.warn("Price provider {} is unavailable: {}", provider, exception.getMessage());
-            return Optional.empty();
+            log.warn("Price provider {} request failed: {}", provider, exception.getClass().getSimpleName());
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                    return Result.TIMEOUT;
+                }
+            }
+            return Result.ERROR;
         }
     }
 
     private RestClient client(String baseUrl) {
-        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
         requestFactory.setReadTimeout(Duration.ofSeconds(3));
         return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }

@@ -153,7 +153,13 @@ for path in JAVA.rglob('*Controller.java'):
                 ann=re.search(r'@(PathVariable|RequestParam|RequestHeader)\("([^"]+)"\)',argument)
                 wire=ann.group(2) if ann else name
                 required=location=='path' or (location=='header' and 'required = false' not in argument) or (location=='query' and 'defaultValue' not in argument and not re.search(r'required\s*=\s*false',argument))
-                params.append({'name':wire,'in':location,'required':required,'schema':schema(kind)})
+                parameter_schema = schema(kind)
+                if location == 'query':
+                    for annotation, bound in [('Min', 'minimum'), ('Max', 'maximum')]:
+                        match = re.search(rf'@{annotation}\(\s*(?:value\s*=\s*)?(-?\d+)[lL]?\s*\)', argument)
+                        if match:
+                            parameter_schema[bound] = int(match.group(1))
+                params.append({'name':wire,'in':location,'required':required,'schema':parameter_schema})
             elif '@RequestBody' in argument:
                 operation['requestBody']={'required':not bool(re.search(r'required\s*=\s*false',argument)),
                     'content':{'application/json':{'schema':schema(kind)}}}
@@ -165,9 +171,11 @@ for path in JAVA.rglob('*Controller.java'):
         if route=='/api/auth/register': operation['responses']['201']=operation['responses'].pop('200')
         if route=='/api/payments/webhook/sepay':
             operation['description']='SePay sandbox. HMAC-SHA256 of timestamp + period + exact raw body, signature prefixed sha256=. Timestamp window +/-300 seconds. Replays are idempotent; signed rejected transfers are retained for reconciliation.'
-            operation['requestBody']['content']['application/json']['schema']={'type':'object','required':['id','transferAmount','code','accountNumber','transferType'],'properties':{
+            SCHEMAS['SepayWebhookPayload']={'type':'object','required':['id','transferAmount','accountNumber','transferType'],'properties':{
                 'id':{'type':'integer','format':'int64','minimum':1},'transferAmount':{'type':'integer','format':'int64','minimum':1},
-                'code':{'type':'string','description':'Payment code returned by payment creation'},'accountNumber':{'type':'string'},'transferType':{'type':'string','enum':['in']}}}
+                'code':{'type':'string','nullable':True,'description':'Payment code returned by payment creation. If absent, the code is extracted from transfer content.'},
+                'content':{'type':'string','description':'Bank transfer content'},'accountNumber':{'type':'string'},'transferType':{'type':'string','enum':['in']}}}
+            operation['requestBody']['content']['application/json']['schema']={'$ref':'#/components/schemas/SepayWebhookPayload'}
             operation['responses']['200']['content']['application/json']['schema']={'type':'object','required':['success'],'properties':{'success':{'type':'boolean','enum':[True]}}}
         codes = [('400','Invalid request'),('401','Authentication required or invalid webhook signature'),('403','Forbidden'),('404','Resource not found or outside ownership scope'),('409','State, uniqueness or optimistic-version conflict')]
         if route in ['/api/auth/login','/api/auth/register'] and http == 'post': codes.append(('429','Authentication rate limit exceeded'))

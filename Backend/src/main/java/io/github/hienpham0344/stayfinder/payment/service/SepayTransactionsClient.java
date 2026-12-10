@@ -38,8 +38,8 @@ public class SepayTransactionsClient {
 
     @Autowired
     public SepayTransactionsClient(JsonMapper jsonMapper,
-                                   @Value("${SEPAY_API_BASE_URL:https://my.sepay.vn}") String baseUrl,
-                                   @Value("${SEPAY_API_TOKEN:}") String token,
+                                   @Value("${stayfinder.payment.sepay.api-base-url:${SEPAY_API_BASE_URL:https://my.sepay.vn}}") String baseUrl,
+                                   @Value("${stayfinder.payment.sepay.api-token:${SEPAY_API_TOKEN:}}") String token,
                                    @Value("${stayfinder.payment.reconciliation.timeout:PT10S}") Duration timeout) {
         this(HttpClient.newBuilder().connectTimeout(timeout).build(), jsonMapper, baseUrl, token, timeout);
     }
