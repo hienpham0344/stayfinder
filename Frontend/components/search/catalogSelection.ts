@@ -4,6 +4,23 @@ export type CatalogTrip = { checkIn: string; checkOut: string; guests: number };
 export type CatalogFilters = { typeId: string; featureIds: string[]; minPrice: string; maxPrice: string };
 export const emptyCatalogFilters: CatalogFilters = { typeId: '', featureIds: [], minPrice: '', maxPrice: '' };
 
+export function trackedFavoriteIds(
+  catalog: readonly Pick<ApiAccommodation, 'id'>[], extraFavoriteIds: readonly string[] = [],
+): string[] {
+  const ids = [...catalog.map((item) => item.id), ...extraFavoriteIds];
+  return [...new Set(ids.map((id) => id.trim()).filter(Boolean))].sort();
+}
+
+export function trackedFavoriteKey(ids: readonly string[]): string {
+  return ids.join('\0');
+}
+
+export function areFavoritesReady(
+  token: string | null | undefined, trackedKey: string, checked: { token: string; trackedKey: string } | null,
+): boolean {
+  return !token || trackedKey.length === 0 || (checked?.token === token && checked.trackedKey === trackedKey);
+}
+
 export function validPriceRange({ minPrice, maxPrice }: CatalogFilters) {
   const valid = (value: string) => value === '' || (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)));
   return valid(minPrice) && valid(maxPrice) && (!minPrice || !maxPrice || Number(minPrice) <= Number(maxPrice));

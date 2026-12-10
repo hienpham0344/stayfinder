@@ -46,9 +46,10 @@ function LiveHomeScreen() {
   const { token, trip: { checkIn, checkOut, guests } } = useLiveState();
   const query = useMemo(() => ({ checkIn, checkOut, guests, typeId: selectedCategory === 'all' ? undefined : selectedCategory }),
     [checkIn, checkOut, guests, selectedCategory]);
-  const catalog = useGuestCatalog(query);
-  const metadata = useCatalogMetadata();
   const [recommendedStays, setRecommendedStays] = useState<ApiAccommodation[]>([]);
+  const recommendedFavoriteIds = useMemo(() => recommendedStays.map((stay) => stay.id), [recommendedStays]);
+  const catalog = useGuestCatalog(query, recommendedFavoriteIds);
+  const metadata = useCatalogMetadata();
   const [recommendationsLoading, setRecommendationsLoading] = useState(true);
 
   useEffect(() => {
