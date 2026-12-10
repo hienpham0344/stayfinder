@@ -1,5 +1,5 @@
 import { AppText as Text } from '../../components/ui/AppText';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, FlatList, ScrollView, StyleSheet, TouchableOpacity, StatusBar,  } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -11,10 +11,10 @@ import { CategoryScroll, type CategoryItem } from '../../components/home/Categor
 import { PropertyCardHorizontal } from '../../components/home/PropertyCardHorizontal';
 import { PropertyCardVertical } from '../../components/home/PropertyCardVertical';
 import { STAY_CATALOG } from '../../constants/stayCatalog';
-import { COLORS, SPACING, TYPOGRAPHY } from '../../constants/tokens';
+import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 import { MotionScreen } from '../../components/ui/MotionScreen';
 import { MotionView } from '../../components/ui/MotionView';
-import { apiEnabled } from '../../services/api';
+import { apiEnabled, stayApi, type ApiAccommodation } from '../../services/api';
 import { demoCardData, liveCardData, type FavoriteAction, type PropertyCardData } from '../../components/home/PropertyCardData';
 import { useCatalogMetadata, useGuestCatalog } from '../../components/search/useGuestCatalog';
 import { useLiveState } from '../../state/LiveState';
@@ -43,18 +43,94 @@ function DemoHomeScreen() {
 function LiveHomeScreen() {
   const router = useRouter();
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const { trip: { checkIn, checkOut, guests } } = useLiveState();
+  const { token, trip: { checkIn, checkOut, guests } } = useLiveState();
   const query = useMemo(() => ({ checkIn, checkOut, guests, typeId: selectedCategory === 'all' ? undefined : selectedCategory }),
     [checkIn, checkOut, guests, selectedCategory]);
   const catalog = useGuestCatalog(query);
   const metadata = useCatalogMetadata();
+  const [recommendedStays, setRecommendedStays] = useState<ApiAccommodation[]>([]);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setRecommendationsLoading(true);
+    void stayApi.recommendations({ limit: 6, checkIn, checkOut, guests }, token ?? undefined, controller.signal)
+      .then((items) => {
+        if (active) setRecommendedStays(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (active) setRecommendedStays([]);
+      })
+      .finally(() => {
+        if (active) setRecommendationsLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [token, checkIn, checkOut, guests]);
+
   const items = [{ id: 'all', name: "Tất cả chỗ ở", iconName: 'Flame' },
     ...(metadata.data?.types ?? []).map((type) => ({ ...type, iconName: 'Building2' }))];
-  const listings = catalog.catalog.map((stay) => ({
+  const toListing = (stay: ApiAccommodation): HomeListing => ({
     card: liveCardData(stay), open: () => catalog.open(stay),
     favorite: { saved: catalog.favoriteIds.includes(stay.id), disabled: catalog.disableSave, onPress: () => void catalog.save(stay.id) },
-  }));
+  });
+  const listings = catalog.catalog.map(toListing);
+  const recommendedListings = recommendedStays.map(toListing);
+  const recommendationsSection = (
+    <View style={styles.sectionContainer}>
+      <View style={[styles.sectionHeader, { marginBottom: 6 }]}>
+        <View style={styles.recommendationHeaderCopy}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">Gợi ý dành cho bạn</Text>
+          <Text style={styles.recommendationSubtitle}>
+            {token
+              ? 'Đề xuất dựa trên sở thích và lịch sử lưu trú của bạn'
+              : 'Đề xuất nổi bật · Đăng nhập để cá nhân hóa theo gu du lịch của bạn'}
+          </Text>
+        </View>
+        {!token && (
+          <TouchableOpacity
+            onPress={() => router.push('/auth/demo?mode=login' as never)}
+            style={styles.headerActionTouch}
+            accessibilityRole="button"
+          >
+            <Text style={styles.seeAllText}>Đăng nhập</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+      {recommendationsLoading && recommendedListings.length === 0 ? (
+        <View style={styles.verticalListContainer}>
+          <LoadingSkeleton label="Đang tải gợi ý dành cho bạn…" variant="compact" />
+        </View>
+      ) : recommendedListings.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalScrollContent}>
+          {recommendedListings.map(({ card, open, favorite }, index) => (
+            <MotionView key={`rec-${card.id}`} delay={index * 20}>
+              <PropertyCardHorizontal stay={card} onPress={open} favorite={favorite} />
+            </MotionView>
+          ))}
+        </ScrollView>
+      ) : (
+        <View style={styles.verticalListContainer}>
+          <View style={styles.recommendationFallbackCard}>
+            <Text style={styles.recommendationFallbackText}>
+              {token
+                ? 'Lưu thêm chỗ ở yêu thích hoặc đổi ngày tìm kiếm để StayFinder gợi ý sát nhu cầu hơn.'
+                : 'Đăng nhập để nhận danh sách chỗ ở gợi ý phù hợp với sở thích và ngân sách của bạn.'}
+            </Text>
+            {!token && (
+              <Button title="Đăng nhập để cá nhân hóa" size="sm" onPress={() => router.push('/auth/demo?mode=login' as never)} />
+            )}
+          </View>
+        </View>
+      )}
+    </View>
+  );
+
   return <HomeContent selectedCategory={selectedCategory} selectCategory={setSelectedCategory} categories={items}
+    recommendations={recommendationsSection}
     horizontal={listings.slice(0, 4)} vertical={listings.slice(4)}
     seeAll={() => router.push({ pathname: '/search', params: { typeId: selectedCategory } } as never)}
     feedback={<>
@@ -73,8 +149,9 @@ function LiveHomeScreen() {
 }
 
 type HomeListing = { card: PropertyCardData; open: () => void; favorite?: FavoriteAction };
-function HomeContent({ selectedCategory, selectCategory, categories, horizontal, vertical, seeAll, feedback, more, demo = false }: {
+function HomeContent({ selectedCategory, selectCategory, categories, recommendations, horizontal, vertical, seeAll, feedback, more, demo = false }: {
   selectedCategory: string; selectCategory: (id: string) => void; categories?: CategoryItem[];
+  recommendations?: React.ReactNode;
   horizontal: HomeListing[]; vertical: HomeListing[]; seeAll: () => void;
   feedback?: React.ReactNode; more?: React.ReactNode; demo?: boolean;
 }) {
@@ -114,6 +191,7 @@ function HomeContent({ selectedCategory, selectCategory, categories, horizontal,
               onSelectCategory={selectCategory}
             />
 
+            {recommendations}
             {feedback && <View style={[styles.verticalListContainer, { paddingHorizontal: gutter }]}>{feedback}</View>}
             {horizontal.length > 0 && <View style={styles.sectionContainer}>
               <View style={[styles.sectionHeader, { paddingHorizontal: gutter }]}>
@@ -189,5 +267,37 @@ const styles = StyleSheet.create({
   },
   verticalListContainer: {
     paddingHorizontal: SPACING.xl,
+  },
+  recommendationHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+    marginRight: 12,
+  },
+  recommendationSubtitle: {
+    fontFamily: TYPOGRAPHY.families.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
+  },
+  headerActionTouch: {
+    minHeight: 48,
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  recommendationFallbackCard: {
+    marginTop: 8,
+    padding: 16,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.bgCard,
+    gap: 12,
+  },
+  recommendationFallbackText: {
+    fontFamily: TYPOGRAPHY.families.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
   },
 });

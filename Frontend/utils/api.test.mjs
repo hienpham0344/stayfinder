@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { apiRequest, ApiError, pageQuery, listQuery, favoriteCheckQuery } from '../services/api.ts';
+import { apiRequest, ApiError, onUnauthorizedResponse, pageQuery, listQuery, favoriteCheckQuery } from '../services/api.ts';
 
 let sent;
 const transport = async (url, init) => {
@@ -87,4 +87,53 @@ try {
   assert.equal(new URL(urls.at(-1)).searchParams.get('bookingId'), 'booking/1');
   await stayApi.setPartnerPromotionActive('promo/1', { active: false, version: 2 }, 't');
   assert.deepEqual(requests.at(-1), { path: '/api/partner/promotions/promo%2F1/status', method: 'POST', body: { active: false, version: 2 } });
+
+  await stayApi.recommendations({ limit: 6, checkIn: '2029-06-01', checkOut: '2029-06-03', guests: 2 }, 't');
+  const recUrl = new URL(urls.at(-1));
+  assert.equal(recUrl.pathname, '/api/recommendations');
+  assert.equal(recUrl.searchParams.get('limit'), '6');
+  assert.equal(recUrl.searchParams.get('checkIn'), '2029-06-01');
+  assert.equal(recUrl.searchParams.get('guests'), '2');
+
+  await stayApi.accommodationsPage(0, { q: 'Hội An', sort: 'basePrice', direction: 'asc' });
+  const accParams = new URL(urls.at(-1)).searchParams;
+  assert.equal(accParams.get('sort'), 'basePrice');
+  assert.equal(accParams.get('direction'), 'asc');
+
+  await stayApi.adminBookings('t', 1, 'CONFIRMED', 'user-1');
+  const adminBookingsUrl = new URL(urls.at(-1));
+  assert.equal(adminBookingsUrl.pathname, '/api/admin/bookings');
+  assert.equal(adminBookingsUrl.searchParams.get('page'), '1');
+  assert.equal(adminBookingsUrl.searchParams.get('status'), 'CONFIRMED');
+  assert.equal(adminBookingsUrl.searchParams.get('userId'), 'user-1');
+
+  await stayApi.adminPayments('t', 0, 'SUCCESS', 'bk-1');
+  const adminPaymentsUrl = new URL(urls.at(-1));
+  assert.equal(adminPaymentsUrl.pathname, '/api/admin/payments');
+  assert.equal(adminPaymentsUrl.searchParams.get('status'), 'SUCCESS');
+  assert.equal(adminPaymentsUrl.searchParams.get('bookingId'), 'bk-1');
 } finally { globalThis.fetch = realFetch; }
+
+const expiredEvents = [];
+const unsubscribe = onUnauthorizedResponse((expiredToken, path) => {
+  expiredEvents.push({ expiredToken, path });
+});
+try {
+  await assert.rejects(apiRequest('/api/bookings', { token: 'expired-jwt' }, 'http://localhost:8080', async () =>
+    new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'Expired' }), { status: 401 })),
+    (error) => error instanceof ApiError && error.status === 401);
+  assert.deepEqual(expiredEvents, [{ expiredToken: 'expired-jwt', path: '/api/bookings' }]);
+
+  await assert.rejects(apiRequest('/api/auth/login', { method: 'POST', body: { email: 'a@b.c', password: 'bad' } }, 'http://localhost:8080', async () =>
+    new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'Bad credentials' }), { status: 401 })),
+    (error) => error instanceof ApiError && error.status === 401);
+  await assert.rejects(apiRequest('/api/admin/users', { token: 'customer-jwt' }, 'http://localhost:8080', async () =>
+    new Response(JSON.stringify({ code: 'FORBIDDEN', message: 'Forbidden' }), { status: 403 })),
+    (error) => error instanceof ApiError && error.status === 403);
+  await assert.rejects(apiRequest('/api/auth/logout', { method: 'POST', token: 'expired-jwt' }, 'http://localhost:8080', async () =>
+    new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'Expired' }), { status: 401 })),
+    (error) => error instanceof ApiError && error.status === 401);
+  assert.equal(expiredEvents.length, 1);
+} finally {
+  unsubscribe();
+}

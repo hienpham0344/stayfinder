@@ -29,6 +29,9 @@ test('slow requests remain isolated by query when results arrive out of order', 
   assert.deepEqual(snapshot(beach).items, [{ id: 'cabin' }]);
   assert.equal(catalogKey({ featureIds: ['a', 'b'] }), catalogKey({ featureIds: ['b', 'a'] }));
   assert.notEqual(catalogKey({ minPrice: 0 }), catalogKey({}));
+  assert.equal(catalogKey({ q: 'hue' }), catalogKey({ q: 'hue', sort: 'createdAt', direction: 'desc' }));
+  assert.notEqual(catalogKey({ q: 'hue', sort: 'basePrice', direction: 'asc' }), catalogKey({ q: 'hue', sort: 'basePrice', direction: 'desc' }));
+  assert.notEqual(catalogKey({ q: 'hue', sort: 'name', direction: 'asc' }), catalogKey({ q: 'hue' }));
 });
 
 test('failed refresh keeps cached rows or a previously loaded empty page and retries', async () => {

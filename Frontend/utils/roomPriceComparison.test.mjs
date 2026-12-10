@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoComparisonRoomIds, fetchMockRoomComparison } from '../services/roomPriceComparison.ts';
+import {
+  canOpenExternalOfferUrl,
+  demoComparisonRoomIds,
+  fetchMockRoomComparison,
+  parseVndAmount,
+} from '../services/roomPriceComparison.ts';
 
 const search = {
   roomId: demoComparisonRoomIds['azure-deluxe'], checkIn: '2027-01-10', checkOut: '2027-01-12',
@@ -124,32 +129,102 @@ test('public GET prefers the price server, falls back to the shared base, and ac
   }
 });
 
-test('Spring live rooms use the backend aggregator and map Booking and Agoda quotes', async (t) => {
+test('Spring live rooms use the backend aggregator and map StayFinder, Booking and Agoda quotes', async (t) => {
   const service = await loadComparisonService(' ', 'http://shared.example/');
   const liveSearch = { ...search, accommodationId: '11111111-1111-4111-8111-111111111111' };
   const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({
     code: 'SUCCESS', message: 'Success', result: {
-      accommodationId: liveSearch.accommodationId, roomId: liveSearch.roomId,
+      accommodationId: liveSearch.accommodationId.toUpperCase(), roomId: liveSearch.roomId.toUpperCase(),
       accommodationName: 'Villa Azure', roomName: 'Deluxe Ocean View',
       checkIn: liveSearch.checkIn, checkOut: liveSearch.checkOut,
       rooms: liveSearch.rooms, guests: liveSearch.adults, nights: 2,
       quotes: [
-        { provider: 'STAYFINDER', status: 'AVAILABLE', totalPrice: 2_000_000, refundable: true, bookingUrl: null },
-        { provider: 'BOOKING', status: 'AVAILABLE', totalPrice: 2_195_000, refundable: true,
-          bookingUrl: 'https://mock.booking.local/quote' },
-        { provider: 'AGODA', status: 'AVAILABLE', totalPrice: 2_143_000, refundable: false,
+        { provider: 'STAYFINDER', status: 'AVAILABLE', pricePerNight: '1000000.00', taxesAndFees: '0.00',
+          totalPrice: '2000000.00', refundable: true, bestValue: true, bookingUrl: null,
+          message: 'Đặt trực tiếp với StayFinder' },
+        { provider: 'BOOKING', status: 'AVAILABLE', totalPrice: 2_195_000.00, refundable: true, bestValue: false,
+          bookingUrl: 'https://www.booking.com/hotel/vn/villa-azure.html' },
+        { provider: 'AGODA', status: 'AVAILABLE', totalPrice: '2143000.00', refundable: false, bestValue: false,
           bookingUrl: 'https://mock.agoda.local/quote' },
       ],
     },
   }));
 
   const response = await service.fetchRoomComparison(liveSearch, 'bothAvailable');
-  assert.equal(response.result.dataMode, 'MOCK');
+  assert.equal(response.result.dataMode, 'LIVE');
+  assert.equal(response.result.sources.STAYFINDER.status, 'AVAILABLE');
+  assert.equal(response.result.sources.STAYFINDER.offers[0].totalStayPrice, 2_000_000);
+  assert.equal(response.result.sources.STAYFINDER.offers[0].bestValue, true);
+  assert.equal(response.result.sources.STAYFINDER.offers[0].bookingUrl, '');
   assert.equal(response.result.sources.BOOKING_COM.offers[0].totalStayPrice, 2_195_000);
   assert.equal(response.result.sources.AGODA.offers[0].totalStayPrice, 2_143_000);
   assert.equal(response.result.sources.AGODA.offers[0].cancellationPolicy, 'Không hoàn tiền');
+  assert.equal(service.canOpenExternalOfferUrl(response.result.sources.BOOKING_COM.offers[0].bookingUrl, response.result.dataMode), true);
+  assert.equal(service.canOpenExternalOfferUrl(response.result.sources.AGODA.offers[0].bookingUrl, response.result.dataMode), false);
+  assert.equal(service.canOpenExternalOfferUrl(response.result.sources.STAYFINDER.offers[0].bookingUrl, response.result.dataMode), false);
   const [url] = transport.mock.calls[0].arguments;
   assert.equal(url, `http://shared.example/api/accommodations/${liveSearch.accommodationId}/price-comparison?checkIn=2027-01-10&checkOut=2027-01-12&rooms=1&roomId=${liveSearch.roomId}&guests=2`);
+});
+
+test('Spring aggregator isolates per-provider TIMEOUT, PROVIDER_ERROR, UNAVAILABLE and bad numbers without failing the modal', async (t) => {
+  const service = await loadComparisonService(' ', 'http://shared.example/');
+  const liveSearch = { ...search, accommodationId: '11111111-1111-4111-8111-111111111111' };
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    code: 'SUCCESS', message: 'Success', result: {
+      accommodationId: liveSearch.accommodationId, roomId: liveSearch.roomId,
+      checkIn: liveSearch.checkIn, checkOut: liveSearch.checkOut,
+      rooms: 1, guests: 2, nights: 2,
+      quotes: [
+        { provider: 'STAYFINDER', status: 'AVAILABLE', totalPrice: '1800000.00', refundable: true, bestValue: true, bookingUrl: null },
+        { provider: 'BOOKING', status: 'UNAVAILABLE', totalPrice: null, refundable: false, bookingUrl: null },
+        { provider: 'AGODA', status: 'TIMEOUT', totalPrice: null, refundable: false, bookingUrl: null },
+      ],
+    },
+  }));
+
+  const partial = await service.fetchRoomComparison(liveSearch, 'bothAvailable');
+  assert.equal(partial.result.sources.STAYFINDER.status, 'AVAILABLE');
+  assert.equal(partial.result.sources.STAYFINDER.offers[0].totalStayPrice, 1_800_000);
+  assert.deepEqual(partial.result.sources.BOOKING_COM, { status: 'NO_COMPARABLE_RATE', offers: [] });
+  assert.deepEqual(partial.result.sources.AGODA, { status: 'TIMEOUT', offers: [] });
+
+  transport.mock.mockImplementation(async () => Response.json({
+    code: 'SUCCESS', message: 'Success', result: {
+      accommodationId: liveSearch.accommodationId, roomId: liveSearch.roomId,
+      checkIn: liveSearch.checkIn, checkOut: liveSearch.checkOut,
+      rooms: 1, guests: 2, nights: 2,
+      quotes: [
+        { provider: 'STAYFINDER', status: 'AVAILABLE', totalPrice: 1_800_000, refundable: true, bookingUrl: null },
+        { provider: 'BOOKING', status: 'PROVIDER_ERROR', totalPrice: null },
+        { provider: 'AGODA', status: 'AVAILABLE', totalPrice: '1950000.55', refundable: true },
+      ],
+    },
+  }));
+
+  const isolated = await service.fetchRoomComparison(liveSearch, 'bothAvailable');
+  assert.equal(isolated.result.sources.STAYFINDER.offers[0].totalStayPrice, 1_800_000);
+  assert.deepEqual(isolated.result.sources.BOOKING_COM, { status: 'PROVIDER_ERROR', offers: [] });
+  assert.deepEqual(isolated.result.sources.AGODA, { status: 'PROVIDER_ERROR', offers: [] });
+});
+
+test('parseVndAmount and canOpenExternalOfferUrl enforce VND integer-equivalent and non-.local external links', () => {
+  assert.equal(parseVndAmount(2_195_000), 2_195_000);
+  assert.equal(parseVndAmount(2_195_000.00), 2_195_000);
+  assert.equal(parseVndAmount('2195000.00'), 2_195_000);
+  assert.equal(parseVndAmount('0.00', true), 0);
+  assert.equal(parseVndAmount('0.00', false), null);
+  assert.equal(parseVndAmount(12.25), null);
+  assert.equal(parseVndAmount('12.25'), null);
+  assert.equal(parseVndAmount(-100), null);
+
+  assert.equal(canOpenExternalOfferUrl('https://www.agoda.com/vi-vn/villa-azure/hotel/da-nang-vn.html', 'LIVE'), true);
+  assert.equal(canOpenExternalOfferUrl('https://www.agoda.com/vi-vn/villa-azure/hotel/da-nang-vn.html', 'MOCK'), false);
+  assert.equal(canOpenExternalOfferUrl('https://mock.agoda.local/quote?id=1', 'LIVE'), false);
+  assert.equal(canOpenExternalOfferUrl('https://booking.example/room/1', 'LIVE'), false);
+  assert.equal(canOpenExternalOfferUrl('https://localhost:8091/quote', 'LIVE'), false);
+  assert.equal(canOpenExternalOfferUrl('http://www.booking.com/hotel/vn/demo.html', 'LIVE'), false);
+  assert.equal(canOpenExternalOfferUrl('', 'LIVE'), false);
+  assert.equal(canOpenExternalOfferUrl(null, 'LIVE'), false);
 });
 
 test('two empty base URLs use the local scenario and allow cancellation without network access', async (t) => {

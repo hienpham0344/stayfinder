@@ -1,6 +1,13 @@
 import { apiErrorMessage } from '../utils/apiErrorMessage.ts';
+import {
+  buildRecommendationsQuery,
+  type AccommodationSortField,
+  type RecommendationsQueryInput,
+  type SortDirection,
+} from '../utils/frontendFlows.ts';
 
 const configuredBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
+export const apiBaseUrl = configuredBaseUrl;
 
 export type DemoManagementApi = {
   adminStatistics: () => Promise<ManagementStatistics>;
@@ -12,6 +19,8 @@ export type DemoManagementApi = {
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }) => Promise<ManagementAccommodation>;
   adminReviews: (page?: number) => Promise<ApiPage<ManagementReview>>;
   adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }) => Promise<ManagementReview>;
+  adminBookings: (page?: number, status?: string, userId?: string) => Promise<ApiPage<ManagementBooking>>;
+  adminPayments: (page?: number, status?: string, bookingId?: string) => Promise<ApiPage<ManagementPayment>>;
   partnerStatistics: () => Promise<ManagementStatistics>;
   partnerAccommodations: (page?: number, status?: string) => Promise<ApiPage<ManagementAccommodation>>;
   partnerCatalogOptions: () => Promise<{ accommodationTypes: CatalogOption[]; roomTypes: CatalogOption[] }>;
@@ -48,6 +57,15 @@ type Envelope<T> = { code: string; message: string; result: T };
 export function accessDenied(error: unknown) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
 }
+export type UnauthorizedHandler = (expiredToken: string, path: string) => void;
+const unauthorizedHandlers = new Set<UnauthorizedHandler>();
+export function onUnauthorizedResponse(handler: UnauthorizedHandler): () => void {
+  unauthorizedHandlers.add(handler);
+  return () => {
+    unauthorizedHandlers.delete(handler);
+  };
+}
+
 type ErrorBody = { code?: string; message?: string; diagnosticId?: string };
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; token?: string; body?: unknown; signal?: AbortSignal };
 const READ_TIMEOUT_MS = 20000;
@@ -76,6 +94,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
       return null;
     }) as (Envelope<T> & ErrorBody) | null;
     if (!response.ok || !body || body.code !== 'SUCCESS') {
+      if (response.status === 401 && options.token && path !== '/api/auth/logout') {
+        for (const handler of unauthorizedHandlers) {
+          try { handler(options.token, path); } catch {}
+        }
+      }
       throw new ApiError(apiErrorMessage(response.status, body?.code, path), response.status, body?.code, body?.diagnosticId);
     }
     return body.result;
@@ -116,7 +139,18 @@ export function favoriteCheckQuery(ids: string[]): string {
   ids.forEach((id) => query.append('accommodationIds', id));
   return query.toString();
 }
-export type AccommodationQuery = { q?: string; typeId?: string; featureIds?: string[]; minPrice?: number; maxPrice?: number; checkIn?: string; checkOut?: string; guests?: number };
+export type AccommodationQuery = {
+  q?: string;
+  typeId?: string;
+  featureIds?: string[];
+  minPrice?: number;
+  maxPrice?: number;
+  checkIn?: string;
+  checkOut?: string;
+  guests?: number;
+  sort?: AccommodationSortField;
+  direction?: SortDirection;
+};
 
 export function pageQuery(page = 0, filters: AccommodationQuery = {}): string {
   const params = new URLSearchParams({ page: String(Math.max(0, page)), size: '20' });
@@ -242,6 +276,8 @@ export type ManagementStatistics = {
 export const stayApi = {
   catalogMetadata: () => apiRequest<{ types: CatalogOption[]; features: CatalogOption[] }>('/api/accommodations/metadata'),
   accommodationsPage: (page = 0, filters: AccommodationQuery = {}) => apiRequest<ApiPage<ApiAccommodation>>(`/api/accommodations?${pageQuery(page, filters)}`),
+  recommendations: (query: RecommendationsQueryInput = {}, token?: string, signal?: AbortSignal) =>
+    apiRequest<ApiAccommodation[]>(`/api/recommendations?${buildRecommendationsQuery(query)}`, { token, signal }),
   bookingsPage: (token: string, page = 0) => apiRequest<ApiPage<ApiBooking>>(`/api/bookings?${pageQuery(page)}`, { token }),
   wishlistPage: (token: string, page = 0) => apiRequest<ApiPage<ApiAccommodation>>(`/api/favorites/accommodations?${pageQuery(page)}`, { token }),
   logout: (token: string) => apiRequest<null>('/api/auth/logout', { method: 'POST', token }),
@@ -318,6 +354,14 @@ export const stayApi = {
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminModerateReview(id, request)
       : apiRequest<ManagementReview>(`/api/admin/reviews/${id}/moderation`, { method: 'POST', token, body: request }),
+  adminBookings: (token: string, page = 0, status?: string, userId?: string) =>
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminBookings(page, status, userId)
+      : apiRequest<ApiPage<ManagementBooking>>(`/api/admin/bookings?${listQuery({ page, status, userId })}`, { token }),
+  adminPayments: (token: string, page = 0, status?: string, bookingId?: string) =>
+    !apiEnabled && demoManagementApi
+      ? demoManagementApi.adminPayments(page, status, bookingId)
+      : apiRequest<ApiPage<ManagementPayment>>(`/api/admin/payments?${listQuery({ page, status, bookingId })}`, { token }),
 
   myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
   submitPartnerApplication: (request: { businessName: string; description: string }, token: string) =>
