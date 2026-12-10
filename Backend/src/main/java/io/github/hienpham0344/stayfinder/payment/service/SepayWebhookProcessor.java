@@ -25,7 +25,7 @@ public class SepayWebhookProcessor {
     private final String receivingAccountNumber;
     private final JsonMapper jsonMapper;
 
-    public SepayWebhookProcessor(@Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String receivingAccountNumber, JsonMapper jsonMapper) {
+    public SepayWebhookProcessor(@Value("${stayfinder.payment.sepay.bank-account-number:${SEPAY_BANK_ACCOUNT_NUMBER:}}") String receivingAccountNumber, JsonMapper jsonMapper) {
         this.receivingAccountNumber = receivingAccountNumber; this.jsonMapper = jsonMapper;
     }
 

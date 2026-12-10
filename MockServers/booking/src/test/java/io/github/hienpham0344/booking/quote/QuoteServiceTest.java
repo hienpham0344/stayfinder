@@ -25,6 +25,7 @@ class QuoteServiceTest {
         assertEquals("BOOKING", quote.provider());
         assertEquals(roomId, quote.roomId());
         assertEquals(3, quote.nights());
+        assertTrue(quote.bookingUrl().startsWith("https://www.booking.com/searchresults.html?ss=Villa+Azure"));
         assertEquals(new BigDecimal("980000"), quote.pricePerNight());
         assertEquals(new BigDecimal("3342800"), quote.totalPrice());
         assertEquals(5, quote.availableRooms());

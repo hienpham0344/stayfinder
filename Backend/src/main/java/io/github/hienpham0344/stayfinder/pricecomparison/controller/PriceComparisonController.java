@@ -33,7 +33,7 @@ public class PriceComparisonController {
             @RequestParam UUID roomId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
-            @RequestParam(defaultValue = "1") @Min(1) @Max(20) int rooms,
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1) int rooms,
             @RequestParam(defaultValue = "1") @Min(1) @Max(100) int guests) {
         return ResponseEntity.ok(ApiResponse.success(priceComparisonService.compare(
                 accommodationId, roomId, checkIn, checkOut, rooms, guests)));

@@ -98,4 +98,54 @@ class RoomAvailabilityServiceTest {
         assertEquals(found, service.get(acc, roomId));
         assertThrows(BusinessException.class, () -> service.get(acc, UUID.randomUUID()));
     }
+
+    @Test
+    void singleRoomAvailabilityEnforcesDateGuestAndErrorCodeContracts() {
+        UUID roomId = UUID.randomUUID();
+        LocalDate checkIn = LocalDate.of(2026, 10, 1);
+        LocalDate checkOut = LocalDate.of(2026, 10, 3);
+
+        // Past date in Asia/Ho_Chi_Minh (fixed clock is 2026-09-01T00:00:00Z -> 2026-09-01 in +07:00), >365 nights, >100 guests
+        assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, LocalDate.of(2026, 8, 31), LocalDate.of(2026, 9, 2), 2)).getErrorCode().getCode());
+        assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkIn.plusDays(366), 2)).getErrorCode().getCode());
+        assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 101)).getErrorCode().getCode());
+
+        // 404 when accommodation missing or unapproved
+        assertEquals("ACCOMMODATION_NOT_FOUND", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 2)).getErrorCode().getCode());
+
+        when(accommodationLookup.findBookingView(acc)).thenReturn(
+                Optional.of(new AccommodationBookingView(acc, null, "River Hotel", null)));
+
+        // 404 when room does not exist in accommodation
+        assertEquals("RESOURCE_NOT_FOUND", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 2)).getErrorCode().getCode());
+
+        // 409 when room status != AVAILABLE, capacity < guests, or active booking overlaps
+        RoomResponse maintenance = new RoomResponse(roomId, acc, null, "Deluxe",
+                java.math.BigDecimal.valueOf(1_000_000), null, RoomStatus.MAINTENANCE, 2);
+        when(search.findInAccommodation(acc, roomId)).thenReturn(Optional.of(maintenance));
+        assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 2)).getErrorCode().getCode());
+
+        RoomResponse validRoom = new RoomResponse(roomId, acc, null, "Deluxe",
+                java.math.BigDecimal.valueOf(1_000_000), null, RoomStatus.AVAILABLE, 2);
+        when(search.findInAccommodation(acc, roomId)).thenReturn(Optional.of(validRoom));
+        assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 3)).getErrorCode().getCode());
+
+        when(search.isFreeOfActiveBookings(roomId, checkIn, checkOut, java.time.Instant.parse("2026-09-01T00:00:00Z")))
+                .thenReturn(false);
+        assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
+                acc, roomId, checkIn, checkOut, 2)).getErrorCode().getCode());
+
+        when(search.isFreeOfActiveBookings(roomId, checkIn, checkOut, java.time.Instant.parse("2026-09-01T00:00:00Z")))
+                .thenReturn(true);
+        var resolved = service.getAvailableRoom(acc, roomId, checkIn, checkOut, 2);
+        assertEquals(validRoom, resolved.room());
+        assertEquals("River Hotel", resolved.accommodationName());
+    }
 }

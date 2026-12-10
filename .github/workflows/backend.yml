@@ -1,9 +1,9 @@
 name: Backend verification
 on:
   push:
-    paths: ['Backend/**', '.github/workflows/backend.yml']
+    paths: ['Backend/**', 'MockServers/**', 'scripts/**', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['Backend/**', '.github/workflows/backend.yml']
+    paths: ['Backend/**', 'MockServers/**', 'scripts/**', '.github/workflows/backend.yml']
 permissions:
   contents: read
 jobs:
@@ -32,6 +32,10 @@ jobs:
       - name: Unit and HTTP tests
         working-directory: Backend
         run: ./mvnw -B test
+      - name: Mock server tests
+        run: bash MockServers/mvnw -f MockServers/pom.xml -B test
+      - name: Local payment and launcher tests
+        run: python3 -m unittest scripts/test-dev-payment.py
       - name: Migrate disposable database and verify
         env:
           PGPORT: '5432'
@@ -47,4 +51,5 @@ jobs:
           name: backend-test-results
           path: |
             Backend/target/surefire-reports
+            MockServers/*/target/surefire-reports
             Backend/docs/evidence/migrations.json

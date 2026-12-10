@@ -21,6 +21,7 @@ import { Stay } from '../../types/stay';
 import { useLiveState } from '../../state/LiveState';
 import type { BookingDraft } from '../../utils/frontendState';
 import { catalogQuery, emptyCatalogFilters, validPriceRange, type CatalogFilters } from './catalogSelection';
+import { LIVE_SEARCH_SORT_OPTIONS, resolveLiveSearchSort, type LiveSortPresetId } from '../../utils/frontendFlows';
 import { useGuestCatalog, useCatalogMetadata } from './useGuestCatalog';
 import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
 import { LiveMessage } from '../live/LiveUi';
@@ -88,6 +89,8 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
   const insets = useSafeAreaInsets();
   const [catalogFilters, setCatalogFilters] = useState(emptyCatalogFilters);
   const [editingFilters, setEditingFilters] = useState(emptyCatalogFilters);
+  const [liveSort, setLiveSort] = useState<LiveSortPresetId>('newest');
+  const [editingLiveSort, setEditingLiveSort] = useState<LiveSortPresetId>('newest');
   const [searchError, setSearchError] = useState('');
   const { entry, category, typeId } = useLocalSearchParams<{ entry?: string; category?: string; typeId?: string }>();
   const { height, width, fontScale } = useUserWindowDimensions();
@@ -214,7 +217,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
       setSearchError("Chọn kỳ lưu trú không quá 365 đêm."); setSheet('dates'); return;
     }
     if (live && !validPriceRange(editingFilters)) { setSheet('filters'); return; }
-    if (live) setCatalogFilters(editingFilters);
+    if (live) { setCatalogFilters(editingFilters); setLiveSort(editingLiveSort); }
     setApplied({ destination, adults, children, rooms, minPrice, maxPrice, rating, types: [...types], amenities: [...amenities], sortBy });
     appliedPositions.current = { min: minPosition, max: maxPosition };
     patchDraft({ checkIn: dateKey(start), checkOut: dateKey(end), adults, children, rooms });
@@ -222,6 +225,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
   };
   const closeSheet = () => {
     setEditingFilters(catalogFilters);
+    setEditingLiveSort(liveSort);
     setDestination(applied.destination); setAdults(live ? draft.adults : applied.adults); setChildren(applied.children); setRooms(applied.rooms);
     setMinPrice(applied.minPrice); setMaxPrice(applied.maxPrice); setRating(applied.rating); setTypes([...applied.types]); setAmenities([...applied.amenities]); setSortBy(applied.sortBy);
     pricePositions.current = { ...appliedPositions.current }; setMinPosition(appliedPositions.current.min); setMaxPosition(appliedPositions.current.max);
@@ -246,7 +250,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
       <Pressable style={s.headerCenter} accessibilityRole="button" accessibilityLabel="Sửa thông tin tìm kiếm" onPress={() => setSheet('criteria')}><Text style={s.headerTitle}>{applied.destination || "Tất cả điểm đến"}</Text><Text style={s.headerSubtitle}>{criteriaDates} · {live ? draft.adults : applied.adults + applied.children} khách · {applied.rooms} phòng</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Đổi điểm đến" onPress={() => setSheet('destination')} style={s.iconButton}><Se121SharedAsset source={normalHeaderMapAsset} width={18} nativeFallback={<Map size={18} color={COLORS.primary} />} /></Pressable>
     </View>
-    {live ? <LiveSearchResults destination={applied.destination} filters={catalogFilters} onChangeSearch={() => setSheet('criteria')} /> :
+    {live ? <LiveSearchResults destination={applied.destination} filters={catalogFilters} sortPreset={liveSort} onSelectSort={(next) => { setLiveSort(next); setEditingLiveSort(next); }} onChangeSearch={() => setSheet('criteria')} /> :
       <FlatList ListHeaderComponent={<Text style={{ color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, marginBottom: 16 }}>{results.length} chỗ ở · {applied.destination || "Tất cả điểm đến"}</Text>} data={results} keyExtractor={(item) => item.id} renderItem={({ item }) => <SearchResultCard stay={item} onPress={() => { beginBooking?.(item.id, item.matchedTierId); router.push(`/room/${item.id}` as never); }} />} contentContainerStyle={[s.list, { paddingHorizontal: gutter }]} showsVerticalScrollIndicator={false} ListEmptyComponent={<View style={s.empty}><Text style={s.emptyTitle}>Không tìm thấy chỗ ở</Text><Text style={s.emptyDescription}>Thử điểm đến khác hoặc thay đổi ngày lưu trú.</Text><Button title="Đổi tìm kiếm" size="md" fullWidth onPress={() => { resetFilters(); setSheet('criteria'); }} style={s.emptyButton} /></View>} />}
     {(live || results.length > 0) && <Pressable style={s.filterFab} accessibilityRole="button" accessibilityLabel="Mở bộ lọc" onPress={() => setSheet('filters')}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/search-fab.svg')} width={18} nativeFallback={<SlidersHorizontal size={18} color={COLORS.onPrimary} />} /><Text style={s.filterFabText}>Bộ lọc</Text></Pressable>}
 
@@ -284,7 +288,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
         {(live ? [{ label: "Khách", hint: "Số khách ở chung một phòng", value: adults, minimum: 1, setter: setAdults }] : [{ label: "Người lớn", hint: "Từ 18 tuổi", value: adults, minimum: 1, setter: setAdults }, { label: "Trẻ em", hint: "Dưới 18 tuổi", value: children, minimum: 0, setter: setChildren }, { label: "Phòng", hint: "Số phòng cần đặt", value: rooms, minimum: 1, setter: setRooms }]).map(({ label, hint, value, minimum, setter }) => <View key={label} style={s.counterRow}><View style={s.counterCopy}><Text style={s.tileText}>{label}</Text><Text style={s.counterHint}>{hint}</Text></View><View style={s.counterControls}><Pressable accessibilityRole="button" accessibilityLabel={`Giảm số ${label.toLocaleLowerCase('vi-VN')}`} accessibilityState={{ disabled: value <= minimum }} disabled={value <= minimum} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.max(minimum, value - 1))} aria-disabled={value <= minimum}><Text style={s.counterSymbol}>−</Text></Pressable><Text style={s.counterValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Tăng số ${label.toLocaleLowerCase('vi-VN')}`} accessibilityState={{ disabled: value >= maxGuests }} disabled={value >= maxGuests} hitSlop={6} style={s.counterButton} onPress={() => setter(Math.min(maxGuests, value + 1))} aria-disabled={value >= maxGuests}><Text style={s.counterSymbol}>+</Text></Pressable></View></View>)}
         <Button title="Áp dụng" size="md" fullWidth textStyle={s.pickerApplyText} onPress={() => setSheet('criteria')} /><Pressable hitSlop={{ top: 6, bottom: 6 }} style={s.pickerCancel} onPress={cancelPicker} accessibilityRole="button"><Text style={s.pickerCancelText}>Hủy</Text></Pressable>
       </View>}
-      {sheet === 'filters' && live && <LiveFilterSheet value={editingFilters} change={setEditingFilters} apply={apply} />}
+      {sheet === 'filters' && live && <LiveFilterSheet value={editingFilters} change={setEditingFilters} sortPreset={editingLiveSort} changeSort={setEditingLiveSort} apply={apply} />}
       {sheet === 'filters' && !live && <View style={s.filterBody}>
         <View style={s.filterModalHeader}><Text style={s.filterModalTitle}>Bộ lọc</Text><Pressable accessibilityRole="button" hitSlop={8} accessibilityLabel="Đặt lại bộ lọc" style={s.resetButton} onPress={resetFilters}><Text style={s.filterModalReset}>Đặt lại</Text></Pressable></View>
         <ScrollView ref={filterScrollRef} onContentSizeChange={() => { if (sortMenuVisible) filterScrollRef.current?.scrollToEnd({ animated: true }); }} style={{ maxHeight: Math.min(443, height * 0.525) }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
@@ -301,15 +305,40 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
   </MotionScreen>;
 }
 
-function LiveSearchResults({ destination, filters, onChangeSearch }: { destination: string; filters: CatalogFilters; onChangeSearch: () => void }) {
+function LiveSearchResults({ destination, filters, sortPreset, onSelectSort, onChangeSearch }: {
+  destination: string;
+  filters: CatalogFilters;
+  sortPreset: LiveSortPresetId;
+  onSelectSort: (next: LiveSortPresetId) => void;
+  onChangeSearch: () => void;
+}) {
   const { trip } = useLiveState();
   const { gutter } = useScreenLayout();
   const { checkIn, checkOut, guests } = trip;
-  const query = useMemo(() => catalogQuery(destination, { checkIn, checkOut, guests }, filters), [destination, checkIn, checkOut, guests, filters]);
+  const query = useMemo(
+    () => ({ ...catalogQuery(destination, { checkIn, checkOut, guests }, filters), ...resolveLiveSearchSort(sortPreset) }),
+    [destination, checkIn, checkOut, guests, filters, sortPreset],
+  );
   const catalog = useGuestCatalog(query);
   return <FlatList data={catalog.catalog} contentContainerStyle={[s.list, { paddingHorizontal: gutter }]}
     showsVerticalScrollIndicator={false} keyExtractor={(item) => item.id}
     ListHeaderComponent={<>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.liveSortBar}>
+        {LIVE_SEARCH_SORT_OPTIONS.map((option) => {
+          const selected = option.id === sortPreset;
+          return (
+            <Pressable
+              key={option.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              onPress={() => onSelectSort(option.id)}
+              style={[s.liveSortChip, selected && s.liveSortChipActive]}
+            >
+              <Text style={[s.liveSortChipText, selected && s.liveSortChipTextActive]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       {catalog.refreshing && <RefreshStatus label="Đang cập nhật kết quả…" />}
       {!!catalog.catalogError && <><LiveMessage text={catalog.catalogError} /><Button title="Tìm lại" onPress={() => void catalog.retry()} /></>}
       {catalog.hasResult && <Text style={s.resultCount}>{catalog.catalog.length}{catalog.catalogHasMore ? '+' : ''} chỗ ở · {destination || "Tất cả điểm đến"}</Text>}
@@ -331,13 +360,23 @@ function LiveSearchResults({ destination, filters, onChangeSearch }: { destinati
     </> : undefined} />;
 }
 
-function LiveFilterSheet({ value, change, apply }: { value: CatalogFilters; change: (next: CatalogFilters) => void; apply: () => void }) {
+function LiveFilterSheet({ value, change, sortPreset, changeSort, apply }: {
+  value: CatalogFilters;
+  change: (next: CatalogFilters) => void;
+  sortPreset: LiveSortPresetId;
+  changeSort: (next: LiveSortPresetId) => void;
+  apply: () => void;
+}) {
   const metadata = useCatalogMetadata();
   const valid = validPriceRange(value);
   return <View style={s.filterBody}>
     <View style={s.filterModalHeader}><Text style={s.filterModalTitle}>Bộ lọc</Text>
-      <Pressable accessibilityRole="button" style={s.resetButton} onPress={() => change(emptyCatalogFilters)}><Text style={s.filterModalReset}>Đặt lại</Text></Pressable></View>
-    <View style={s.filterScroll}>
+      <Pressable accessibilityRole="button" style={s.resetButton} onPress={() => { change(emptyCatalogFilters); changeSort('newest'); }}><Text style={s.filterModalReset}>Đặt lại</Text></Pressable></View>
+    <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
+      <View style={s.filterSection}><Text style={s.sectionTitle}>Sắp xếp kết quả</Text><View style={s.optionWrap}>
+        {LIVE_SEARCH_SORT_OPTIONS.map((option) => <Button key={option.id} title={option.label} size="sm" variant={option.id === sortPreset ? 'primary' : 'outline'}
+          onPress={() => changeSort(option.id)} />)}
+      </View></View>
       <View style={s.filterSection}><Text style={s.sectionTitle}>Giá mỗi đêm (VND)</Text>
         <Input label="Thấp nhất" keyboardType="numeric" value={value.minPrice} onChangeText={(minPrice) => change({ ...value, minPrice })} />
         <Input label="Cao nhất" keyboardType="numeric" value={value.maxPrice} onChangeText={(maxPrice) => change({ ...value, maxPrice })} />
@@ -360,11 +399,16 @@ function LiveFilterSheet({ value, change, apply }: { value: CatalogFilters; chan
             })}
           </View>}
         </>}
-    </View><View style={s.filterFooter}><Button title="Áp dụng bộ lọc" disabled={!valid} size="lg" fullWidth onPress={apply} /></View>
+    </ScrollView><View style={s.filterFooter}><Button title="Áp dụng bộ lọc" disabled={!valid} size="lg" fullWidth onPress={apply} /></View>
   </View>;
 }
 
 const s = StyleSheet.create({
+  liveSortBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 14 },
+  liveSortChip: { minHeight: 48, paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADII.full, borderWidth: 1, borderColor: COLORS.borderControl, backgroundColor: COLORS.bgCard, alignItems: 'center', justifyContent: 'center' },
+  liveSortChipActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
+  liveSortChipText: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, fontSize: 13, lineHeight: 18 },
+  liveSortChipTextActive: { color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold },
   resetButton: { minHeight: 48, minWidth: 48, justifyContent: 'center', paddingHorizontal: 8 },
   resultCount: { color: COLORS.textSecondary, fontFamily: TYPOGRAPHY.families.medium, marginBottom: 16 },
   resultFavorite: { position: 'absolute', top: 6, left: 6, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgSurface },

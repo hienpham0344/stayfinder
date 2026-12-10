@@ -544,4 +544,13 @@ export const demoManagementApi = {
   async partnerPayments(page = 0): Promise<ApiPage<ApiPayment>> {
     return paginate(payments, page);
   },
+  async adminBookings(page = 0, status?: string, userId?: string): Promise<ApiPage<ManagementBooking>> {
+    const all = Array.from(bookingDetailsMap.values()).map((entry) => entry.booking);
+    const filtered = all.filter((item) => (!status || item.status === status) && (!userId || item.userId === userId));
+    return paginate(filtered, page);
+  },
+  async adminPayments(page = 0, status?: string, bookingId?: string): Promise<ApiPage<ApiPayment>> {
+    const filtered = payments.filter((item) => (!status || item.status === status) && (!bookingId || item.bookingId === bookingId));
+    return paginate(filtered, page);
+  },
 };

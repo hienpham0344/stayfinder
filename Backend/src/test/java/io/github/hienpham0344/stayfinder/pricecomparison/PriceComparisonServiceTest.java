@@ -1,97 +1,193 @@
 package io.github.hienpham0344.stayfinder.pricecomparison;
 
-import io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationDetailResponse;
-import io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationResponse;
-import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationService;
-import io.github.hienpham0344.stayfinder.common.enums.AccommodationStatus;
+import io.github.hienpham0344.stayfinder.common.enums.RoomStatus;
+import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
+import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.PriceComparisonResponse;
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.PriceProvider;
+import io.github.hienpham0344.stayfinder.pricecomparison.dto.PriceQuoteResponse;
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.ProviderQuoteResponse;
 import io.github.hienpham0344.stayfinder.pricecomparison.service.PriceComparisonService;
 import io.github.hienpham0344.stayfinder.pricecomparison.service.PriceProviderGateway;
+import io.github.hienpham0344.stayfinder.pricecomparison.service.PriceProviderGateway.Result;
 import io.github.hienpham0344.stayfinder.room.dto.RoomResponse;
 import io.github.hienpham0344.stayfinder.room.service.RoomService;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.domain.PageImpl;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class PriceComparisonServiceTest {
-    private final UUID accommodationId = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    private final UUID roomId = UUID.fromString("22222222-2222-2222-2222-222222222222");
-    private final LocalDate checkIn = LocalDate.of(2027, 1, 10);
-    private final LocalDate checkOut = LocalDate.of(2027, 1, 13);
+    private static final UUID ACCOMMODATION_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID ROOM_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final LocalDate CHECK_IN = LocalDate.of(2027, 1, 10);
+    private static final LocalDate CHECK_OUT = CHECK_IN.plusDays(3);
+    private static final BigDecimal DIRECT_TOTAL = new BigDecimal("3000000");
+
+    private final RoomService rooms = mock(RoomService.class);
+    private final PriceProviderGateway gateway = mock(PriceProviderGateway.class);
+    private final PriceComparisonService service = new PriceComparisonService(rooms, gateway);
 
     @Test
-    void comparesOnlyMatchingRoomAndMarksLowestTotal() {
-        AccommodationService accommodations = mock(AccommodationService.class);
-        RoomService rooms = mock(RoomService.class);
-        PriceProviderGateway gateway = mock(PriceProviderGateway.class);
-        when(accommodations.get(accommodationId)).thenReturn(detail());
-        when(rooms.listAvailable(eq(accommodationId), eq(checkIn), eq(checkOut), eq(2), eq(0), eq(100), any()))
-                .thenReturn(new PageImpl<>(List.of(room())));
-        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Optional.of(provider(
-                "BOOKING", new BigDecimal("980000"), new BigDecimal("402800"), new BigDecimal("3342800"))));
-        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Optional.of(provider(
-                "AGODA", new BigDecimal("900000"), new BigDecimal("100000"), new BigDecimal("2800000"))));
+    void comparesRequestedRoomAndMarksEveryAvailableQuoteTiedForBestPrice() {
+        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.success(
+                quote(3, BigDecimal.ZERO, BigDecimal.ZERO, DIRECT_TOTAL.setScale(2), true, 3)));
+        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Result.success(
+                quote(3, BigDecimal.ONE, BigDecimal.ZERO, DIRECT_TOTAL.add(BigDecimal.ONE), null, 3)));
 
-        PriceComparisonResponse result = new PriceComparisonService(accommodations, rooms, gateway)
-                .compare(accommodationId, roomId, checkIn, checkOut, 1, 2);
+        PriceComparisonResponse result = compare();
 
-        assertEquals(roomId, result.roomId());
+        assertEquals(ROOM_ID, result.roomId());
+        assertEquals("Villa Azure", result.accommodationName());
         assertEquals(3, result.nights());
-        assertEquals(PriceProvider.AGODA, result.quotes().getFirst().provider());
-        assertTrue(result.quotes().getFirst().bestValue());
-        assertEquals(new BigDecimal("3000000"), result.quotes().get(1).totalPrice());
-        assertFalse(result.quotes().get(1).bestValue());
+        assertEquals(List.of(PriceProvider.STAYFINDER, PriceProvider.BOOKING, PriceProvider.AGODA),
+                result.quotes().stream().map(PriceQuoteResponse::provider).toList());
+        assertEquals(List.of("AVAILABLE", "AVAILABLE", "AVAILABLE"),
+                result.quotes().stream().map(PriceQuoteResponse::status).toList());
+        assertEquals(List.of(true, true, false), result.quotes().stream().map(PriceQuoteResponse::bestValue).toList());
+        assertEquals(DIRECT_TOTAL, result.quotes().getFirst().totalPrice());
+        verify(rooms).getAvailableRoom(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, 2);
+        verifyNoMoreInteractions(rooms);
     }
 
     @Test
-    void keepsComparisonUsableWhenOneProviderIsDown() {
-        AccommodationService accommodations = mock(AccommodationService.class);
-        RoomService rooms = mock(RoomService.class);
-        PriceProviderGateway gateway = mock(PriceProviderGateway.class);
-        when(accommodations.get(accommodationId)).thenReturn(detail());
-        when(rooms.listAvailable(eq(accommodationId), eq(checkIn), eq(checkOut), eq(2), eq(0), eq(100), any()))
-                .thenReturn(new PageImpl<>(List.of(room())));
-        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Optional.empty());
-        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Optional.of(provider(
-                "AGODA", new BigDecimal("940000"), new BigDecimal("357000"), new BigDecimal("3177000"))));
+    void callsBothProvidersConcurrentlyAndKeepsTheirOrder() {
+        CountDownLatch started = new CountDownLatch(2);
+        when(gateway.fetch(any(), any())).thenAnswer(invocation -> {
+            started.countDown();
+            assertTrue(started.await(3, TimeUnit.SECONDS), "Both providers must start before either one finishes");
+            if (invocation.getArgument(0) == PriceProvider.BOOKING) {
+                return Result.success(quote(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, true, 1));
+            }
+            return Result.success(quote(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN, true, 1));
+        });
 
-        PriceComparisonResponse result = new PriceComparisonService(accommodations, rooms, gateway)
-                .compare(accommodationId, roomId, checkIn, checkOut, 1, 2);
+        List<PriceQuoteResponse> quotes = compare().quotes();
 
-        assertEquals("AVAILABLE", result.quotes().getFirst().status());
-        assertTrue(result.quotes().stream().anyMatch(quote -> quote.provider() == PriceProvider.BOOKING
-                && "UNAVAILABLE".equals(quote.status())));
+        assertEquals(List.of(PriceProvider.STAYFINDER, PriceProvider.BOOKING, PriceProvider.AGODA),
+                quotes.stream().map(PriceQuoteResponse::provider).toList());
+        assertEquals(List.of("AVAILABLE", "AVAILABLE", "AVAILABLE"),
+                quotes.stream().map(PriceQuoteResponse::status).toList());
+        assertEquals(List.of(false, true, false), quotes.stream().map(PriceQuoteResponse::bestValue).toList());
     }
 
-    private AccommodationDetailResponse detail() {
-        AccommodationResponse accommodation = new AccommodationResponse(accommodationId, "Villa Azure", "Đà Nẵng",
-                null, null, "Biệt thự biển", new BigDecimal("1000000"), AccommodationStatus.ACTIVE, null);
-        return new AccommodationDetailResponse(accommodation, List.of(), List.of());
+    @ParameterizedTest
+    @ValueSource(ints = {0, 2})
+    void rejectsRoomCountsOtherThanOne(int roomsRequested) {
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.compare(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, roomsRequested, 2));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, exception.getErrorCode());
+        verifyNoInteractions(rooms, gateway);
     }
 
-    private RoomResponse room() {
-        return new RoomResponse(roomId, accommodationId, null, "Deluxe Ocean View", new BigDecimal("1000000"),
-                "Phòng hướng biển", io.github.hienpham0344.stayfinder.common.enums.RoomStatus.AVAILABLE, 2);
+    @Test
+    void distinguishesTimeoutsAndUnexpectedGatewayFailures() {
+        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.TIMEOUT);
+        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenThrow(new IllegalStateException("Provider failed"));
+
+        List<PriceQuoteResponse> quotes = compare().quotes();
+
+        assertEquals(List.of("AVAILABLE", "TIMEOUT", "PROVIDER_ERROR"),
+                quotes.stream().map(PriceQuoteResponse::status).toList());
+        assertEquals(List.of(true, false, false), quotes.stream().map(PriceQuoteResponse::bestValue).toList());
     }
 
-    private ProviderQuoteResponse provider(String provider, BigDecimal perNight, BigDecimal fees, BigDecimal total) {
-        return new ProviderQuoteResponse(provider, provider + "-HOTEL", provider + "-ROOM", accommodationId, roomId,
-                "Villa Azure", "Deluxe Ocean View", checkIn, checkOut, 1, 2, 3, perNight, fees, total,
-                "VND", 3, true, "https://mock.local/quote");
+    @Test
+    void acceptsCleanUnavailabilityBeforeCheckingPrices() {
+        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.success(
+                quote(null, null, null, null, false, null)));
+        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Result.success(
+                quote(3, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, 0)));
+
+        List<PriceQuoteResponse> quotes = compare().quotes();
+
+        assertEquals(List.of("AVAILABLE", "UNAVAILABLE", "UNAVAILABLE"),
+                quotes.stream().map(PriceQuoteResponse::status).toList());
+        assertEquals(List.of(true, false, false), quotes.stream().map(PriceQuoteResponse::bestValue).toList());
+    }
+
+    @Test
+    void rejectsMismatchedIdentityEvenWhenProviderReportsUnavailability() {
+        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.success(
+                providerQuote(null, "VND", 3, null, null, null, false, 0)));
+        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Result.success(
+                providerQuote(ROOM_ID, "USD", 3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, true, 1)));
+
+        List<PriceQuoteResponse> quotes = compare().quotes();
+
+        assertEquals(List.of("AVAILABLE", "PROVIDER_ERROR", "PROVIDER_ERROR"),
+                quotes.stream().map(PriceQuoteResponse::status).toList());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidPayloads")
+    void rejectsCorruptAvailableQuotes(Integer nights, BigDecimal price, BigDecimal fees, BigDecimal total,
+                                       Integer availableRooms) {
+        when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.success(
+                quote(nights, price, fees, total, true, availableRooms)));
+        when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Result.ERROR);
+
+        List<PriceQuoteResponse> quotes = compare().quotes();
+
+        assertEquals(List.of("AVAILABLE", "PROVIDER_ERROR", "PROVIDER_ERROR"),
+                quotes.stream().map(PriceQuoteResponse::status).toList());
+        assertFalse(quotes.get(1).bestValue());
+    }
+
+    private static Stream<Arguments> invalidPayloads() {
+        BigDecimal negative = BigDecimal.ONE.negate();
+        return Stream.of(
+                Arguments.of(2, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, 1),
+                Arguments.of(null, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, 1),
+                Arguments.of(3, negative, BigDecimal.ZERO, BigDecimal.ONE, 1),
+                Arguments.of(3, null, BigDecimal.ZERO, BigDecimal.ONE, 1),
+                Arguments.of(3, BigDecimal.ONE, negative, BigDecimal.ONE, 1),
+                Arguments.of(3, BigDecimal.ONE, null, BigDecimal.ONE, 1),
+                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, 1),
+                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, negative, 1),
+                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, null, 1),
+                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, null));
+    }
+
+    private PriceComparisonResponse compare() {
+        RoomResponse room = new RoomResponse(ROOM_ID, ACCOMMODATION_ID, null, "Deluxe Ocean View",
+                new BigDecimal("1000000"), null, RoomStatus.AVAILABLE, 2);
+        when(rooms.getAvailableRoom(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, 2))
+                .thenReturn(new RoomService.AvailableRoom(room, "Villa Azure"));
+        return service.compare(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, 1, 2);
+    }
+
+    private ProviderQuoteResponse quote(Integer nights, BigDecimal price, BigDecimal fees, BigDecimal total,
+                                        Boolean available, Integer availableRooms) {
+        return providerQuote(ROOM_ID, "VND", nights, price, fees, total, available, availableRooms);
+    }
+
+    private ProviderQuoteResponse providerQuote(UUID roomId, String currency, Integer nights,
+            BigDecimal price, BigDecimal fees, BigDecimal total, Boolean available, Integer availableRooms) {
+        return new ProviderQuoteResponse(null, null, null, ACCOMMODATION_ID, roomId, "Villa Azure",
+                "Deluxe Ocean View", CHECK_IN, CHECK_OUT, 1, 2, nights, price, fees, total, currency,
+                available, availableRooms, true, "https://www.booking.com/searchresults.html?ss=Villa+Azure");
     }
 }

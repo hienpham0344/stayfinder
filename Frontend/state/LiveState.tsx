@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { accessDenied, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, registerDemoManagementApi, stayApi } from '../services/api';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { accessDenied, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, onUnauthorizedResponse, registerDemoManagementApi, stayApi } from '../services/api';
 import { demoManagementApi } from '../services/demoManagementApi';
 import { createCatalogCache } from './catalogCache';
 import { createDraft } from '../utils/frontendState';
@@ -34,6 +34,8 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
   const [auth, setAuth] = useState<ApiAuth | null>(null);
   const token = auth?.token;
+  const activeTokenRef = useRef<string | undefined>(undefined);
+  activeTokenRef.current = token;
   const [catalog, setCatalog] = useState<ApiAccommodation[]>([]);
   const [catalogCache] = useState(() => createCatalogCache(stayApi.accommodationsPage, setCatalog));
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
@@ -80,6 +82,7 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
 
   const replaceSession = useCallback((next: ApiAuth | null) => {
     session.current += 1;
+    activeTokenRef.current = next?.token;
     bookingBusy.current = false;
     profileGeneration.current += 1;
     bookingGeneration.current += 1;
@@ -90,6 +93,12 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     setPrivateLoading(false); setPrivateError('');
     setAuth(next);
   }, [clearBookings]);
+
+  useEffect(() => onUnauthorizedResponse((expiredToken) => {
+    if (expiredToken && activeTokenRef.current === expiredToken) {
+      replaceSession(null);
+    }
+  }), [replaceSession]);
 
   const startSession = useCallback(async (request: Promise<ApiAuth>, signal?: AbortSignal) => {
     const attempt = ++authAttempt.current;

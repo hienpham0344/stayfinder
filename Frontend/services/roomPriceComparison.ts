@@ -23,6 +23,11 @@ export type RoomOffer = {
   cancellationPolicy: string;
   quotedAt: string;
   bookingUrl: string;
+  deepLinkUrl?: string;
+  bestValue?: boolean;
+  pricePerNight?: number;
+  taxesAndFees?: number;
+  message?: string;
 };
 
 export type SourceResult =
@@ -38,9 +43,43 @@ export type ComparisonResponse = {
   result: {
     dataMode: 'MOCK' | 'LIVE';
     search: RoomOfferSearch;
-    sources: { BOOKING_COM: SourceResult; AGODA: SourceResult };
+    sources: { STAYFINDER?: SourceResult; BOOKING_COM: SourceResult; AGODA: SourceResult };
   };
 };
+
+export function parseVndAmount(value: unknown, allowZero = false): number | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    const rounded = Math.round(value);
+    if (Math.abs(value - rounded) > 1e-9 || !Number.isSafeInteger(rounded)) return null;
+    return allowZero ? (rounded >= 0 ? rounded : null) : (rounded > 0 ? rounded : null);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^\d+(?:\.0+)?$/.test(trimmed)) return null;
+    const whole = Number(trimmed.split('.')[0]);
+    if (!Number.isSafeInteger(whole)) return null;
+    return allowZero ? (whole >= 0 ? whole : null) : (whole > 0 ? whole : null);
+  }
+  return null;
+}
+
+const blockedExternalHosts = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
+
+export function canOpenExternalOfferUrl(url: string | null | undefined, dataMode: 'MOCK' | 'LIVE'): boolean {
+  if (dataMode !== 'LIVE' || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('https://')) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (!host || parsed.username || parsed.password || blockedExternalHosts.has(host)) return false;
+    if (host.endsWith('.local') || host.endsWith('.example') || host.endsWith('.invalid')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const deluxeRoomId = '7bc99018-65e4-4b22-aad6-ca067f209749';
 export type MockComparisonRoom = { id: string; price: number; capacity: number };
@@ -104,19 +143,39 @@ export async function fetchMockRoomComparison(
     throw Object.assign(new Error('Không tìm thấy phòng.'), { status: 404, code: 'RESOURCE_NOT_FOUND' });
   }
 
-  const bookingTotal = Math.round(room.price * 1.2) * nights;
-  const agodaTotal = Math.round(room.price * 1.125) * nights;
-  if (!Number.isSafeInteger(room.price) || room.price <= 0 || !Number.isSafeInteger(bookingTotal)
+  const normalizedPrice = parseVndAmount(room.price);
+  const stayfinderTotal = normalizedPrice === null ? NaN : normalizedPrice * nights;
+  const bookingTotal = normalizedPrice === null ? NaN : Math.round(normalizedPrice * 1.2) * nights;
+  const agodaTotal = normalizedPrice === null ? NaN : Math.round(normalizedPrice * 1.125) * nights;
+  if (normalizedPrice === null || !Number.isSafeInteger(stayfinderTotal) || !Number.isSafeInteger(bookingTotal)
       || !Number.isSafeInteger(agodaTotal) || !Number.isInteger(room.capacity) || room.capacity < 1) {
     throw new Error('Thông tin phòng không hợp lệ để mô phỏng giá.');
   }
   await mockDelay(signal);
   let sources: ComparisonResponse['result']['sources'];
   if (search.adults > room.capacity) {
-    sources = { BOOKING_COM: { status: 'NO_COMPARABLE_RATE', offers: [] }, AGODA: { status: 'NO_COMPARABLE_RATE', offers: [] } };
+    sources = {
+      STAYFINDER: { status: 'NO_COMPARABLE_RATE', offers: [] },
+      BOOKING_COM: { status: 'NO_COMPARABLE_RATE', offers: [] },
+      AGODA: { status: 'NO_COMPARABLE_RATE', offers: [] },
+    };
   } else {
     const quotedAt = new Date().toISOString();
     sources = {
+      STAYFINDER: {
+        status: 'AVAILABLE',
+        offers: [{
+          totalStayPrice: stayfinderTotal,
+          mealPlan: 'ROOM_ONLY',
+          cancellationPolicy: 'Đặt trực tiếp trên StayFinder',
+          quotedAt,
+          bookingUrl: '',
+          bestValue: true,
+          pricePerNight: normalizedPrice,
+          taxesAndFees: 0,
+          message: 'Đặt trực tiếp với StayFinder',
+        }],
+      },
       BOOKING_COM: mockQuote(bookingTotal, `https://booking.example/offers/${search.roomId}`, quotedAt),
       AGODA: scenario === 'agodaTimeout'
         ? { status: 'TIMEOUT', offers: [] }
@@ -159,6 +218,20 @@ function isSourceResult(value: unknown): value is SourceResult {
   return value.offers.length === 0 && emptyStatuses.some((status) => status === value.status);
 }
 
+function isDirectStayFinderOffer(value: unknown): value is RoomOffer {
+  return isRecord(value) && typeof value.totalStayPrice === 'number' && Number.isSafeInteger(value.totalStayPrice)
+    && value.totalStayPrice > 0 && mealPlans.some((plan) => plan === value.mealPlan)
+    && typeof value.cancellationPolicy === 'string' && value.cancellationPolicy.trim().length > 0
+    && isTimestamp(value.quotedAt) && typeof value.bookingUrl === 'string'
+    && (value.bookingUrl === '' || isBookingUrl(value.bookingUrl));
+}
+
+function isDirectStayFinderSource(value: unknown): value is SourceResult {
+  if (!isRecord(value) || !Array.isArray(value.offers)) return false;
+  if (value.status === 'AVAILABLE') return value.offers.length > 0 && value.offers.every(isDirectStayFinderOffer);
+  return value.offers.length === 0 && emptyStatuses.some((status) => status === value.status);
+}
+
 function isExpectedComparison(value: unknown, expected: RoomOfferSearch): value is ComparisonResponse {
   if (!isRecord(value) || value.code !== 'SUCCESS' || typeof value.message !== 'string' || !isRecord(value.result)) return false;
   const { dataMode, search, sources } = value.result;
@@ -166,40 +239,82 @@ function isExpectedComparison(value: unknown, expected: RoomOfferSearch): value 
     && typeof search.roomId === 'string' && search.roomId.toLowerCase() === expected.roomId.toLowerCase()
     && search.checkIn === expected.checkIn && search.checkOut === expected.checkOut
     && search.adults === expected.adults && search.rooms === expected.rooms && search.currency === expected.currency
-    && isRecord(sources) && isSourceResult(sources.BOOKING_COM) && isSourceResult(sources.AGODA);
+    && isRecord(sources) && isSourceResult(sources.BOOKING_COM) && isSourceResult(sources.AGODA)
+    && (sources.STAYFINDER === undefined || isDirectStayFinderSource(sources.STAYFINDER));
 }
 
-function backendSource(quotes: unknown[], provider: 'BOOKING' | 'AGODA', quotedAt: string): SourceResult | null {
-  const quote = quotes.find((item) => isRecord(item) && item.provider === provider);
-  if (!isRecord(quote) || (quote.status !== 'AVAILABLE' && quote.status !== 'UNAVAILABLE')) return null;
-  if (quote.status === 'UNAVAILABLE') return { status: 'NO_COMPARABLE_RATE', offers: [] };
-  if (!Number.isSafeInteger(quote.totalPrice) || Number(quote.totalPrice) <= 0
-      || typeof quote.refundable !== 'boolean' || !isBookingUrl(quote.bookingUrl)) return null;
+function backendSource(quotes: unknown[], provider: 'STAYFINDER' | 'BOOKING' | 'AGODA', quotedAt: string): SourceResult | undefined {
+  const quote = quotes.find((item) => isRecord(item)
+    && typeof item.provider === 'string' && item.provider.trim().toUpperCase() === provider);
+  if (!isRecord(quote)) {
+    return provider === 'STAYFINDER' ? undefined : { status: 'PROVIDER_ERROR', offers: [] };
+  }
+  const status = typeof quote.status === 'string' ? quote.status.trim().toUpperCase() : '';
+  if (status === 'UNAVAILABLE') return { status: 'NO_COMPARABLE_RATE', offers: [] };
+  if (status === 'TIMEOUT') return { status: 'TIMEOUT', offers: [] };
+  if (status === 'PROVIDER_ERROR') return { status: 'PROVIDER_ERROR', offers: [] };
+  if (status !== 'AVAILABLE') return { status: 'PROVIDER_ERROR', offers: [] };
+
+  const totalStayPrice = parseVndAmount(quote.totalPrice);
+  if (totalStayPrice === null) return { status: 'PROVIDER_ERROR', offers: [] };
+
+  const rawDeepLink = typeof quote.deepLinkUrl === 'string' && quote.deepLinkUrl.trim()
+    ? quote.deepLinkUrl.trim()
+    : (typeof quote.bookingUrl === 'string' && quote.bookingUrl.trim() ? quote.bookingUrl.trim() : '');
+  const bookingUrl = isBookingUrl(rawDeepLink) ? rawDeepLink : '';
+  const refundable = typeof quote.refundable === 'boolean' ? quote.refundable : provider === 'STAYFINDER';
+  const cancellationPolicy = provider === 'STAYFINDER'
+    ? (refundable ? 'Linh hoạt theo chính sách chỗ nghỉ' : 'Không hoàn tiền')
+    : (refundable ? 'Hoàn tiền theo chính sách đối tác' : 'Không hoàn tiền');
+  const pricePerNight = parseVndAmount(quote.pricePerNight);
+  const taxesAndFees = parseVndAmount(quote.taxesAndFees, true);
+  const message = typeof quote.message === 'string' && quote.message.trim() ? quote.message.trim() : undefined;
+
   return {
     status: 'AVAILABLE',
     offers: [{
-      totalStayPrice: Number(quote.totalPrice),
+      totalStayPrice,
       mealPlan: 'ROOM_ONLY',
-      cancellationPolicy: quote.refundable ? 'Hoàn tiền theo chính sách đối tác' : 'Không hoàn tiền',
+      cancellationPolicy,
       quotedAt,
-      bookingUrl: String(quote.bookingUrl),
+      bookingUrl,
+      ...(rawDeepLink ? { deepLinkUrl: rawDeepLink } : {}),
+      bestValue: quote.bestValue === true,
+      ...(pricePerNight !== null ? { pricePerNight } : {}),
+      ...(taxesAndFees !== null ? { taxesAndFees } : {}),
+      ...(message ? { message } : {}),
     }],
   };
 }
 
 function mapStayFinderComparison(value: unknown, expected: RoomOfferSearch): ComparisonResponse | null {
   if (!expected.accommodationId || !isRecord(value) || value.code !== 'SUCCESS' || typeof value.message !== 'string'
-      || !isRecord(value.result) || value.result.accommodationId !== expected.accommodationId
-      || value.result.roomId !== expected.roomId || value.result.checkIn !== expected.checkIn
-      || value.result.checkOut !== expected.checkOut || value.result.rooms !== expected.rooms
-      || value.result.guests !== expected.adults || !Array.isArray(value.result.quotes)) return null;
+      || !isRecord(value.result)
+      || typeof value.result.accommodationId !== 'string'
+      || value.result.accommodationId.toLowerCase() !== expected.accommodationId.toLowerCase()
+      || typeof value.result.roomId !== 'string'
+      || value.result.roomId.toLowerCase() !== expected.roomId.toLowerCase()
+      || value.result.checkIn !== expected.checkIn
+      || value.result.checkOut !== expected.checkOut
+      || parseVndAmount(value.result.rooms) !== expected.rooms
+      || parseVndAmount(value.result.guests) !== expected.adults
+      || !Array.isArray(value.result.quotes)) return null;
   const quotedAt = new Date().toISOString();
-  const booking = backendSource(value.result.quotes, 'BOOKING', quotedAt);
-  const agoda = backendSource(value.result.quotes, 'AGODA', quotedAt);
-  if (!booking || !agoda) return null;
+  const stayfinder = backendSource(value.result.quotes, 'STAYFINDER', quotedAt);
+  const booking = backendSource(value.result.quotes, 'BOOKING', quotedAt) ?? { status: 'PROVIDER_ERROR', offers: [] };
+  const agoda = backendSource(value.result.quotes, 'AGODA', quotedAt) ?? { status: 'PROVIDER_ERROR', offers: [] };
+  const dataMode: 'MOCK' | 'LIVE' = value.result.dataMode === 'MOCK' ? 'MOCK' : 'LIVE';
   return {
     code: 'SUCCESS', message: value.message,
-    result: { dataMode: 'MOCK', search: { ...expected }, sources: { BOOKING_COM: booking, AGODA: agoda } },
+    result: {
+      dataMode,
+      search: { ...expected },
+      sources: {
+        ...(stayfinder ? { STAYFINDER: stayfinder } : {}),
+        BOOKING_COM: booking,
+        AGODA: agoda,
+      },
+    },
   };
 }
 

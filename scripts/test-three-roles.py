@@ -201,6 +201,59 @@ class Check:
     def promotion(self):
         return next(row for row in self.rows("/api/partner/promotions", "partnerA") if row["id"] == self.private["ids"]["promotion"])
 
+    def check_demo_logins(self):
+        roles = ("customer", "partner", "admin")
+        emails = {role: role + ".demo@stayfinder.local" for role in roles}
+        seeded = self.sql("select count(*) from users where lower(btrim(email)) in ("
+                          + ",".join(literal(email) for email in emails.values()) + ")")
+        if seeded == "0":
+            return
+        with self.case("seeded demo accounts can log in"):
+            require(seeded == str(len(roles)), "Demo accounts are only partially seeded")
+            for role, email in emails.items():
+                auth = self.api("POST", "/api/auth/login", body={"email": email, "password": "StayFinder@2026"})
+                require(auth.get("token") and auth["user"]["role"] == role.upper(),
+                        f"Seeded {role} login returned the wrong role or no token")
+
+    def check_discovery_endpoints(self, stay, room):
+        check_in = self.today + dt.timedelta(days=30)
+        check_out = check_in + dt.timedelta(days=2)
+        dates = {"checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "guests": 2}
+        with self.case("price comparison returns all providers for an available QA room") as row:
+            query = urllib.parse.urlencode({**dates, "roomId": room, "rooms": 1})
+            result = self.api("GET", f"/api/accommodations/{stay}/price-comparison?{query}")
+            expected = {"accommodationId": stay, "roomId": room, "rooms": 1, "guests": 2,
+                        "nights": (check_out - check_in).days}
+            require(isinstance(result, dict) and all(result.get(key) == value for key, value in expected.items()),
+                    "Price comparison trip differs")
+            quotes = result.get("quotes")
+            require(isinstance(quotes, list) and len(quotes) == 3 and all(isinstance(quote, dict) for quote in quotes)
+                    and {quote.get("provider") for quote in quotes} == {"STAYFINDER", "BOOKING", "AGODA"},
+                    "Price comparison providers differ")
+            statuses = {"AVAILABLE", "UNAVAILABLE", "TIMEOUT", "PROVIDER_ERROR"}
+            for quote in quotes:
+                provider, status = quote["provider"], quote.get("status")
+                require(status in statuses, f"Unexpected quote status for {provider}")
+                if provider == "STAYFINDER":
+                    require(status == "AVAILABLE", "StayFinder quote is unavailable")
+                if status == "AVAILABLE":
+                    total = quote.get("totalPrice")
+                    require(quote.get("currency") == "VND" and type(total) in (int, float) and total > 0,
+                            f"Invalid price or currency for {provider}")
+                    if provider != "STAYFINDER":
+                        require(all(type(quote.get(key)) in (int, float) and quote[key] >= 0
+                                    for key in ("pricePerNight", "taxesAndFees")), f"Invalid price breakdown for {provider}")
+            row["quoteStatuses"] = {quote["provider"]: quote["status"] for quote in quotes}
+
+        with self.case("anonymous and authenticated recommendations return accommodations"):
+            query = urllib.parse.urlencode({**dates, "limit": 5})
+            for path, account in (("/api/recommendations?limit=5", None), ("/api/recommendations?" + query, "customer")):
+                result = self.api("GET", path, account)
+                require(isinstance(result, list) and 1 <= len(result) <= 5, "Recommendations list size is invalid")
+                keys = {"id", "name", "address", "basePrice", "status"}
+                require(all(isinstance(item, dict) and keys.issubset(item) for item in result),
+                        "A recommendation is missing accommodation fields")
+
     def run(self):
         with self.case("local health and fresh QA accounts"):
             require(self.api("GET", "/actuator/health")["status"] == "UP", "Backend is not healthy")
@@ -217,6 +270,8 @@ class Check:
             require(count == "1", "QA admin bootstrap did not update exactly the newly registered account")
             self.login("admin")
             require(self.private["accounts"]["admin"]["user"]["role"] == "ADMIN", "QA admin role was not applied")
+
+        self.check_demo_logins()
 
         with self.case("Partner applications rejection, approval and stale-session rejection"):
             for name in ("partnerA", "partnerB"):
@@ -257,6 +312,8 @@ class Check:
             self.api("DELETE", "/api/favorites/" + stay, "customer")
             require(not self.rows("/api/favorites/accommodations", "customer"), "Wishlist removal failed")
             self.api("PUT", "/api/favorites/" + stay, "customer")
+
+        self.check_discovery_endpoints(stay, room["id"])
 
         with self.case("secondary property rejection, edit, reapproval and deactivation"):
             stay, room, body, room_body = self.create_property("Secondary")

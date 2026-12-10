@@ -12,4 +12,10 @@ public interface RoomService {
                                      int page, int size, List<String> sort);
 
     RoomResponse get(UUID accommodationId, UUID roomId);
+
+    AvailableRoom getAvailableRoom(UUID accommodationId, UUID roomId, LocalDate checkIn, LocalDate checkOut,
+                                   int guests);
+
+    record AvailableRoom(RoomResponse room, String accommodationName) {
+    }
 }

@@ -1,8 +1,8 @@
 import type { AccommodationQuery, ApiAccommodation, ApiPage } from '../services/api';
 
 export function catalogKey(query: AccommodationQuery) {
-  const { q, typeId, featureIds, minPrice, maxPrice, checkIn, checkOut, guests } = query;
-  return JSON.stringify([q, typeId, [...(featureIds ?? [])].sort(), minPrice, maxPrice, checkIn, checkOut, guests]);
+  const { q, typeId, featureIds, minPrice, maxPrice, checkIn, checkOut, guests, sort = 'createdAt', direction = 'desc' } = query;
+  return JSON.stringify([q, typeId, [...(featureIds ?? [])].sort(), minPrice, maxPrice, checkIn, checkOut, guests, sort, direction]);
 }
 
 type CatalogSnapshot = {
