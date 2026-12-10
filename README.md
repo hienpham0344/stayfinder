@@ -66,7 +66,7 @@ Set the following public origins in `Frontend/.env.local` (or environment variab
 | Configuration | Catalog | Room price comparison |
 | --- | --- | --- |
 | Both URLs empty | Demo catalog | Offline client mock with **Cả hai có giá** and **Agoda chưa trả giá** controls |
-| Only `EXPO_PUBLIC_PRICE_API_BASE_URL` set | Demo catalog | Standalone price server (`/api/rooms/{roomId}/offers`), using the contract fixture room ID for Villa Azure's Deluxe Ocean View |
+| Only `EXPO_PUBLIC_PRICE_API_BASE_URL` set | Demo catalog | Standalone price server (`/api/rooms/{roomId}/offers`), using the built-in client fixture room ID (`7bc99018-65e4-4b22-aad6-ca067f209749` in `Frontend/services/roomPriceComparison.ts`) for Villa Azure's Deluxe Ocean View |
 | `EXPO_PUBLIC_API_BASE_URL` set and `EXPO_PUBLIC_PRICE_API_BASE_URL` empty or set to the same Backend URL | Spring Boot | Live Backend price comparison (`/api/accommodations/{accommodationId}/price-comparison`) aggregating `STAYFINDER` with parallel `Booking.com` (`:8091`) and `Agoda` (`:8092`) quotes |
 | Spring URL and `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` | Spring Boot | Offline client-side Booking.com and Agoda simulation for the selected Spring room and dates |
 | Both set to distinct HTTP(S) origins | Spring Boot | Custom price server origin queried with the Spring accommodation and room UUIDs |
@@ -78,7 +78,7 @@ EXPO_PUBLIC_PRICE_API_BASE_URL=http://127.0.0.1:8080
 
 With live Backend price comparison enabled and [MockServers](#mock-price-providers) running on `:8091` and `:8092`, open an available room and select **So sánh giá** to compare the direct `STAYFINDER` rate against `Booking.com` and `Agoda` (`rooms = 1`). Individual provider timeouts or errors are surfaced cleanly alongside a **"Thử lại"** retry action. For offline UI testing without `MockServers`, set `EXPO_PUBLIC_PRICE_API_BASE_URL=mock` to toggle between **Cả hai có giá** and **Agoda chưa trả giá** locally.
 
-Enter each server origin without `/api`. On web, each server must allow your Expo origin through CORS. On a phone, use the computer's LAN address (`http://10.0.2.2:8080` on the Android emulator). [Standalone price server contract and examples](Backend/contracts/room-price-comparison.openapi.yaml)
+Enter each server origin without `/api`. On web, each server must allow your Expo origin through CORS. On a phone, use the computer's LAN address (`http://10.0.2.2:8080` on the Android emulator). [Backend room price comparison OpenAPI contract (`/api/accommodations/{accommodationId}/price-comparison`)](Backend/contracts/room-price-comparison.openapi.yaml)
 
 With `EXPO_PUBLIC_API_BASE_URL` set, sign in to save stays, edit your profile, redeem promotions and reward vouchers, and view your bookings. You can resume a pending booking from the bookings tab, jump to the SePay sandbox simulator (`http://127.0.0.1:49518`) from checkout, and see confirmation as soon as Spring records the signed SePay webhook.
 
