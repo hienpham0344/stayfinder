@@ -23,7 +23,7 @@ type SearchResultCardProps = ({ stay: Stay; accommodation?: never } | { stay?: n
 const AMENITY_ICONS: Record<string, typeof Wifi> = { Wifi, Flame, Car, Waves, Umbrella, Coffee, Wind, Tv, Building };
 const FIGMA_CARDS = {
   villa: {
-    title: 'Villa Azure Retreat', location: 'Bali, Indonesia', price: 299, rating: 4.9,
+    title: 'Villa Azure Retreat', location: 'Sơn Trà, Đà Nẵng', price: 1_000_000, rating: 4.9,
     image: require('../../assets/figma/se121-parity/search/villa-azure-result-282-1114.png'),
     amenityImages: [
       { source: require('../../assets/figma/se121-parity/search/amenity-wifi-282-1126.png'), width: 18, height: 12.75 },
@@ -33,7 +33,7 @@ const FIGMA_CARDS = {
     ratingAtTop: false, badge: 'Giá mẫu',
   },
   colline: {
-    title: 'Colline Hotel', location: 'City Center', price: 85, rating: 4.5,
+    title: 'Colline Hotel', location: 'Trung tâm Đà Lạt', price: 850_000, rating: 4.5,
     image: require('../../assets/figma/se121-parity/search/colline-result-282-1170.png'),
     amenityImages: [
       { source: require('../../assets/figma/se121-parity/search/amenity-wifi-282-1126.png'), width: 18, height: 12.75 },
@@ -42,7 +42,7 @@ const FIGMA_CARDS = {
     ratingAtTop: true, badge: null,
   },
   terracotta: {
-    title: 'Terracotta', location: 'Resort · Tuyen Lam Lake', price: 210, rating: 4.9,
+    title: 'Terracotta', location: 'Resort · Hồ Tuyền Lâm', price: 2_100_000, rating: 4.9,
     image: require('../../assets/figma/se121-parity/search/terracotta-result-282-1218.png'),
     amenityImages: [
       { source: require('../../assets/figma/se121-parity/search/amenity-wifi-282-1126.png'), width: 18, height: 12.75 },
@@ -90,7 +90,7 @@ function SearchResultCardView({ stay, accommodation, presentation, figmaProperty
         </View>}
         <View style={styles.footer}>
           {!ratingAtTop && rating}
-          <View style={[styles.price, compact && styles.compactPrice]}><Text style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? `$${figmaCard.price}` : stay ? formatMoney(stay.pricePerNight) : apiCard?.price}</Text>{(stay || apiCard?.hasPrice) && <Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{"/ đêm"}</Text>}</View>
+          <View style={[styles.price, compact && styles.compactPrice]}><Text style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? formatMoney(figmaCard.price) : stay ? formatMoney(stay.pricePerNight) : apiCard?.price}</Text>{(stay || apiCard?.hasPrice || !!figmaCard) && <Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{"/ đêm"}</Text>}</View>
         </View>
       </View>
       </View>

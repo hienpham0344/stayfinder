@@ -9,5 +9,6 @@ public final class PaymentCaseReason {
     public static final String DUPLICATE_PAYMENT = "DUPLICATE_PAYMENT";
     public static final String TRANSACTION_REUSED = "TRANSACTION_REUSED";
     public static final String IDENTITY_CONFLICT = "IDENTITY_CONFLICT";
+    public static final String BOOKING_CANCELLED_REFUND = "BOOKING_CANCELLED_REFUND";
     private PaymentCaseReason() { }
 }

@@ -48,6 +48,7 @@ public class PaymentReconciliationService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final boolean enabled;
+    private final boolean schedulingEnabled;
     private final String mode;
     private final String scope;
     private final Duration lease;
@@ -56,14 +57,24 @@ public class PaymentReconciliationService {
     public PaymentReconciliationService(PaymentReconciliationStateRepository states, PaymentReconciliationRunRepository runs,
                                         SepayTransactionsClient client, IncomingTransferApplicationCoordinator coordinator,
                                         IncomingTransferIntakeService intake, PlatformTransactionManager txManager, Clock clock,
+                                        boolean enabled, String mode, String scope, Duration lease, Duration interval) {
+        this(states, runs, client, coordinator, intake, txManager, clock, enabled, true, mode, scope, lease, interval);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentReconciliationService(PaymentReconciliationStateRepository states, PaymentReconciliationRunRepository runs,
+                                        SepayTransactionsClient client, IncomingTransferApplicationCoordinator coordinator,
+                                        IncomingTransferIntakeService intake, PlatformTransactionManager txManager, Clock clock,
                                         @Value("${stayfinder.payment.reconciliation.enabled:false}") boolean enabled,
+                                        @Value("${stayfinder.scheduling.enabled:true}") boolean schedulingEnabled,
                                         @Value("${stayfinder.payment.reconciliation.mode:WEBHOOK_NATIVE}") String mode,
-                                        @Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String scope,
+                                        @Value("${stayfinder.payment.sepay.bank-account-number:${SEPAY_BANK_ACCOUNT_NUMBER:}}") String scope,
                                         @Value("${stayfinder.payment.reconciliation.lease:PT2M}") Duration lease,
                                         @Value("${stayfinder.payment.reconciliation.interval:PT5M}") Duration interval) {
         this.states = states; this.runs = runs; this.client = client; this.coordinator = coordinator;
         this.intake = intake;
-        this.tx = new TransactionTemplate(txManager); this.clock = clock; this.enabled = enabled; this.mode = mode;
+        this.tx = new TransactionTemplate(txManager); this.clock = clock; this.enabled = enabled;
+        this.schedulingEnabled = schedulingEnabled; this.mode = mode;
         this.scope = scope; this.lease = lease; this.interval = interval;
     }
 
@@ -100,7 +111,7 @@ public class PaymentReconciliationService {
 
     @Scheduled(fixedDelayString = "${stayfinder.payment.reconciliation.poll-delay-ms:60000}")
     public void scheduledPoll() {
-        if (!enabled || scope.isBlank()) return;
+        if (!schedulingEnabled || !enabled || scope.isBlank()) return;
         try {
             runNext();
         } catch (RuntimeException exception) {

@@ -15,7 +15,7 @@ import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
 import { useAppNotice } from '../ui/AppNotice';
 import { BookingActionDialog, type BookingAction } from './BookingActionDialog';
 import { BookingTab, BookingsHeader, bookingStyles as styles } from './MyBookingsExperience';
-import { bookingTab, bookingStatusText, snapshotTitle } from './bookingList';
+import { bookingTab, bookingStatusText, canCancelLiveBooking, snapshotTitle } from './bookingList';
 
 const TABS: { key: BookingTab; label: string }[] = [
   { key: 'upcoming', label: 'Sắp tới' }, { key: 'completed', label: 'Hoàn tất' }, { key: 'cancelled', label: 'Đã hủy' },
@@ -29,9 +29,11 @@ function displayDate(value: string) {
 }
 
 function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiBooking; now: number; coverUrl?: string | null; openAction: (action: BookingAction) => void }) {
-  const group = bookingTab(booking.status);
+  const group = bookingTab(booking, now);
   const status = bookingStatusText(booking, now);
   const payable = canPayBooking(booking.status, booking.expiresAt, now);
+  const cancellable = canCancelLiveBooking(booking, now);
+  const isConfirmedCancel = cancellable && booking.status === 'CONFIRMED';
   const query = `bookingId=${encodeURIComponent(booking.id)}`;
   const cancelled = group === 'cancelled';
   const completed = group === 'completed';
@@ -62,8 +64,8 @@ function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiB
           <Text style={styles.reviewActionText}>Xem chi tiết</Text></Pressable>
         {payable && <Pressable accessibilityRole="button" style={styles.action} onPress={() => router.push(`/booking/checkout?${query}` as never)}>
           <Text style={styles.actionText}>Tiếp tục thanh toán</Text></Pressable>}
-        {booking.status === 'PENDING' && <Pressable accessibilityRole="button" style={styles.rebookAction} onPress={() => openAction({ type: 'cancel', booking })}>
-          <Text style={styles.rebookActionText}>Hủy đơn</Text></Pressable>}
+        {cancellable && <Pressable accessibilityRole="button" style={styles.rebookAction} onPress={() => openAction({ type: 'cancel', booking })}>
+          <Text style={styles.rebookActionText}>{isConfirmedCancel ? 'Hủy & hoàn tiền' : 'Hủy đơn'}</Text></Pressable>}
         {completed && <Pressable accessibilityRole="button" style={styles.action} onPress={() => openAction({ type: 'review', booking })}>
           <Text style={styles.actionText}>Viết / sửa đánh giá</Text></Pressable>}
       </View>
@@ -77,7 +79,7 @@ export function LiveBookingsExperience() {
 }
 
 function BookingsList() {
-  const { user, token, catalog, bookings, bookingsReady, bookingsHasMore, loadMoreBookings, refreshPrivate, privateError, privateLoading } = useLiveState();
+  const { user, token, isHydrating, catalog, bookings, bookingsReady, bookingsHasMore, loadMoreBookings, refreshPrivate, privateError, privateLoading } = useLiveState();
   const { insets, gutter } = useScreenLayout();
   const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
   const tab: BookingTab = requestedTab === 'completed' || requestedTab === 'cancelled' ? requestedTab : 'upcoming';
@@ -103,7 +105,7 @@ function BookingsList() {
     return () => clearTimeout(timer);
   }, [now, bookings]);
 
-  const visible = bookings.filter((booking) => booking.userId === user?.id && bookingTab(booking.status) === tab);
+  const visible = bookings.filter((booking) => booking.userId === user?.id && bookingTab(booking, now) === tab);
   const loadNext = async () => {
     if (loadingMore) return;
     setLoadingMore(true); setError('');
@@ -118,7 +120,7 @@ function BookingsList() {
       refreshControl={signedIn ? <RefreshControl refreshing={bookingsReady && privateLoading} onRefresh={() => void refreshPrivate()} tintColor={COLORS.primary} /> : undefined}>
     <BookingsHeader title="Đơn đặt phòng" tab={tab} setTab={(choice) => { setTab(choice); setError(''); }} tabs={TABS} />
 
-      {!signedIn ? <View style={styles.empty}>
+      {isHydrating ? <LoadingSkeleton label="Đang khôi phục phiên đăng nhập…" /> : !signedIn ? <View style={styles.empty}>
         <View style={styles.emptyIcon}><CalendarDays size={28} color={COLORS.primary} /></View>
         <Text style={styles.emptyTitle}>Đăng nhập để xem đơn đặt phòng</Text>
         <Pressable style={styles.emptyAction} accessibilityRole="button" onPress={() => router.push('/auth/demo?mode=login&returnTo=%2Fbookings')}>

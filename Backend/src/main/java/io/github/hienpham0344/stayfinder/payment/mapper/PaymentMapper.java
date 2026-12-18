@@ -9,5 +9,7 @@ import org.mapstruct.Mapping;
 public interface PaymentMapper {
     @Mapping(target = "paymentCode", expression = "java(io.github.hienpham0344.stayfinder.payment.service.PaymentCode.fromId(entity.getId()))")
     @Mapping(target = "receivingAccountNumber", ignore = true)
+    @Mapping(target = "receivingBankCode", ignore = true)
+    @Mapping(target = "qrImageUrl", ignore = true)
     PaymentResponse toResponse(Payment entity);
 }

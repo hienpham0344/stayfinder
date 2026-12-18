@@ -11,6 +11,7 @@ import io.github.hienpham0344.stayfinder.security.CurrentUser;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -27,6 +28,7 @@ public class AdminJobService {
         this.audit = audit;
     }
 
+    @Transactional(readOnly = true)
     public Page<QuarantinedBookingView> quarantinedBookings(int page, int size) {
         return bookings.listQuarantined(ManagementPages.of(page, size)).map(b -> new QuarantinedBookingView(
                 b.getId(), b.getUserId(), b.getStatus(),
@@ -34,18 +36,21 @@ public class AdminJobService {
                 b.getLifecycleLastError(), b.getLifecycleQuarantinedAt(), b.getLifecycleNextRetryAt()));
     }
 
+    @Transactional
     public RequeueResult requeueBooking(UUID bookingId) {
         if (!bookings.requeueQuarantined(bookingId)) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
         audit.record(CurrentUser.require().id(), "BOOKING_JOB_REQUEUED", "BOOKING", bookingId, null);
         return new RequeueResult(bookingId, true);
     }
 
+    @Transactional(readOnly = true)
     public Page<QuarantinedRewardOutboxView> quarantinedRewards(int page, int size) {
         return rewards.listQuarantined(ManagementPages.of(page, size)).map(o -> new QuarantinedRewardOutboxView(
                 o.getBookingId(), o.getUserId(), o.getPaidAmount(), o.getRetryCount(), o.getLastError(),
                 o.getQuarantinedAt(), o.getCreatedAt()));
     }
 
+    @Transactional
     public RequeueResult requeueReward(UUID bookingId) {
         if (!rewards.requeueQuarantined(bookingId)) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
         audit.record(CurrentUser.require().id(), "REWARD_OUTBOX_REQUEUED", "BOOKING", bookingId, null);

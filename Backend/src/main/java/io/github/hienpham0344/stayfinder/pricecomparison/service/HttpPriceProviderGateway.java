@@ -15,14 +15,17 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 
 @Component
 public class HttpPriceProviderGateway implements PriceProviderGateway {
     private static final Logger log = LoggerFactory.getLogger(HttpPriceProviderGateway.class);
     private final Map<PriceProvider, RestClient> clients;
+    private final String dataMode;
 
     public HttpPriceProviderGateway(
             @Value("${price-providers.booking.base-url:http://localhost:8091}") String bookingBaseUrl,
@@ -30,6 +33,27 @@ public class HttpPriceProviderGateway implements PriceProviderGateway {
         clients = Map.of(
                 PriceProvider.BOOKING, client(bookingBaseUrl),
                 PriceProvider.AGODA, client(agodaBaseUrl));
+        dataMode = (isSandboxUrl(bookingBaseUrl) || isSandboxUrl(agodaBaseUrl)) ? "SANDBOX" : "LIVE";
+    }
+
+    @Override
+    public String dataMode() {
+        return dataMode;
+    }
+
+    public static boolean isSandboxUrl(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) return true;
+        try {
+            URI uri = URI.create(baseUrl.trim());
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) return true;
+            String h = host.toLowerCase(Locale.ROOT);
+            return "localhost".equals(h) || "127.0.0.1".equals(h) || "0.0.0.0".equals(h)
+                    || "::1".equals(h) || "[::1]".equals(h)
+                    || h.endsWith(".local") || h.endsWith(".localhost");
+        } catch (IllegalArgumentException exception) {
+            return true;
+        }
     }
 
     @Override

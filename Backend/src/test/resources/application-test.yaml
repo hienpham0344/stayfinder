@@ -34,7 +34,7 @@ stayfinder:
   scheduling:
     enabled: false
   db:
-    verify-migrations: false
+    verify-migrations: ${VERIFY_MIGRATIONS:false}
   security:
     login-ip-attempts: 50
     registration-attempts: 10

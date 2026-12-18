@@ -59,7 +59,7 @@ public class UserServiceImpl implements UserService {
         if (request.currentPassword() == null || user.getPasswordHash() == null
                 || request.currentPassword().getBytes(StandardCharsets.UTF_8).length > 72
                 || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Current password is incorrect");
         }
         String password = request.newPassword();
         if (password == null || password.length() < 8

@@ -2,34 +2,44 @@ import type { ImageSourcePropType } from 'react-native';
 import type { Stay } from '../types/stay';
 import { MOCK_STAYS } from './mockStays';
 
-// One USD catalog for the interactive demo. Original fixtures remain available to the UI gallery.
+// Unified VND catalog for Offline Demo so Demo and Live modes share one consistent currency domain.
 const baseStays: Stay[] = MOCK_STAYS.map((stay) => ({
   ...stay,
-  pricePerNight: stay.pricePerNight / 10000,
-  cleaningFee: stay.cleaningFee / 10000,
-  serviceFee: stay.serviceFee / 10000,
+  pricePerNight: Math.round(stay.pricePerNight),
+  cleaningFee: Math.round(stay.cleaningFee),
+  serviceFee: Math.round(stay.serviceFee),
   amenities: [{ id: 'wifi', name: 'Wi-Fi', icon: 'Wifi' }, ...stay.amenities.filter((item) => item.id !== 'wifi')],
-  roomTiers: stay.roomTiers?.length ? stay.roomTiers.map((room) => ({ ...room, pricePerNight: room.pricePerNight / 10000, originalPrice: room.originalPrice ? room.originalPrice / 10000 : undefined })) : [
-    { id: `${stay.id}-standard`, name: 'Standard Room', description: 'A comfortable stay with all the essentials.', sizeSqm: 32, bedType: '1 King', pricePerNight: stay.pricePerNight / 10000, maxGuests: stay.maxGuests, availableCount: 4, includesBreakfast: true, cancellationPolicy: 'Free cancellation up to 48 hours before check-in' },
+  roomTiers: stay.roomTiers?.length ? stay.roomTiers.map((room) => ({
+    ...room,
+    pricePerNight: Math.round(room.pricePerNight),
+    originalPrice: room.originalPrice ? Math.round(room.originalPrice) : undefined,
+  })) : [
+    { id: `${stay.id}-standard`, name: 'Phòng Tiêu chuẩn', description: 'Phòng tiện nghi đầy đủ cho kỳ nghỉ thoải mái.', sizeSqm: 32, bedType: '1 Giường King', pricePerNight: Math.round(stay.pricePerNight), maxGuests: stay.maxGuests, availableCount: 4, includesBreakfast: true, cancellationPolicy: 'Hủy miễn phí trước ngày nhận phòng' },
   ],
-  priceComparisons: stay.priceComparisons?.map((provider) => ({ ...provider, pricePerNight: provider.pricePerNight / 10000 })),
+  priceComparisons: stay.priceComparisons
+    ?.filter((provider) => provider.providerName.toUpperCase() !== 'TRAVELOKA')
+    .map((provider) => ({ ...provider, pricePerNight: Math.round(provider.pricePerNight), isBestValue: false })),
 }));
 const villa: Stay = {
   ...baseStays[0], id: 'villa-azure', title: 'Villa Azure Retreat', type: 'Villas', category: 'Beachfront',
-  pricePerNight: 299, cleaningFee: 60, serviceFee: 75, rating: 4.9, reviewCount: 120,
-  location: { city: 'Bali', province: 'Indonesia', address: 'Coastal Bali, Indonesia' },
-  description: 'Wake up to ocean views, unwind by the pool, and settle into a peaceful island escape. Spacious rooms and thoughtful touches make every day feel effortless.',
-  amenities: [{ id: 'wifi', name: 'Wi-Fi', icon: 'Wifi' }, { id: 'pool', name: 'Pool', icon: 'Waves' }, { id: 'breakfast', name: 'Breakfast', icon: 'Coffee' }, { id: 'ac', name: 'AC', icon: 'Wind' }],
+  pricePerNight: 1_000_000, cleaningFee: 150_000, serviceFee: 100_000, rating: 4.9, reviewCount: 120,
+  location: { city: 'Đà Nẵng', province: 'Việt Nam', address: 'Bán đảo Sơn Trà, Đà Nẵng' },
+  description: 'Thức dậy bên tầm nhìn hướng biển Đông, thư giãn bên hồ bơi riêng và tận hưởng không gian biệt thự nghỉ dưỡng yên bình.',
+  amenities: [{ id: 'wifi', name: 'Wi-Fi', icon: 'Wifi' }, { id: 'pool', name: 'Hồ bơi', icon: 'Waves' }, { id: 'breakfast', name: 'Bữa sáng', icon: 'Coffee' }, { id: 'ac', name: 'Điều hòa', icon: 'Wind' }],
   roomTiers: [
-    { id: 'azure-deluxe', name: 'Deluxe Ocean View', description: 'Ocean views, a private balcony and a king-size bed.', sizeSqm: 42, bedType: '1 King', pricePerNight: 299, maxGuests: 3, availableCount: 3, includesBreakfast: true, cancellationPolicy: 'Free cancellation up to 48 hours before check-in' },
-    { id: 'azure-suite', name: 'Premium Suite', description: 'A spacious suite with a kitchenette and lounge access.', sizeSqm: 74, bedType: '1 King, 1 Sofa', pricePerNight: 450, maxGuests: 4, availableCount: 2, includesBreakfast: true, cancellationPolicy: 'Free cancellation up to 7 days before check-in' },
+    { id: 'azure-deluxe', name: 'Deluxe Ocean View', description: 'Tầm nhìn hướng biển, ban công riêng và giường cỡ King.', sizeSqm: 42, bedType: '1 Giường King', pricePerNight: 1_000_000, maxGuests: 3, availableCount: 3, includesBreakfast: true, cancellationPolicy: 'Hủy miễn phí trước ngày nhận phòng' },
+    { id: 'azure-suite', name: 'Premium Suite', description: 'Suite rộng rãi có khu bếp nhỏ và phòng khách riêng.', sizeSqm: 74, bedType: '1 Giường King, 1 Sofa', pricePerNight: 1_800_000, maxGuests: 4, availableCount: 2, includesBreakfast: true, cancellationPolicy: 'Hủy miễn phí trước ngày nhận phòng' },
   ],
-  priceComparisons: [{ providerName: 'Traveloka', pricePerNight: 309 }, { providerName: 'Booking.com', pricePerNight: 319 }, { providerName: 'StayFinder', pricePerNight: 299, isBestValue: true }],
+  priceComparisons: [
+    { providerName: 'Booking.com', pricePerNight: 1_090_000 },
+    { providerName: 'Agoda', pricePerNight: 980_000, isBestValue: true },
+    { providerName: 'StayFinder', pricePerNight: 1_000_000 },
+  ],
 };
 const extras: Stay[] = [
-  { ...villa, id: 'villa-amala-sanctuary', title: 'Villa Amala Sanctuary', pricePerNight: 340, rating: 4.96, location: { city: 'Ubud', province: 'Bali', address: 'Ubud, Bali, Indonesia' }, description: 'A quiet pool villa surrounded by tropical greenery in Ubud.', roomTiers: villa.roomTiers!.map((room, index) => ({ ...room, id: `amala-${index}`, name: index ? 'Sanctuary Suite' : 'Pool Villa', pricePerNight: index ? 490 : 340 })), priceComparisons: [] },
-  { ...villa, id: 'aurora-glass-cabin', title: 'Aurora Glass Cabin', type: 'Homestay', category: 'Mountain', pricePerNight: 520, rating: 4.85, location: { city: 'Tromsø', province: 'Norway', address: 'Tromsø, Norway' }, description: 'A cozy glass cabin for mountain views, quiet evenings and northern skies.', roomTiers: [{ ...villa.roomTiers![0], id: 'aurora-cabin', name: 'Glass Cabin', pricePerNight: 520 }], priceComparisons: [] },
-  { ...villa, id: 'le-marais-loft', title: 'Le Marais Loft', type: 'Homestay', category: 'Trending', pricePerNight: 280, rating: 4.92, location: { city: 'Paris', province: 'France', address: 'Le Marais, Paris, France' }, description: 'A bright city apartment in the heart of Le Marais.', roomTiers: [{ ...villa.roomTiers![0], id: 'marais-loft', name: 'City Loft', pricePerNight: 280 }], priceComparisons: [] },
+  { ...villa, id: 'villa-amala-sanctuary', title: 'Villa Amala Sanctuary', pricePerNight: 1_450_000, rating: 4.96, location: { city: 'Phú Quốc', province: 'Kiên Giang', address: 'Bãi Trường, Phú Quốc, Kiên Giang' }, description: 'Biệt thự hồ bơi riêng bao quanh bởi vườn nhiệt đới xanh mát tại Phú Quốc.', roomTiers: villa.roomTiers!.map((room, index) => ({ ...room, id: `amala-${index}`, name: index ? 'Sanctuary Suite' : 'Pool Villa', pricePerNight: index ? 2_100_000 : 1_450_000 })), priceComparisons: [] },
+  { ...villa, id: 'aurora-glass-cabin', title: 'Aurora Glass Cabin', type: 'Homestay', category: 'Mountain', pricePerNight: 1_850_000, rating: 4.85, location: { city: 'Sa Pa', province: 'Lào Cai', address: 'Thung lũng Mường Hoa, Sa Pa' }, description: 'Cabin kính ấm cúng ngắm trọn biển mây và núi non Tây Bắc.', roomTiers: [{ ...villa.roomTiers![0], id: 'aurora-cabin', name: 'Glass Cabin', pricePerNight: 1_850_000 }], priceComparisons: [] },
+  { ...villa, id: 'le-marais-loft', title: 'Le Marais Heritage Loft', type: 'Homestay', category: 'Trending', pricePerNight: 1_200_000, rating: 4.92, location: { city: 'Hội An', province: 'Quảng Nam', address: 'Phố cổ Hội An, Quảng Nam' }, description: 'Căn hộ phong cách Đông Dương tràn ngập ánh sáng ngay trung tâm Hội An.', roomTiers: [{ ...villa.roomTiers![0], id: 'marais-loft', name: 'Heritage Loft', pricePerNight: 1_200_000 }], priceComparisons: [] },
 ];
 export const STAY_CATALOG = [...baseStays, villa, ...extras];
 export const findStay = (id?: string) => STAY_CATALOG.find((stay) => stay.id === id);

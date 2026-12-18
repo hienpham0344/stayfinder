@@ -123,10 +123,12 @@ function SkeletonRows({ compare = false }: { compare?: boolean }) {
   return <View style={s.skeletonRows}>{[0, 1, 2].map((index) => <View key={index} style={s.skeletonCard}><Animated.View style={[s.skeletonImage, { opacity }]} /><View style={s.skeletonCopy}><Animated.View style={[s.skeletonLine, { opacity }]} /><Animated.View style={[s.skeletonLine, s.skeletonShort, { opacity }]} /></View></View>)}</View>;
 }
 
-const previewRoomId = demoComparisonRoomIds['azure-deluxe'];
-const previewOfferSearch: RoomOfferSearch | null = previewRoomId ? {
+const previewRoomId = demoComparisonRoomIds['seeded-deluxe'] ?? 'de000000-0000-4000-8000-000000000204';
+const previewMockRoom = { id: previewRoomId, price: 1_200_000, capacity: 3 };
+const previewOfferSearch: RoomOfferSearch = {
+  accommodationId: 'de000000-0000-4000-8000-000000000102',
   roomId: previewRoomId, checkIn: '2027-01-10', checkOut: '2027-01-12', adults: 2, rooms: 1, currency: 'VND',
-} : null;
+};
 
 function CompareLoadingPreview() {
   const [visible, setVisible] = useState(true);
@@ -148,7 +150,7 @@ function CompareLoadingPreview() {
       </View>
     </Modal>
     <ComparePricesModal visible={pricesVisible} onClose={() => setPricesVisible(false)}
-      roomName="Deluxe Ocean View" search={previewOfferSearch} />
+      roomName="Deluxe Ocean 101" search={previewOfferSearch} mockRoom={previewMockRoom} />
   </>;
 }
 
@@ -156,7 +158,7 @@ function StatePreview({ id, onNotice }: { id: string; onNotice: (message: string
   if (id === 'search-loading') return <View style={s.stateFrame}><View style={s.searchHeader}><ArrowLeft size={20} color={COLORS.primary} /><View><Text style={s.searchTitle}>Đà Lạt, Việt Nam</Text><Text style={s.searchSubtitle}>2 khách · Chỗ ở mẫu</Text></View><MapPin size={20} color={COLORS.primary} /></View><SkeletonRows /></View>;
   if (id === 'search-empty') return <View style={s.stateFrame}><View style={s.searchHeader}><ArrowLeft size={20} color={COLORS.primary} /><View><Text style={s.searchTitle}>Đà Lạt, Việt Nam</Text><Text style={s.searchSubtitle}>2 khách · Chỗ ở mẫu</Text></View><MapPin size={20} color={COLORS.primary} /></View><View style={s.emptyCard}><Text style={s.cardTitle}>Không tìm thấy chỗ ở</Text><Text style={s.cardBody}>Hãy thử điểm đến khác hoặc điều chỉnh bộ lọc để tìm chỗ ở phù hợp.</Text><Button title="Đổi tìm kiếm" size="lg" fullWidth onPress={() => router.push('/(tabs)/search')} /></View></View>;
   if (id === 'compare-loading') return <CompareLoadingPreview />;
-  return <View style={s.stateFrame}><View style={s.failedCard}><Text style={s.cardTitle}>Thanh toán không thành công</Text><Text style={s.cardBody}>Đây chỉ là trạng thái giao diện demo. Không có khoản thanh toán nào được thực hiện.</Text><Button title="Thử lại bản xem" size="lg" fullWidth onPress={() => onNotice('Luồng thanh toán thật không thay đổi.')} /><Pressable style={s.secondaryAction} onPress={() => onNotice('Chọn MoMo, VNPay hoặc thẻ trong checkout hiện có.')}><Text style={s.secondaryText}>Chọn phương thức thanh toán</Text></Pressable></View></View>;
+  return <View style={s.stateFrame}><View style={s.failedCard}><Text style={s.cardTitle}>Thanh toán không thành công</Text><Text style={s.cardBody}>Thư viện xem trước giao diện (UI Preview) — không phát sinh giao dịch thật.</Text><Button title="Thử lại bản xem" size="lg" fullWidth onPress={() => onNotice('Luồng thanh toán SePay thật không thay đổi.')} /><Pressable style={s.secondaryAction} onPress={() => onNotice('Checkout thật sử dụng mã QR chuyển khoản SePay.')}><Text style={s.secondaryText}>Xem hướng dẫn chuyển khoản SePay</Text></Pressable></View></View>;
 }
 
 function FilterPreview({ id, onSelect }: { id: string; onSelect: (id: string) => void }) {
@@ -173,7 +175,7 @@ function FilterPreview({ id, onSelect }: { id: string; onSelect: (id: string) =>
     return <Pressable style={s.toggle} onPress={() => onSelect(checked ? 'toggle-off' : 'toggle-on')} accessibilityRole="switch" accessibilityLabel="Nút gạt" accessibilityState={{ checked }} aria-checked={checked}><Se121SharedAsset source={checked ? require('../../assets/figma/shared/243-966-imgStateOn.svg') : require('../../assets/figma/shared/243-966-imgStateOff.svg')} width={44} height={32} nativeFallback={<View style={[s.toggleTrack, checked && s.toggleOn]}><View style={[s.toggleThumb, checked && s.toggleThumbOn]} /></View>} /></Pressable>;
   }
   const budget = id.endsWith('budget');
-  return <Pressable style={s.range} onPress={() => onSelect(budget ? 'range-full' : 'range-budget')} accessibilityRole="button"><Text style={s.rangeTitle}>Khoảng giá</Text><View style={s.rangeRail}><View style={[s.rangeActive, budget ? s.rangeBudget : s.rangeFull]} /><View style={[s.rangeHandle, { left: budget ? '27.19%' : '20%' }]} /><View style={[s.rangeHandle, { left: budget ? '62.82%' : '70%' }]} /></View><View style={s.rangeLabels}><Text style={s.rangeLabel}>{budget ? '$100' : '$50'}</Text><Text style={s.rangeLabel}>{budget ? '$250' : '$350'}</Text></View></Pressable>;
+  return <Pressable style={s.range} onPress={() => onSelect(budget ? 'range-full' : 'range-budget')} accessibilityRole="button"><Text style={s.rangeTitle}>Khoảng giá</Text><View style={s.rangeRail}><View style={[s.rangeActive, budget ? s.rangeBudget : s.rangeFull]} /><View style={[s.rangeHandle, { left: budget ? '27.19%' : '20%' }]} /><View style={[s.rangeHandle, { left: budget ? '62.82%' : '70%' }]} /></View><View style={s.rangeLabels}><Text style={s.rangeLabel}>{budget ? '1.000.000 ₫' : '500.000 ₫'}</Text><Text style={s.rangeLabel}>{budget ? '2.500.000 ₫' : '3.500.000 ₫'}</Text></View></Pressable>;
 }
 
 function PropertyPreview({ id, propertyIndex, onProperty, resultIndex, onResult, onVariant }: { id: string; propertyIndex: number; onProperty: (index: number) => void; resultIndex: number; onResult: (index: number) => void; onVariant: (id: string) => void }) {

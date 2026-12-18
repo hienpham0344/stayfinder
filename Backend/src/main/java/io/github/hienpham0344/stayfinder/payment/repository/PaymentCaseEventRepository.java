@@ -13,5 +13,6 @@ public interface PaymentCaseEventRepository extends JpaRepository<PaymentCaseEve
     Optional<PaymentCaseEvent> findByRequestId(UUID requestId);
     boolean existsByTransferIdAndActionAndEvidenceReference(UUID transferId, String action, String evidenceReference);
     List<PaymentCaseEvent> findByAnomalyIdOrderByCreatedAtDescIdDesc(UUID anomalyId);
+    List<PaymentCaseEvent> findTop200ByAnomalyIdOrderByCreatedAtDescIdDesc(UUID anomalyId);
     List<PaymentCaseEvent> findByTransferIdOrderByCreatedAtDescIdDesc(UUID transferId);
 }

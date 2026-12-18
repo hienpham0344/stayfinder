@@ -70,3 +70,6 @@ stayfinder:
       api-base-url: ${SEPAY_API_BASE_URL:https://my.sepay.vn}
       api-token: ${SEPAY_API_TOKEN:}
       bank-account-number: ${SEPAY_BANK_ACCOUNT_NUMBER:}
+      bank-code: ${SEPAY_BANK_CODE:}
+  validation:
+    allow-loopback-http-images: ${STAYFINDER_ALLOW_LOOPBACK_HTTP_IMAGES:false}

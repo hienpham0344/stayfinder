@@ -1,28 +1,30 @@
 {
-  "tests": 321,
+  "tests": 333,
+  "suites_count": 61,
   "failures": 0,
   "errors": 0,
   "skipped": 0,
-  "observed_utc": "2026-12-10T08:23:48.252779+00:00",
-  "commit": "fc5c261",
+  "observed_utc": "2026-12-18T18:02:29.448835+00:00",
+  "commit": "0d7f536",
+  "workingTreeDirty": true,
   "command": "VERIFY_MIGRATIONS=true bash Backend/scripts/test-database.sh -B",
   "java": 21,
-  "database": "PostgreSQL 16.15 disposable stayfinder_test",
+  "database": "PostgreSQL 16.15 disposable stayfinder_test (12 migrations 000..011)",
   "mock_servers": {
     "command": "bash MockServers/mvnw -f MockServers/pom.xml -B test",
-    "tests": 18,
+    "tests": 22,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 27.652
+    "seconds": 13.017
   },
   "dev_payment_unit": {
     "command": "python3 -m unittest -v scripts/test-dev-payment.py",
-    "tests": 16,
+    "tests": 20,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 0.061
+    "seconds": 16.4
   },
   "openapi_sync": {
     "command": "python3 Backend/scripts/generate-openapi.py --check",
@@ -36,7 +38,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 10.575
+      "seconds": 22.269
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.accommodation.AccommodationSearchTest",
@@ -44,7 +46,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.001
+      "seconds": 0.007
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.admin.AdminAccountServiceTest",
@@ -52,7 +54,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.003
+      "seconds": 0.025
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.admin.AdminControllerOpsTest",
@@ -60,7 +62,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.336
+      "seconds": 0.942
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.admin.AdminJobServiceTest",
@@ -68,7 +70,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.115
+      "seconds": 1.411
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.admin.AdminModerationServiceTest",
@@ -76,7 +78,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.235
+      "seconds": 0.719
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.api.PaginationContractMockMvcTest",
@@ -84,7 +86,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 4.364
+      "seconds": 8.893
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingDomainQueryServiceTest",
@@ -92,7 +94,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.013
+      "seconds": 0.009
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingLifecycleSchedulerTest",
@@ -100,7 +102,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.244
+      "seconds": 0.204
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingLifecycleServiceTest",
@@ -108,7 +110,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.687
+      "seconds": 0.599
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingPaymentLockTest",
@@ -116,7 +118,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.157
+      "seconds": 0.098
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingPolicyTest",
@@ -124,7 +126,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.021
+      "seconds": 0.017
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingPricingTest",
@@ -132,7 +134,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.015
+      "seconds": 0.012
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.booking.BookingServiceTest",
@@ -140,7 +142,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.572
+      "seconds": 0.478
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.exception.BusinessExceptionTest",
@@ -148,7 +150,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.0
+      "seconds": 0.002
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.exception.ErrorCodeContractTest",
@@ -156,7 +158,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.02
+      "seconds": 0.112
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.exception.GlobalExceptionHandlerTest",
@@ -164,7 +166,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.007
+      "seconds": 0.032
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.exception.IntegrityViolationClassifierTest",
@@ -172,7 +174,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.003
+      "seconds": 0.016
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.response.ApiResponseContractTest",
@@ -180,7 +182,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.002
+      "seconds": 0.004
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.common.validation.PagingTest",
@@ -188,7 +190,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.008
+      "seconds": 0.045
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.config.PublicCacheTest",
@@ -196,7 +198,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.008
+      "seconds": 0.017
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.config.SchemaMigrationVerifierTest",
@@ -204,7 +206,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.085
+      "seconds": 0.251
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.favorite.FavoriteServiceTest",
@@ -212,15 +214,15 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.24
+      "seconds": 0.624
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.integration.BackendIntegrationTest",
-      "tests": 32,
+      "tests": 34,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 21.864
+      "seconds": 44.367
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.integration.PartnerReviewIntegrationTest",
@@ -228,7 +230,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.386
+      "seconds": 1.328
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.integration.PostgresRaceIntegrationTest",
@@ -236,7 +238,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 5.746
+      "seconds": 12.357
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.management.OperationsQueryServiceTest",
@@ -244,7 +246,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.482
+      "seconds": 1.105
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.partner.PartnerApplicationServiceTest",
@@ -252,7 +254,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.267
+      "seconds": 0.657
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.partner.PartnerBookingLifecycleServiceTest",
@@ -260,7 +262,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.006
+      "seconds": 0.01
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.partner.PartnerPropertyServiceTest",
@@ -268,7 +270,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.71
+      "seconds": 2.216
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.IncomingTransferApplicationTest",
@@ -276,7 +278,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.504
+      "seconds": 1.529
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentBackgroundSchedulerTest",
@@ -284,7 +286,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.004
+      "seconds": 0.017
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentCodeTest",
@@ -292,15 +294,15 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.003
+      "seconds": 0.009
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentExceptionServiceTest",
-      "tests": 8,
+      "tests": 10,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.47
+      "seconds": 1.547
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentPropertyBindingsTest",
@@ -308,7 +310,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.017
+      "seconds": 0.078
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentReconciliationServiceTest",
@@ -316,7 +318,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.823
+      "seconds": 2.199
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.PaymentServiceTest",
@@ -324,7 +326,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.103
+      "seconds": 0.35
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.SepayPaymentProviderTest",
@@ -332,7 +334,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.003
+      "seconds": 0.009
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.SepayReconciliationTest",
@@ -340,7 +342,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.004
+      "seconds": 0.013
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.payment.SepayWebhookServiceTest",
@@ -348,7 +350,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.274
+      "seconds": 0.705
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.persistence.EntityTableMappingTest",
@@ -356,7 +358,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.003
+      "seconds": 0.004
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.pricecomparison.HttpPriceProviderGatewayTest",
@@ -364,7 +366,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 6.165
+      "seconds": 6.739
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.pricecomparison.PriceComparisonControllerTest",
@@ -372,15 +374,15 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.199
+      "seconds": 0.666
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.pricecomparison.PriceComparisonServiceTest",
-      "tests": 17,
+      "tests": 18,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.226
+      "seconds": 0.917
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.promotion.BookingPromotionsTest",
@@ -388,7 +390,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.242
+      "seconds": 0.722
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.recommendation.RecommendationServiceTest",
@@ -396,7 +398,15 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.17
+      "seconds": 0.494
+    },
+    {
+      "suite": "io.github.hienpham0344.stayfinder.remediation.Wave1BackendRemediationUnitTest",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.074
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.review.PartnerReviewServiceTest",
@@ -404,7 +414,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.198
+      "seconds": 0.324
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.review.ReviewServiceTest",
@@ -412,7 +422,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.152
+      "seconds": 0.302
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.rewards.BookingRewardOutboxSchedulerTest",
@@ -420,7 +430,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.197
+      "seconds": 0.485
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.rewards.RewardsServiceTest",
@@ -428,7 +438,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.291
+      "seconds": 0.763
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.room.RoomAvailabilityServiceTest",
@@ -436,7 +446,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 1.475
+      "seconds": 1.761
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.AuthControllerRateLimitTest",
@@ -444,7 +454,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.326
+      "seconds": 0.58
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.AuthRateLimiterTest",
@@ -452,7 +462,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.035
+      "seconds": 0.036
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.AuthServiceTest",
@@ -460,7 +470,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.267
+      "seconds": 0.516
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.ClientIpKeyTest",
@@ -468,7 +478,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.163
+      "seconds": 0.391
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.JwtAuthenticationFilterTest",
@@ -476,7 +486,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.176
+      "seconds": 0.303
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.JwtServiceTest",
@@ -484,7 +494,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.098
+      "seconds": 0.109
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.security.SecurityHttpTest",
@@ -492,7 +502,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 1.092
+      "seconds": 1.728
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.user.UserMapperTest",
@@ -500,7 +510,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.001
+      "seconds": 0.004
     },
     {
       "suite": "io.github.hienpham0344.stayfinder.user.UserServiceTest",
@@ -508,7 +518,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "seconds": 0.029
+      "seconds": 0.235
     }
   ]
 }

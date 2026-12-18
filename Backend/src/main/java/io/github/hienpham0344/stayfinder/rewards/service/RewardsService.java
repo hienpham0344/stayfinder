@@ -144,6 +144,20 @@ public class RewardsService implements BookingRewards {
 
     @Override
     @Transactional
+    public void releaseConfirmed(UUID bookingId) {
+        vouchers.lockByBooking(bookingId).ifPresent(voucher -> {
+            if (voucher.getStatus() == RewardVoucher.Status.RESERVED || voucher.getStatus() == RewardVoucher.Status.USED) {
+                voucher.setStatus(RewardVoucher.Status.AVAILABLE);
+                voucher.setBookingId(null);
+                voucher.setReservedUntil(null);
+                vouchers.save(voucher);
+            }
+        });
+        outbox.deleteUnprocessedByBookingId(bookingId);
+    }
+
+    @Override
+    @Transactional
     public void earnCompleted(UUID userId, UUID bookingId, BigDecimal paidAmount) {
         if (paidAmount == null || paidAmount.signum() < 0) throw error(ErrorCode.VALIDATION_ERROR);
         User user = users.lockById(userId).orElseThrow(() -> error(ErrorCode.USER_NOT_FOUND));

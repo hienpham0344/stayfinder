@@ -92,8 +92,17 @@ public class IncomingTransferApplicationService {
         try {
             payments.saveAndFlush(payment);
             bookings.confirm(bookingId);
-        } catch (RuntimeException exception) { // rewards consume failure, 23P01 room claim conflict, invalid state
+        } catch (TransferCaseException exception) {
+            throw exception;
+        } catch (io.github.hienpham0344.stayfinder.common.exception.BusinessException exception) {
             throw new TransferCaseException(PaymentCaseReason.BOOKING_CONFIRMATION_BLOCKED, paymentId, bookingId, amount);
+        } catch (org.springframework.dao.TransientDataAccessException exception) {
+            throw exception;
+        } catch (org.springframework.dao.DataIntegrityViolationException | jakarta.persistence.PersistenceException exception) {
+            if (io.github.hienpham0344.stayfinder.common.exception.IntegrityViolationClassifier.classify(exception).isPresent()) {
+                throw new TransferCaseException(PaymentCaseReason.BOOKING_CONFIRMATION_BLOCKED, paymentId, bookingId, amount);
+            }
+            throw exception;
         }
         BigDecimal excess = amount.subtract(required);
         Outcome outcome = markApplied(r, paymentId, required);

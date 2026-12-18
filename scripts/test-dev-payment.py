@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import contextlib
 import hashlib
+import hmac
 import importlib.util
 import io
 import json
@@ -12,6 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
+
 
 def load_script(name, filename):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
@@ -34,6 +36,7 @@ class PaymentTests(unittest.TestCase):
         paycodes = {"PayCode": "1", "PayCodeStructures": [{"prefix": "SF", "suffix_from": 26, "suffix_to": 26, "character_type": "NumberAndLetter"}]}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+
             def run(args, env, secret=None):
                 if "create" in args and "bank-account" in args:
                     return bank
@@ -50,6 +53,7 @@ class PaymentTests(unittest.TestCase):
                 if args[:2] == ["paycode", "list"]:
                     return paycodes
                 return []
+
             with patch.object(payment.SEPAY, "RUNTIME", root), patch.object(payment.SEPAY, "STATE", root / "state.json"), patch.object(payment.SEPAY, "run", side_effect=run) as calls:
                 first = payment.SEPAY.prepare({}, "test-only-secret", allow_login=False)
                 second = payment.SEPAY.prepare({}, "test-only-secret", allow_login=False)
@@ -64,7 +68,7 @@ class PaymentTests(unittest.TestCase):
                 self.assertEqual(second["webhook_secret_sha256"], hashlib.sha256(b"test-only-secret").hexdigest())
                 self.assertNotIn("test-only-secret", (root / "state.json").read_text())
 
-    def test_configuration_rejects_external_or_unrelated_targets(self):
+    def test_configuration_rejects_external_or_unrelated_targets_and_supports_lan_bind(self):
         env = {"PGHOST": "127.0.0.1", "PGDATABASE": "stayfinder_demo", "SEPAY_WEBHOOK_SECRET": "test-only", "SEPAY_BANK_ACCOUNT_NUMBER": "00000000"}
         self.assertEqual(payment.configuration(env), ("http://127.0.0.1:49517", 49518))
         for changes in ({"PGDATABASE": "postgres"}, {"PGHOST": "db.example"},
@@ -72,6 +76,8 @@ class PaymentTests(unittest.TestCase):
                         {"DEV_API_URL": "http://user@127.0.0.1:8080"}):
             with self.assertRaises(ValueError):
                 payment.configuration({**env, **changes})
+        lan_env = {**env, "STAYFINDER_BIND_HOST": "0.0.0.0", "DEV_API_URL": "http://192.168.1.25:49517"}
+        self.assertEqual(payment.configuration(lan_env), ("http://192.168.1.25:49517", 49518))
 
     def test_payment_code_retains_full_uuid_and_simulation_supports_fresh_attempts_and_replays(self):
         code = payment.payment_code(PENDING["id"])
@@ -104,6 +110,56 @@ class PaymentTests(unittest.TestCase):
             self.assertNotIn("--code", args)
             self.assertIn("sandbox", args)
 
+    def test_local_offline_webhook_simulation_signs_hmac_and_supports_memo_only_payload(self):
+        captured = {}
+
+        class DummyResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, _n): return b'{"success":true}'
+
+        class DummyOpener:
+            def open(self, req, timeout=15):
+                captured["url"] = req.full_url
+                captured["headers"] = dict(req.header_items())
+                captured["body"] = req.data
+                return DummyResp()
+
+        env = {
+            "DEV_PAYMENT_MODE": "local",
+            "DEV_API_URL": "http://127.0.0.1:49517",
+            "SEPAY_WEBHOOK_SECRET": "local-secret-xyz",
+            "SEPAY_BANK_ACCOUNT_NUMBER": "STAYFINDER001",
+            "SEPAY_BANK_CODE": "MB",
+        }
+        code = payment.payment_code(PENDING["id"])
+        with patch.object(payment.SEPAY.urllib.request, "build_opener", return_value=DummyOpener()):
+            res1 = payment.SEPAY.simulate(
+                PENDING["id"], 1950000, None, env,
+                content=f"Chuyen khoan dat phong {code}",
+                idempotency_key="memo-key-1",
+            )
+            res2 = payment.SEPAY.simulate(
+                PENDING["id"], 1950000, None, env,
+                content=f"Chuyen khoan dat phong {code}",
+                idempotency_key="memo-key-1",
+            )
+        self.assertEqual(res1["txId"], res2["txId"])
+        self.assertEqual(captured["url"], "http://127.0.0.1:49517/api/payments/webhook/sepay")
+        headers_lower = {k.lower(): v for k, v in captured["headers"].items()}
+        ts = headers_lower["x-sepay-timestamp"]
+        sig = headers_lower["x-sepay-signature"]
+        expected_sig = "sha256=" + hmac.new(
+            b"local-secret-xyz", (ts + ".").encode() + captured["body"], hashlib.sha256
+        ).hexdigest()
+        self.assertEqual(sig, expected_sig)
+        body_json = json.loads(captured["body"].decode("utf-8"))
+        self.assertIsNone(body_json["code"])
+        self.assertEqual(body_json["transferAmount"], 1950000)
+        self.assertEqual(body_json["accountNumber"], "STAYFINDER001")
+        self.assertIn(code, body_json["content"])
+
     def test_cli_target_is_sandbox_and_local_listener_avoids_payload_logs(self):
         with patch.object(payment.SEPAY, "binary", return_value="sepay"):
             args = payment.SEPAY.command(["bank-account", "list"])
@@ -119,25 +175,49 @@ class PaymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             payment.SEPAY.listen_command({"webhook_xid": "sandbox-hook"}, "https://example.com")
 
-    def make_handler(self, store):
-        cls = payment.handler(store, "http://127.0.0.1:49517", 49518, "test-only", "00000000")
+    def make_handler(self, store, bind_host="127.0.0.1"):
+        cls = payment.handler(store, "http://127.0.0.1:49517", 49518, "test-only", "STAYFINDER001", bind_host=bind_host)
         instance = cls.__new__(cls)
         instance.reply = Mock()
         instance.headers = {"Host": "127.0.0.1:49518"}
         instance.path = "/"
         instance.do_GET()
         self.assertEqual(instance.reply.call_args.args[0], 200)
-        token = re.search(rb'name="csrf" value="([^"]+)"', instance.reply.call_args.args[1])[1].decode()
+        html_bytes = instance.reply.call_args.args[1]
+        self.assertIn(b'name="amount"', html_bytes)
+        self.assertIn(b'name="code"', html_bytes)
+        self.assertIn(b'name="content"', html_bytes)
+        self.assertIn(b'value="underpaid"', html_bytes)
+        self.assertIn(b'value="overpaid"', html_bytes)
+        self.assertIn(b'value="memo_only"', html_bytes)
+        self.assertIn(b'value="unmatched"', html_bytes)
+        token = re.search(rb'name="csrf" value="([^"]+)"', html_bytes)[1].decode()
         instance.reply.reset_mock()
         return instance, token
 
-    def post(self, instance, token, **extra):
-        body = urlencode({"csrf": token, "payment_id": PENDING["id"], **extra}).encode()
+    def post(self, instance, token, include_payment_id=True, **extra):
+        payload = {"csrf": token, **extra}
+        if include_payment_id:
+            payload["payment_id"] = PENDING["id"]
+        body = urlencode(payload).encode()
         instance.path = "/confirm"
         instance.headers.update({"Content-Type": "application/x-www-form-urlencoded", "Content-Length": str(len(body))})
         instance.rfile = io.BytesIO(body)
         instance.do_POST()
         return instance.reply.call_args.args[0]
+
+    def post_json(self, instance, payload, origin="http://127.0.0.1:49518"):
+        body = json.dumps(payload).encode("utf-8")
+        instance.path = "/api/simulate"
+        headers = {"Host": instance.headers["Host"], "Content-Type": "application/json", "Content-Length": str(len(body))}
+        if origin is not None:
+            headers["Origin"] = origin
+        instance.headers = headers
+        instance.rfile = io.BytesIO(body)
+        instance.do_POST()
+        status = instance.reply.call_args.args[0]
+        parsed = json.loads(instance.reply.call_args.args[1].decode("utf-8"))
+        return status, parsed
 
     def test_cross_origin_and_invalid_csrf_never_touch_the_database(self):
         store = Mock()
@@ -149,9 +229,12 @@ class PaymentTests(unittest.TestCase):
         instance.headers["Origin"] = "http://127.0.0.1:49518"
         self.assertEqual(self.post(instance, "wrong-token"), 403)
         self.assertEqual(self.post(instance, "sai-mã"), 403)
+        status, err = self.post_json(instance, {"payment_id": PENDING["id"]}, origin="https://evil.example")
+        self.assertEqual(status, 403)
+        self.assertEqual(err["error"], "FORBIDDEN_ORIGIN")
         store.payments.assert_not_called()
 
-    def test_confirm_uses_stored_amount_and_handles_double_click(self):
+    def test_confirm_exact_pay_uses_stored_amount_by_default_and_handles_double_click(self):
         store = Mock()
         store.payments.return_value = [dict(PENDING)]
         with patch.object(payment.SEPAY, "simulate") as simulate:
@@ -163,12 +246,50 @@ class PaymentTests(unittest.TestCase):
             simulate.side_effect = accept
             instance, token = self.make_handler(store)
             instance.headers["Origin"] = "http://127.0.0.1:49518"
-            self.assertEqual(self.post(instance, token, amount="1"), 200)
+            self.assertEqual(self.post(instance, token), 200)
             self.assertIn("Backend đã xác nhận".encode(), instance.reply.call_args.args[1])
             self.assertEqual(self.post(instance, token), 409)
             simulate.assert_called_once()
 
-    def test_confirm_forwards_opt_in_replay_with_four_fields(self):
+    def test_confirm_and_http_api_support_underpaid_overpaid_memo_only_and_unmatched_modes(self):
+        store = Mock()
+        store.payments.return_value = [dict(PENDING)]
+        instance, token = self.make_handler(store)
+        instance.headers["Origin"] = "http://127.0.0.1:49518"
+        expected_code = payment.payment_code(PENDING["id"])
+
+        with patch.object(payment.SEPAY, "simulate") as simulate:
+            # 1. Custom UNDERPAID amount via HTML form
+            self.assertEqual(self.post(instance, token, amount="1500000"), 200)
+            self.assertEqual(simulate.call_args.args[:3], (PENDING["id"], 1500000, expected_code))
+
+            # 2. Custom OVERPAID amount via HTTP JSON API
+            status, body = self.post_json(instance, {"payment_id": PENDING["id"], "amount": 2250000}, origin=None)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["amount"], 2250000)
+            self.assertEqual(simulate.call_args.args[:3], (PENDING["id"], 2250000, expected_code))
+
+            # 3. Memo-only content transfer (code omitted/null, payment code embedded in content)
+            instance.headers = {"Host": "127.0.0.1:49518", "Origin": "http://127.0.0.1:49518"}
+            self.assertEqual(
+                self.post(instance, token, omit_code="1", content=f"TT don hang {expected_code}"),
+                200,
+            )
+            self.assertEqual(simulate.call_args.args[:3], (PENDING["id"], 2000000, None))
+            self.assertEqual(simulate.call_args.kwargs.get("content"), f"TT don hang {expected_code}")
+
+            # 4. UNMATCHED standalone transfer via JSON API (no payment_id, non-matching code/content)
+            status, body = self.post_json(
+                instance,
+                {"amount": 500000, "code": "SFWRONG00000000000000000000", "content": "Chuyen nham ma"},
+                origin=None,
+            )
+            self.assertEqual(status, 200)
+            self.assertIsNone(body["paymentId"])
+            self.assertEqual(simulate.call_args.args[:3], (None, 500000, "SFWRONG00000000000000000000"))
+            self.assertEqual(simulate.call_args.kwargs.get("content"), "Chuyen nham ma")
+
+    def test_confirm_forwards_opt_in_replay(self):
         store = Mock()
         store.payments.return_value = [PENDING]
         instance, token = self.make_handler(store)
@@ -179,7 +300,7 @@ class PaymentTests(unittest.TestCase):
             store.payments.return_value = [{**PENDING, "status": "success", "booking_status": "confirmed", "payable": False}]
 
         with patch.object(payment.SEPAY, "simulate", side_effect=settle) as simulate:
-            self.assertEqual(self.post(instance, token, amount="1", replay="1"), 200)
+            self.assertEqual(self.post(instance, token, replay="1"), 200)
             self.assertEqual(simulate.call_args.args[:3], (PENDING["id"], PENDING["amount"], payment.payment_code(PENDING["id"])))
             self.assertEqual(simulate.call_args.kwargs, {"replay": True})
 
@@ -327,7 +448,7 @@ class WebhookTests(unittest.TestCase):
         self.assertNotIn("private detail", str(raised.exception))
 
 
-class ToolchainTests(unittest.TestCase):
+class ToolchainAndLauncherResilienceTests(unittest.TestCase):
     @staticmethod
     def program(path, body):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -371,6 +492,58 @@ class ToolchainTests(unittest.TestCase):
                 for version in ("3.10.2", "3.9.16", "3.9.9"):
                     self.assertEqual(dev.toolchain(), (java, working / "postgres", node, maven[version]))
                     self.program(maven[version], "exit 1")
+
+    def test_auto_installs_frontend_with_npm_ci_and_falls_back_to_npm_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            node_dir = root / "node/bin"
+            node = self.program(node_dir / "node", "printf 'v22.14.0\\n'")
+            frontend = root / "Frontend"
+            frontend.mkdir(parents=True)
+            (frontend / "package-lock.json").write_text("{}\n")
+            self.program(
+                node_dir / "npm",
+                'if [ "$1" = "ci" ]; then exit 1; fi; '
+                'if [ "$1" = "install" ]; then mkdir -p node_modules/.bin && printf "#!/bin/sh\\nexit 0\\n" > node_modules/.bin/expo && chmod +x node_modules/.bin/expo; exit 0; fi; exit 1',
+            )
+            with patch.object(dev, "FRONTEND", frontend):
+                dev.ensure_frontend_dependencies(node)
+            self.assertTrue((frontend / "node_modules/.bin/expo").is_file())
+
+    def test_auxiliary_services_warn_once_instead_of_killing_stack_and_env_preserves_hold_minutes(self):
+        services = dev.Services({})
+        aux_proc = Mock()
+        aux_proc.poll.return_value = 137
+        services.processes.append(("agoda-mock-server", aux_proc))
+        services.auxiliary.add("agoda-mock-server")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            services.check()
+            services.check()
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn("agoda-mock-server", err.getvalue())
+
+        core_proc = Mock()
+        core_proc.poll.return_value = 1
+        services.processes.append(("backend", core_proc))
+        with self.assertRaises(RuntimeError):
+            services.check()
+
+        env = dev.local_environment(
+            Path("/opt/jdk-21/bin/java"),
+            Path("/usr/lib/postgresql/16/bin/postgres"),
+            Path("/opt/node/bin/node"),
+            environ={"HOME": "/tmp/h", "STAYFINDER_BOOKING_HOLD_MINUTES": "45"},
+        )
+        self.assertEqual(env["STAYFINDER_BOOKING_HOLD_MINUTES"], "45")
+        self.assertEqual(env["STAYFINDER_ALLOW_LOOPBACK_HTTP_IMAGES"], "true")
+
+        online_cmd = dev.build_maven_command(["mvn"], [], env, offline=False)
+        self.assertNotIn("-o", online_cmd)
+        self.assertNotIn("-s", online_cmd)
+
+        mode, sandbox, account, bank_code = dev.prepare_sepay_or_fallback(Mock(), env, "sec", offline_sepay=True)
+        self.assertEqual((mode, sandbox, account, bank_code), ("local", None, "STAYFINDER001", "MB"))
 
 
 if __name__ == "__main__":

@@ -1,14 +1,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { accessDenied, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, onUnauthorizedResponse, registerDemoManagementApi, stayApi } from '../services/api';
 import { demoManagementApi } from '../services/demoManagementApi';
 import { createCatalogCache } from './catalogCache';
 import { createDraft } from '../utils/frontendState';
+import { createWebLocalStorageDriver, performSafeLogout, readPersistedSession, writePersistedSession, type SessionStorageDriver } from '../utils/sessionStorage';
 
 registerDemoManagementApi(demoManagementApi);
 
+const defaultSessionDriver: SessionStorageDriver = Platform.OS === 'web'
+  ? createWebLocalStorageDriver(typeof window !== 'undefined' ? window.localStorage : null)
+  : {
+      getItem: (key) => SecureStore.getItemAsync(key),
+      setItem: (key, value) => SecureStore.setItemAsync(key, value),
+      removeItem: (key) => SecureStore.deleteItemAsync(key),
+    };
+
+export type DemoRoleChoice = 'CUSTOMER' | 'PARTNER' | 'ADMIN';
+let sharedOfflineDemoRole: DemoRoleChoice = 'CUSTOMER';
+const demoRoleListeners = new Set<(role: DemoRoleChoice) => void>();
+function setSharedOfflineDemoRole(next: DemoRoleChoice) {
+  sharedOfflineDemoRole = next;
+  demoRoleListeners.forEach((listener) => listener(next));
+}
+
 type TripDraft = { accommodationId: string; roomId: string; checkIn: string; checkOut: string; guests: number };
 type LiveStateValue = {
-  user: ApiUser | null; token: string | null;
+  user: ApiUser | null; token: string | null; isHydrating: boolean;
+  isOfflineDemo?: boolean; demoRole?: DemoRoleChoice; setDemoRole?: (role: DemoRoleChoice) => void;
   catalog: ApiAccommodation[]; catalogCache: ReturnType<typeof createCatalogCache>;
   favoriteIds: string[]; checkFavoriteStatus: (ids: string[]) => Promise<void>; bookings: ApiBooking[]; bookingsReady: boolean; privateLoading: boolean; privateError: string;
   trip: TripDraft; setTrip: React.Dispatch<React.SetStateAction<TripDraft>>;
@@ -33,6 +53,7 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const initial = useMemo(() => createDraft(), []);
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
   const [auth, setAuth] = useState<ApiAuth | null>(null);
+  const [isHydrating, setIsHydrating] = useState(true);
   const token = auth?.token;
   const activeTokenRef = useRef<string | undefined>(undefined);
   activeTokenRef.current = token;
@@ -91,8 +112,40 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     favoriteMutations.current = new Map();
     setFavoriteIds([]); clearBookings();
     setPrivateLoading(false); setPrivateError('');
+    if (!next) {
+      const fresh = createDraft();
+      setTrip({ accommodationId: '', roomId: '', checkIn: fresh.checkIn, checkOut: fresh.checkOut, guests: 2 });
+    }
     setAuth(next);
+    void writePersistedSession(defaultSessionDriver, next);
   }, [clearBookings]);
+
+  useEffect(() => {
+    let active = true;
+    void readPersistedSession(defaultSessionDriver).then(async (stored) => {
+      if (!active) return;
+      if (!stored) {
+        setIsHydrating(false);
+        return;
+      }
+      if (!activeTokenRef.current) {
+        activeTokenRef.current = stored.token;
+        setAuth(stored);
+      }
+      setIsHydrating(false);
+      try {
+        const freshUser = await stayApi.me(stored.token);
+        if (!active || activeTokenRef.current !== stored.token) return;
+        const refreshed = { token: stored.token, user: freshUser };
+        setAuth(refreshed);
+        void writePersistedSession(defaultSessionDriver, refreshed);
+      } catch (error) {
+        if (!active || activeTokenRef.current !== stored.token) return;
+        if (accessDenied(error)) replaceSession(null);
+      }
+    });
+    return () => { active = false; };
+  }, [replaceSession]);
 
   useEffect(() => onUnauthorizedResponse((expiredToken) => {
     if (expiredToken && activeTokenRef.current === expiredToken) {
@@ -112,19 +165,26 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback((name: string, email: string, password: string, signal?: AbortSignal) =>
     startSession(stayApi.register(name, email, password), signal), [startSession]);
   const logout = useCallback(async () => {
-    const currentSession = session.current;
-    if (token) {
-      try { await stayApi.logout(token); }
-      catch (error) { if (!(error instanceof ApiError) || error.status !== 401) throw error; }
-    }
-    if (session.current === currentSession) replaceSession(null);
-  }, [token, replaceSession]);
+    const activeToken = activeTokenRef.current;
+    await performSafeLogout(
+      activeToken,
+      (tok) => stayApi.logout(tok),
+      () => replaceSession(null),
+    );
+  }, [replaceSession]);
   const refreshProfile = useCallback(async () => {
     if (!token) return;
     const generation = ++profileGeneration.current;
     try {
       const user = await stayApi.me(token);
-      if (profileGeneration.current === generation) setAuth((current) => current?.token === token ? { ...current, user } : current);
+      if (profileGeneration.current === generation) {
+        setAuth((current) => {
+          if (current?.token !== token) return current;
+          const next = { ...current, user };
+          void writePersistedSession(defaultSessionDriver, next);
+          return next;
+        });
+      }
     } catch (error) {
       if (profileGeneration.current !== generation) return;
       if (error instanceof ApiError && error.status === 401) replaceSession(null);
@@ -137,7 +197,12 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
     const user = await stayApi.updateProfile(token, profile);
     if (session.current === currentSession) {
       profileGeneration.current += 1;
-      setAuth((current) => current?.token === token ? { ...current, user } : current);
+      setAuth((current) => {
+        if (current?.token !== token) return current;
+        const next = { ...current, user };
+        void writePersistedSession(defaultSessionDriver, next);
+        return next;
+      });
     }
   }, [token]);
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
@@ -210,26 +275,39 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const value = useMemo<LiveStateValue>(() => ({
-    user: auth?.user ?? null, token: auth?.token ?? null, catalog, catalogCache,
+    user: auth?.user ?? null, token: auth?.token ?? null, isHydrating, catalog, catalogCache,
     favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, setTrip, login, register, logout, refreshBookings, refreshPrivate, checkFavoriteStatus,
     refreshProfile, updateProfile, changePassword, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings,
-  }), [auth, catalog, catalogCache, favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, login, register,
+  }), [auth, isHydrating, catalog, catalogCache, favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, login, register,
     logout, refreshBookings, refreshPrivate, refreshProfile, updateProfile, changePassword, checkFavoriteStatus, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
 
-export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'ADMIN'; children: React.ReactNode }) {
+export function DemoLiveStateProvider({ role: _requestedRole, children }: { role: 'PARTNER' | 'ADMIN'; children: React.ReactNode }) {
   const initial = useMemo(() => createDraft(), []);
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
+  const [demoRole, setLocalDemoRole] = useState<DemoRoleChoice>(() => sharedOfflineDemoRole);
+  useEffect(() => {
+    const sync = (next: DemoRoleChoice) => setLocalDemoRole(next);
+    demoRoleListeners.add(sync);
+    return () => { demoRoleListeners.delete(sync); };
+  }, []);
+  const setDemoRole = useCallback((next: DemoRoleChoice) => setSharedOfflineDemoRole(next), []);
   const [catalogCache] = useState(() => createCatalogCache(stayApi.accommodationsPage, () => {}));
   const value = useMemo<LiveStateValue>(() => {
-    const user: ApiUser = role === 'ADMIN'
-      ? { id: 'demo-admin-1', fullName: 'Trần Quản Trị (Demo Admin)', email: 'admin@stayfinder.vn', phone: '0909888777', role: 'ADMIN', avatarUrl: null, loyaltyPoints: 0, loyaltyTier: 1 }
-      : { id: 'demo-partner-1', fullName: 'Nguyễn Minh Anh (Demo Đối tác)', email: 'partner@stayfinder.vn', phone: '0901234567', role: 'PARTNER', avatarUrl: null, loyaltyPoints: 0, loyaltyTier: 1 };
+    const user: ApiUser = demoRole === 'ADMIN'
+      ? { id: 'demo-admin-1', fullName: 'Trần Quản Trị (Demo Ngoại tuyến)', email: 'admin.demo@stayfinder.local', phone: '0909888777', role: 'ADMIN', avatarUrl: null, loyaltyPoints: 0, loyaltyTier: 1 }
+      : demoRole === 'PARTNER'
+        ? { id: 'demo-partner-1', fullName: 'Nguyễn Minh Anh (Demo Đối tác)', email: 'partner.demo@stayfinder.local', phone: '0901234567', role: 'PARTNER', avatarUrl: null, loyaltyPoints: 0, loyaltyTier: 1 }
+        : { id: 'demo-customer-1', fullName: 'Khách hàng Demo Ngoại tuyến', email: 'customer.demo@stayfinder.local', phone: '0912345678', role: 'CUSTOMER', avatarUrl: null, loyaltyPoints: 24500, loyaltyTier: 1 };
     const noop = async () => {};
     return {
       user,
-      token: role === 'ADMIN' ? 'demo-admin-token' : 'demo-partner-token',
+      token: `demo-${demoRole.toLowerCase()}-token`,
+      isHydrating: false,
+      isOfflineDemo: true,
+      demoRole,
+      setDemoRole,
       catalog: [],
       catalogCache,
       favoriteIds: [], checkFavoriteStatus: async () => undefined,
@@ -241,7 +319,7 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       setTrip,
       login: async () => user,
       register: async () => user,
-      logout: noop,
+      logout: async () => setSharedOfflineDemoRole('CUSTOMER'),
       refreshProfile: noop, updateProfile: noop, changePassword: noop,
       refreshBookings: noop,
       bookingsHasMore: false,
@@ -252,7 +330,7 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       removeFavorite: noop,
       cancelBooking: noop,
     };
-  }, [role, trip, catalogCache]);
+  }, [demoRole, setDemoRole, trip, catalogCache]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
 

@@ -8,7 +8,13 @@ export type VoucherWalletSnapshot = {
 };
 
 export function isAvailableVoucher(voucher: ApiRewardVoucher, now = Date.now()): boolean {
-  return voucher.status === 'AVAILABLE' && Date.parse(voucher.expiresAt) > now;
+  if (!(Date.parse(voucher.expiresAt) > now)) return false;
+  if (voucher.status === 'AVAILABLE') return true;
+  if (voucher.status === 'RESERVED' && voucher.reservedUntil) {
+    const reservedUntilMs = Date.parse(voucher.reservedUntil);
+    return Number.isFinite(reservedUntilMs) && reservedUntilMs <= now;
+  }
+  return false;
 }
 
 export function reconcileSelectedVoucher(

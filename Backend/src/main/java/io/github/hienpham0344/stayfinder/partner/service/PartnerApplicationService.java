@@ -49,9 +49,6 @@ public class PartnerApplicationService {
         }
         PartnerApplication application = applications.lockByUserId(userId).orElseGet(PartnerApplication::new);
         if (application.getStatus() == PartnerApplication.Status.PENDING) return mapper.toApplication(application);
-        if (application.getStatus() == PartnerApplication.Status.APPROVED) {
-            throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE);
-        }
         application.setUserId(userId);
         application.setBusinessName(request.businessName().trim());
         application.setDescription(request.description().trim());

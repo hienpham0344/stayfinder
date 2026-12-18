@@ -15,6 +15,7 @@ import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedbac
 import { ApiError, ManagementAccount, stayApi } from '../../services/api';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
+import { capPaginationPages } from '../../utils/frontendState';
 
 type TabType = 'ALL' | 'CUSTOMER' | 'PARTNER' | 'ADMIN';
 const ROLE_LABELS = { CUSTOMER: 'Khách hàng', PARTNER: 'Đối tác', ADMIN: 'Quản trị viên' } as const;
@@ -26,6 +27,7 @@ export default function UsersManagementScreen() {
   const reduced = useReducedMotion();
   const { token } = useLiveState();
   const [activeTab, setActiveTab] = useState<TabType>('ALL');
+  const [enabledFilter, setEnabledFilter] = useState<'ALL' | 'ACTIVE' | 'LOCKED'>('ALL');
   const [page, setPage] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<ManagementAccount | null>(null);
@@ -38,10 +40,15 @@ export default function UsersManagementScreen() {
   const [modalError, setModalError] = useState('');
 
   const loadUsers = useCallback((session: string, currentPage: number) =>
-    stayApi.adminUsers(session, currentPage, activeTab === 'ALL' ? undefined : activeTab), [activeTab]);
+    stayApi.adminUsers(
+      session,
+      currentPage,
+      activeTab === 'ALL' ? undefined : activeTab,
+      enabledFilter === 'ALL' ? undefined : enabledFilter === 'ACTIVE',
+    ), [activeTab, enabledFilter]);
   const resource = useSessionPage(token, page, loadUsers, setPage);
   const users = resource.data?.content ?? [];
-  const totalPages = resource.data?.totalPages ?? 0;
+  const totalPages = capPaginationPages(resource.data?.totalPages ?? 0, 20);
   const loading = resource.loading || resource.refreshing;
   const error = actionError || resource.error;
   const actionsDisabled = submitting || loading || Boolean(resource.error);
@@ -166,14 +173,30 @@ export default function UsersManagementScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            accessibilityLabel="Lọc trang hiện tại theo tên hoặc email"
-            placeholder="Lọc trong trang này..."
+            accessibilityLabel="Lọc nhanh tên hoặc email trong trang hiện tại"
+            placeholder="Lọc nhanh trong trang hiện tại..."
             placeholderTextColor="#6B7280"
             style={styles.searchInput}
           />
         </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {([
+            ['ALL', 'Mọi trạng thái (Server)'],
+            ['ACTIVE', 'Đang hoạt động'],
+            ['LOCKED', 'Đã khóa'],
+          ] as const).map(([key, label]) => (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: enabledFilter === key }}
+              onPress={() => { setPage(0); setEnabledFilter(key); }}
+              style={[styles.actionBtn, { minHeight: 44 }, enabledFilter === key && { backgroundColor: '#EEF2FF', borderColor: '#4648D4' }]}
+            >
+              <Text style={[styles.actionBtnText, enabledFilter === key && { color: '#4648D4' }]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
-
       {resource.refreshing && <RefreshStatus light label="Đang cập nhật danh sách tài khoản…" />}
       {/* Users Table Card */}
       <View style={styles.tableCard}>

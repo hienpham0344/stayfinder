@@ -5,11 +5,11 @@ import { useReservations } from '../../state/AppState';
 import { findStay, stayImage } from '../../constants/stayCatalog';
 import { formatMoney, parseTravelDate } from '../../utils/frontendState';
 import { MissingStay } from '../ui/MissingStay';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
 import { AppText as Text } from '../ui/AppText';
 import { router, useLocalSearchParams } from 'expo-router';
-import { CalendarDays, Check, Home, MapPin } from '../../constants/icons';
+import { CalendarDays, Check, Home, MapPin, Wallet, X } from '../../constants/icons';
 import { useScreenLayout } from '../ui/useScreenLayout';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
@@ -33,20 +33,38 @@ export function ReceiptDates({ checkIn, checkOut, demoTimes = false }: { checkIn
   </View>;
 }
 
+import { deriveDemoConfirmationState, type DemoConfirmationVariant } from '../../utils/confirmationState';
+export { deriveDemoConfirmationState, type DemoConfirmationVariant };
+
 export function BookingConfirmationExperience() {
   const { reveal, bookingId } = useLocalSearchParams<{ reveal?: 'start' | 'end'; bookingId?: string }>();
   const { bookings } = useReservations();
-  const booking = bookings.find((item) => item.id === bookingId);
+  const booking = bookingId ? bookings.find((item) => item.id === bookingId) : undefined;
   const stay = findStay(booking?.stayId);
   const tier = stay?.roomTiers?.find((item) => item.id === booking?.tierId);
   const { insets, gutter } = useScreenLayout();
   const [dismissedPreview, setDismissedPreview] = useState(false);
-  if (!booking && !reveal) return <MissingStay message="Chưa có đơn đặt phòng được xác nhận." />;
-  if (reveal && !dismissedPreview) {
-    const end = reveal === 'end';
-    const opacity = end ? 1 : 0;
-    return <Pressable style={styles.reveal} onPress={end ? () => setDismissedPreview(true) : undefined}
-      accessibilityRole={end ? 'button' : undefined} accessibilityLabel={end ? "Xem xác nhận đặt phòng" : undefined}>
+  const [autoRevealed, setAutoRevealed] = useState(reveal === 'end');
+
+  useEffect(() => {
+    if (reveal !== 'start' || dismissedPreview) return;
+    const advanceTimer = setTimeout(() => setAutoRevealed(true), 180);
+    const dismissTimer = setTimeout(() => setDismissedPreview(true), 1400);
+    return () => {
+      clearTimeout(advanceTimer);
+      clearTimeout(dismissTimer);
+    };
+  }, [reveal, dismissedPreview]);
+
+  const presentation = deriveDemoConfirmationState(booking);
+  if (!booking || !stay || !tier) {
+    return <MissingStay message="Không tìm thấy đơn đặt phòng hợp lệ để hiển thị biên lai." />;
+  }
+  if (reveal && !dismissedPreview && presentation.variant === 'confirmed') {
+    const end = reveal === 'end' || autoRevealed;
+    const opacity = end ? 1 : 0.35;
+    return <Pressable style={styles.reveal} onPress={() => setDismissedPreview(true)}
+      accessibilityRole="button" accessibilityLabel="Xem xác nhận đặt phòng">
       <View style={styles.revealContent}>
         <View style={styles.revealVisual}>
           <View style={[styles.revealCircle, { transform: [{ scale: end ? 1 : 52 / 144 }] }]}>
@@ -60,23 +78,37 @@ export function BookingConfirmationExperience() {
             </View>
           ))}
         </View>
-        <Text style={[styles.revealTitle, { opacity }]}>Đã xác nhận đặt phòng</Text>
+        <Text style={[styles.revealTitle, { opacity }]}>{presentation.title}</Text>
         <Text style={[styles.revealText, { opacity }]}>Đang mở chi tiết đơn đặt phòng…</Text>
-        <Text style={[styles.revealHint, { opacity }]}>Đã xác nhận ✓</Text>
+        <Text style={[styles.revealHint, { opacity }]}>{presentation.badgeText}</Text>
       </View>
     </Pressable>;
   }
 
-  if (!booking || !stay || !tier) return <MissingStay />;
+  const isCancelled = presentation.variant === 'cancelled';
+  const isPending = presentation.variant === 'pending';
   const dateFormat = new Intl.DateTimeFormat('vi-VN', { month: 'short', day: 'numeric', year: 'numeric' });
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
     <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: gutter, paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false}>
-      <MotionView style={styles.successCircle} preset="scale">
-        <Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-check.svg')} width={40} nativeFallback={<View style={styles.successCheck}><Check size={32} strokeWidth={4} color={COLORS.onPrimary} /></View>} />
+      <MotionView
+        style={[
+          styles.successCircle,
+          isCancelled && { backgroundColor: '#FEE2E2' },
+          isPending && { backgroundColor: '#FEF3C7' },
+        ]}
+        preset="scale"
+      >
+        {isCancelled ? (
+          <View style={[styles.successCheck, { backgroundColor: COLORS.error }]}><X size={26} color={COLORS.onPrimary} /></View>
+        ) : isPending ? (
+          <View style={[styles.successCheck, { backgroundColor: COLORS.accentOrange }]}><Wallet size={24} color={COLORS.onPrimary} /></View>
+        ) : (
+          <Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-check.svg')} width={40} nativeFallback={<View style={styles.successCheck}><Check size={32} strokeWidth={4} color={COLORS.onPrimary} /></View>} />
+        )}
       </MotionView>
       <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
-        <Text accessibilityRole="header" style={styles.title}>Đã xác nhận đặt phòng</Text>
-        <Text style={styles.subtitle}>Đơn thử nghiệm chỉ được lưu trong phiên này. Không có thanh toán thực hoặc email được gửi.</Text>
+        <Text accessibilityRole="header" style={[styles.title, isCancelled && { color: COLORS.error }]}>{presentation.title}</Text>
+        <Text style={styles.subtitle}>{presentation.subtitle}</Text>
       </View>
       <View style={styles.card}>
         <View style={styles.heroImage}><StayImage source={stayImage(stay, booking.tierId)} style={styles.heroPhoto} resizeMode="cover" /><View style={styles.heroShade} /><View style={styles.heroCopy}><Text style={styles.roomBadge}>{tier.name}</Text><Text style={styles.heroTitle} numberOfLines={2}>{stay.title}</Text><View style={styles.heroLocation}><Se121SharedAsset source={require('../../assets/figma/exhaust-account-completion/confirmation-location.svg')} width={10.6667} height={13.3333} nativeFallback={<MapPin size={15} color={COLORS.photoText} />} /><Text style={styles.heroLocationText}>{stay.location.city}, {stay.location.province}</Text></View></View></View>

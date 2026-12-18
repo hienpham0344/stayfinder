@@ -6,34 +6,71 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
+import java.util.Locale;
 
 @Service
 public class QuoteService {
-    private static final BigDecimal RATE_FACTOR = new BigDecimal("0.94");
-    private static final BigDecimal TAX_FACTOR = new BigDecimal("0.10");
-    private static final BigDecimal SERVICE_FEE_PER_ROOM = new BigDecimal("75000");
+    private static final BigDecimal BPS_DIVISOR = new BigDecimal("10000");
+    private static final BigDecimal FEE_CAP_FACTOR = new BigDecimal("0.03");
+    private static final HexFormat UPPER_HEX = HexFormat.of().withUpperCase();
 
     public QuoteResponse quote(QuoteRequest request) {
         if (!request.isDateRangeValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stay must be between 1 and 365 nights");
         }
         int nights = Math.toIntExact(ChronoUnit.DAYS.between(request.checkIn(), request.checkOut()));
-        BigDecimal pricePerNight = request.referencePricePerNight().multiply(RATE_FACTOR)
-                .setScale(0, RoundingMode.HALF_UP);
+        String varianceKey = request.accommodationId() + ":" + request.roomId()
+                + ":" + request.checkIn() + ":" + request.checkOut();
+        byte[] digest = sha256(varianceKey);
+
+        // Agoda uses bytes [16..31] of the SHA-256 digest for independent variance vs Booking.com.
+        int uRate = uint16(digest, 16);
+        int uTax = uint16(digest, 18);
+        int uFee = uint16(digest, 20);
+        int availableRooms = 1 + ((digest[22] & 0xFF) % 6);
+        boolean refundable = (digest[23] & 1) == 1;
+
+        // Base nightly factor in [0.8600, 1.1400]
+        BigDecimal rateFactor = BigDecimal.valueOf(8600L + (uRate % 2801)).divide(BPS_DIVISOR, 4, RoundingMode.UNNECESSARY);
+        BigDecimal pricePerNight = request.referencePricePerNight()
+                .multiply(rateFactor)
+                .setScale(0, RoundingMode.HALF_UP)
+                .max(BigDecimal.ONE);
+
         BigDecimal subtotal = pricePerNight
                 .multiply(BigDecimal.valueOf(nights))
                 .multiply(BigDecimal.valueOf(request.rooms()));
-        BigDecimal taxes = subtotal.multiply(TAX_FACTOR).setScale(0, RoundingMode.HALF_UP);
-        BigDecimal fees = SERVICE_FEE_PER_ROOM.multiply(BigDecimal.valueOf(request.rooms()));
-        BigDecimal taxesAndFees = taxes.add(fees);
+
+        // Realistic tax [4.00%, 8.50%] + modest per-room service fee capped at 3% of subtotal
+        BigDecimal taxFactor = BigDecimal.valueOf(400L + (uTax % 451)).divide(BPS_DIVISOR, 4, RoundingMode.UNNECESSARY);
+        BigDecimal taxes = subtotal.multiply(taxFactor).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal rawFee = BigDecimal.valueOf(10_000L + (uFee % 21) * 1_000L)
+                .multiply(BigDecimal.valueOf(request.rooms()));
+        BigDecimal feeCap = subtotal.multiply(FEE_CAP_FACTOR).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal taxesAndFees = taxes.add(rawFee.min(feeCap));
+        BigDecimal totalPrice = subtotal.add(taxesAndFees);
+
+        String hotelHex = shortHashId(request.accommodationId().toString());
+        String roomHex = shortHashId(request.roomId().toString());
+        String hotelSlug = slugify(request.accommodationName(), "property");
+        String roomSlug = slugify(request.roomName(), "room");
+        String bookingUrl = "https://www.agoda.com/" + hotelSlug + "/hotel/" + hotelHex.toLowerCase(Locale.ROOT)
+                + ".html?room=" + roomSlug + "-" + roomHex.toLowerCase(Locale.ROOT)
+                + "&checkIn=" + request.checkIn()
+                + "&checkOut=" + request.checkOut()
+                + "&adults=" + request.guests()
+                + "&rooms=" + request.rooms();
 
         return new QuoteResponse(
                 "AGODA",
-                "AGD-H-" + shortId(request.accommodationId().toString()),
-                "AGD-R-" + shortId(request.roomId().toString()),
+                "AGD-H-" + hotelHex,
+                "AGD-R-" + roomHex,
                 request.accommodationId(),
                 request.roomId(),
                 request.accommodationName(),
@@ -45,17 +82,40 @@ public class QuoteService {
                 nights,
                 pricePerNight,
                 taxesAndFees,
-                subtotal.add(taxesAndFees),
+                totalPrice,
                 request.currency(),
-                3,
-                false,
-                "https://www.agoda.com/search?textToSearch="
-                        + URLEncoder.encode(request.accommodationName(), StandardCharsets.UTF_8)
-                        + "&checkIn=" + request.checkIn() + "&checkOut=" + request.checkOut()
-                        + "&adults=" + request.guests() + "&rooms=" + request.rooms());
+                availableRooms,
+                refundable,
+                bookingUrl);
     }
 
-    private String shortId(String value) {
-        return value.replace("-", "").substring(0, 8).toUpperCase();
+    static String shortHashId(String canonicalUuid) {
+        return UPPER_HEX.formatHex(sha256(canonicalUuid), 0, 4);
+    }
+
+    static String slugify(String raw, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String ascii = Normalizer.normalize(raw, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'd')
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        return ascii.isEmpty() ? fallback : ascii;
+    }
+
+    private static int uint16(byte[] bytes, int offset) {
+        return ((bytes[offset] & 0xFF) << 8) | (bytes[offset + 1] & 0xFF);
+    }
+
+    private static byte[] sha256(String input) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 }

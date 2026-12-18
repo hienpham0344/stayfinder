@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../ui/AppText';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { useLiveState } from '../../state/LiveState';
@@ -38,7 +38,7 @@ export function LiveAuthScreen() {
   return <AuthExperience authenticate={authenticate} />;
 }
 
-function PartnerApplicationForm({ token }: { token: string }) {
+function PartnerApplicationForm({ token, userRole, onRefreshRole }: { token: string; userRole: string; onRefreshRole: () => Promise<void> }) {
   const notify = useAppNotice();
   const [application, setApplication] = useState<ManagementApplication | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,25 +101,45 @@ function PartnerApplicationForm({ token }: { token: string }) {
     }
   };
 
-  return <View style={styles.profile}>
-    <Text style={styles.name}>Hồ sơ đối tác</Text>
-    {loading && (loaded ? <RefreshStatus label="Đang cập nhật hồ sơ đối tác…" /> : <LoadingSkeleton label="Đang tải hồ sơ đối tác…" variant="compact" />)}
-    {!!readError && <><LiveMessage text={readError} /><LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></>}
-    {!!submitError && <LiveMessage text={submitError} />}
-    {loaded && (application && application.status !== 'REJECTED' ? <Text style={styles.meta}>
-        {application.status === 'APPROVED' ? 'Hồ sơ đã được duyệt. Đăng nhập lại để vào trang đối tác.' : 'Hồ sơ đang chờ quản trị viên xét duyệt.'}
-      </Text> : <>
-        {application?.reason && <Text style={styles.meta}>Lý do từ chối: {application.reason}</Text>}
-        <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} editable={!busy} />
-        <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} editable={!busy} />
-        <LiveButton title={busy ? 'Đang gửi…' : 'Gửi hồ sơ đối tác'}
-          disabled={busy || loading || !!readError || !businessName.trim() || !description.trim()} onPress={() => void submit()} />
-      </>)}
-  </View>;
+  const isDemotedOrAwaitingRefresh = userRole === 'CUSTOMER' && application?.status === 'APPROVED';
+  const isPendingReview = application?.status === 'PENDING';
+
+  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.profile}>
+      <Text style={styles.name}>Hồ sơ đối tác</Text>
+      {loading && (loaded ? <RefreshStatus label="Đang cập nhật hồ sơ đối tác…" /> : <LoadingSkeleton label="Đang tải hồ sơ đối tác…" variant="compact" />)}
+      {!!readError && <><LiveMessage text={readError} /><LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></>}
+      {!!submitError && <LiveMessage text={submitError} />}
+      {loaded && (isPendingReview ? (
+        <Text style={styles.meta}>Hồ sơ đang chờ quản trị viên xét duyệt.</Text>
+      ) : (
+        <>
+          {isDemotedOrAwaitingRefresh && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.meta}>
+                Hồ sơ trước đây đã được duyệt. Nếu bạn vừa được duyệt, hãy bấm làm mới trạng thái tài khoản; nếu tài khoản đã được chuyển về Khách hàng, bạn có thể gửi hồ sơ đăng ký lại bên dưới.
+              </Text>
+              <LiveButton secondary title="Làm mới trạng thái tài khoản" onPress={() => void onRefreshRole().catch(() => {})} />
+            </View>
+          )}
+          {application?.status === 'REJECTED' && application.reason && (
+            <Text style={styles.meta}>Lý do từ chối lần trước: {application.reason}</Text>
+          )}
+          <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} editable={!busy} />
+          <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} editable={!busy} />
+          <LiveButton
+            title={busy ? 'Đang gửi…' : (isDemotedOrAwaitingRefresh ? 'Gửi lại hồ sơ đối tác' : 'Gửi hồ sơ đối tác')}
+            disabled={busy || loading || !!readError || !businessName.trim() || !description.trim()}
+            onPress={() => void submit()}
+          />
+        </>
+      ))}
+    </View>
+  </KeyboardAvoidingView>;
 }
 
 export function LiveProfileScreen() {
-  const { token, user, logout, updateProfile, changePassword, refreshProfile } = useLiveState();
+  const { token, user, isHydrating, logout, updateProfile, changePassword, refreshProfile } = useLiveState();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -133,17 +153,21 @@ export function LiveProfileScreen() {
     return () => { current = false; };
   }, [token, refreshProfile, retry]));
 
+  if (isHydrating) return <LiveScreen title="Tài khoản"><LoadingSkeleton label="Đang khôi phục phiên đăng nhập…" /></LiveScreen>;
   if (!user || !token) return <AuthExperience guestProfile />;
   return <ProfilePanel key={user.id} account={{ user, updateProfile, changePassword, logout }} points={user.loyaltyPoints}
     feedback={refreshing ? <RefreshStatus label="Đang cập nhật hồ sơ…" /> : error ? <View><LiveMessage text={error} /><LiveButton title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
-    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} />}
+    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} userRole={user.role} onRefreshRole={refreshProfile} />}
   </ProfilePanel>;
 }
 
 export function LiveRewardsScreen() {
-  const { user, token } = useLiveState();
+  const { user, token, isHydrating } = useLiveState();
   return <LiveScreen title="Điểm thưởng" back>
-    {token && user ? <AccountRewards key={token} token={token} /> : <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />}
+    {isHydrating ? <LoadingSkeleton label="Đang khôi phục phiên đăng nhập…" />
+      : !token || !user ? <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />
+      : user.role !== 'CUSTOMER' ? <LiveMessage text={`Tính năng tích điểm và đổi voucher dành cho tài khoản Khách hàng (hiện tại: ${user.role}).`} />
+      : <AccountRewards key={token} token={token} />}
   </LiveScreen>;
 }
 

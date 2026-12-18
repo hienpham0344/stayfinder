@@ -26,7 +26,8 @@ import { ApiError, apiEnabled, stayApi } from '../../services/api';
 import { LoadingSkeleton } from '../../components/ui/AsyncFeedback';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
-import { propertyWrite, type PropertyEditDetail } from '../../components/partner/partnerForms';
+import { isValidPropertyImageUrl, parseOptionalCoordinate, propertyWrite, type PropertyEditDetail, type PropertyForm } from '../../components/partner/partnerForms';
+import { capPaginationPages } from '../../utils/frontendState';
 
 const FILTERS = [
   ['ALL', 'Tất cả'],
@@ -42,7 +43,10 @@ const STATUS_META: Record<string, { label: string; tone: PartnerBadgeTone }> = {
   INACTIVE: { label: 'Ngừng hoạt động', tone: 'neutral' },
 };
 
-const emptyForm = { name: '', address: '', description: '', price: '', typeId: '', image: '' };
+const emptyForm: Required<PropertyForm> = {
+  name: '', address: '', description: '', price: '', typeId: '', image: '',
+  latitude: '', longitude: '', featureIds: [],
+};
 
 export default function PartnerPropertiesScreen() {
   const { width, fontScale } = useScreenLayout();
@@ -64,11 +68,23 @@ export default function PartnerPropertiesScreen() {
     stayApi.partnerAccommodations(currentToken, currentPage, status === 'ALL' ? undefined : status), [status]);
   const properties = usePartnerPage(token, page, loadProperties, setPage);
   const catalog = usePartnerResource(showForm ? token : null, stayApi.partnerCatalogOptions);
+  const loadMeta = useCallback(() => stayApi.catalogMetadata(), []);
+  const metadata = usePartnerResource(showForm ? (token ?? 'demo') : null, loadMeta);
   const staleProperties = properties.refreshing || !!properties.error;
   const accommodationTypes = catalog.data?.accommodationTypes ?? [];
+  const availableFeatures = metadata.data?.features ?? [];
 
-  const update = (field: keyof typeof form, value: string) => {
+  const update = (field: Exclude<keyof Required<PropertyForm>, 'featureIds'>, value: string) => {
     if (!submitting) setForm((current) => ({ ...current, [field]: value }));
+  };
+  const toggleFeature = (featureId: string) => {
+    if (submitting) return;
+    setForm((current) => ({
+      ...current,
+      featureIds: current.featureIds.includes(featureId)
+        ? current.featureIds.filter((id) => id !== featureId)
+        : [...current.featureIds, featureId],
+    }));
   };
 
   const edit = async (id: string) => {
@@ -78,9 +94,14 @@ export default function PartnerPropertiesScreen() {
     try {
       const found = await stayApi.partnerAccommodation(id, token);
       setEditing(found);
-      setForm({ name: found.accommodation.name, address: found.accommodation.address,
+      setForm({
+        name: found.accommodation.name, address: found.accommodation.address,
         description: found.accommodation.description ?? '', price: String(found.accommodation.basePrice),
-        typeId: found.accommodation.typeId ?? '', image: found.imageUrls[0] ?? '' });
+        typeId: found.accommodation.typeId ?? '', image: found.imageUrls[0] ?? '',
+        latitude: found.accommodation.latitude != null ? String(found.accommodation.latitude) : '',
+        longitude: found.accommodation.longitude != null ? String(found.accommodation.longitude) : '',
+        featureIds: [...found.featureIds],
+      });
       setShowForm(true);
     } catch (error) { setActionError(partnerError(error, 'Không thể tải thông tin chỗ nghỉ.')); }
     finally { setSubmitting(false); setLoadingEdit(false); }
@@ -105,6 +126,16 @@ export default function PartnerPropertiesScreen() {
     const basePrice = Number(form.price);
     if (!form.name.trim() || !form.address.trim() || !form.typeId || !Number.isSafeInteger(basePrice) || basePrice <= 0) {
       setFormError('Điền tên, địa chỉ, loại chỗ nghỉ và giá VND nguyên lớn hơn 0.');
+      return;
+    }
+    if (!isValidPropertyImageUrl(form.image)) {
+      setFormError('URL ảnh bìa phải bắt đầu bằng https:// (hoặc http://localhost / http://127.0.0.1 trong môi trường dev).');
+      return;
+    }
+    const latCheck = parseOptionalCoordinate(form.latitude, -90, 90);
+    const lngCheck = parseOptionalCoordinate(form.longitude, -180, 180);
+    if (!latCheck.valid || !lngCheck.valid) {
+      setFormError('Tọa độ không hợp lệ: Vĩ độ trong khoảng [-90, 90] và Kinh độ trong khoảng [-180, 180].');
       return;
     }
     setFormError('');
@@ -182,9 +213,39 @@ export default function PartnerPropertiesScreen() {
             </View>
           </View>
           <LiveField light editable={!submitting} label="Địa chỉ chi tiết" value={form.address} onChangeText={(value) => update('address', value)} />
+          <View style={[styles.formGrid, stacked && styles.stack]}>
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Vĩ độ / Latitude (-90..90, tùy chọn)" keyboardType="numeric" value={form.latitude} onChangeText={(value) => update('latitude', value)} />
+            </View>
+            <View style={[styles.formCol, stacked && styles.stackItem]}>
+              <LiveField light editable={!submitting} label="Kinh độ / Longitude (-180..180, tùy chọn)" keyboardType="numeric" value={form.longitude} onChangeText={(value) => update('longitude', value)} />
+            </View>
+          </View>
           <LiveField light editable={!submitting} label="Mô tả nổi bật" value={form.description} onChangeText={(value) => update('description', value)} />
-          <LiveField light editable={!submitting} label="URL ảnh bìa (không bắt buộc)" value={form.image} onChangeText={(value) => update('image', value)} />
-          {editing && <Text style={styles.descText}>Các ảnh còn lại và tiện ích hiện có được giữ nguyên.</Text>}
+          <LiveField light editable={!submitting} label="URL ảnh bìa (https:// hoặc http://127.0.0.1 dev)" value={form.image} onChangeText={(value) => update('image', value)} />
+          {availableFeatures.length > 0 && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.countText}>Tiện ích chỗ nghỉ ({form.featureIds.length} đã chọn)</Text>
+              <View style={styles.formActions}>
+                {availableFeatures.map((feat) => {
+                  const selected = form.featureIds.includes(feat.id);
+                  return (
+                    <PartnerActionButton
+                      key={feat.id}
+                      title={`${selected ? '✓ ' : ''}${feat.name}`}
+                      variant={selected ? 'primary' : 'secondary'}
+                      disabled={submitting}
+                      onPress={() => toggleFeature(feat.id)}
+                    />
+                  );
+                })}
+              </View>
+            </View>
+          )}
+          <PartnerNotice
+            tone="warning"
+            text="Lưu ý kiểm duyệt: Khi lưu tạo mới hoặc chỉnh sửa thông tin / giá tham khảo, chỗ nghỉ sẽ chuyển về trạng thái Chờ duyệt (PENDING) cho đến khi Quản trị viên phê duyệt lại."
+          />
           {formError ? <PartnerNotice text={formError} tone="danger" /> : null}
           <View style={styles.formActions}>
             <PartnerActionButton
@@ -283,7 +344,7 @@ export default function PartnerPropertiesScreen() {
         </View>
       )}
 
-      <PartnerPageControls page={page} totalPages={properties.data?.totalPages ?? 0} onPage={(next) => { if (!submitting) { setPage(next); setConfirmDeactivate(''); } }} />
+      <PartnerPageControls page={page} totalPages={capPaginationPages(properties.data?.totalPages ?? 0, 20)} onPage={(next) => { if (!submitting) { setPage(next); setConfirmDeactivate(''); } }} />
     </PartnerScreen>
   );
 }

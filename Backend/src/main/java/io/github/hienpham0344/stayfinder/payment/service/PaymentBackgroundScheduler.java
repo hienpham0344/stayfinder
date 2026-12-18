@@ -2,10 +2,12 @@ package io.github.hienpham0344.stayfinder.payment.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
+@ConditionalOnProperty(name = "stayfinder.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class PaymentBackgroundScheduler {
     private static final Logger log = LoggerFactory.getLogger(PaymentBackgroundScheduler.class);
     private static final int RETRY_BATCH = 100;

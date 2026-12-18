@@ -1,25 +1,27 @@
 {
-  "observed_utc": "2026-12-10T10:28:04+00:00",
-  "commit": "197b170",
+  "observed_utc": "2026-12-18T17:40:16+00:00",
+  "commit": "0d7f536",
+  "workingTreeDirty": true,
   "node": "22.23.3",
   "working_directory": "Frontend",
   "checks": [
-    {
-      "command": "npm test",
-      "exit_code": 0,
-      "tests": 76,
-      "failures": 0,
-      "skipped": 0,
-      "duration_ms": 4519.5
-    },
     {
       "command": "npm run typecheck",
       "exit_code": 0
     },
     {
-      "command": "npx expo export --platform web --output-dir /tmp/stayfinder-web-export",
+      "command": "npm test",
       "exit_code": 0,
-      "observed": "Exported: /tmp/stayfinder-web-export"
+      "tests": 83,
+      "failures": 0,
+      "skipped": 0,
+      "duration_ms": 3968.69
+    },
+    {
+      "command": "npx expo export --platform web --output-dir /tmp/sf-wave2-web-export",
+      "exit_code": 0,
+      "static_routes": 39,
+      "observed": "Exported: /tmp/sf-wave2-web-export (39 static routes)"
     }
   ],
   "browser_walkthrough": {
@@ -28,10 +30,10 @@
     "target": "http://127.0.0.1:49519 against live 6-service dev.sh stack (:49516, :49517, :49518, :8091, :8092)",
     "flows_verified": [
       "Customer Home personalized recommendations (Gợi ý dành cho bạn) and Search price sorting",
-      "ComparePricesModal with all 3 live providers ready (STAYFINDER, Booking.com, Agoda)",
+      "ComparePricesModal with all 3 live providers ready (STAYFINDER, Booking.com, Agoda) and honest numerical bestValue + SANDBOX badge",
       "ComparePricesModal partial failure when agoda-mock (:8092) is paused and live recovery via Thử lại",
-      "Checkout with RIVER15 Partner promotion, SePay Sandbox (:49518) helper callout, and live SePay confirmation",
-      "Customer 5-star review on COMPLETED stay, Partner reply, and Admin Đơn đặt & Thanh toán ledger view"
+      "Checkout with RIVER15 Partner promotion, ISO/IEC 18004 SVG VietQR + SePay QR URL, SePay Simulator (:49518) helper callout, and live confirmation",
+      "Customer 5-star review on COMPLETED stay, Partner reply, and Admin Đơn đặt & Thanh toán + Finance/Anomalies/Refunds/Audit views"
     ]
   },
   "limitations": [

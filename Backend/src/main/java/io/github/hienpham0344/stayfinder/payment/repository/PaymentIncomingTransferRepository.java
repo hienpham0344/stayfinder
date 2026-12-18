@@ -23,10 +23,12 @@ public interface PaymentIncomingTransferRepository extends JpaRepository<Payment
                    @Param("amount") BigDecimal amount,@Param("occurredAt") Instant occurredAt,@Param("source") String source,
                    @Param("payloadHash") String payloadHash,@Param("createdAt") Instant createdAt);
 
-    @Query(value="select t, r from PaymentIncomingTransfer t, PaymentTransferReconciliation r where r.transferId=t.id "
-            + "and (:disposition is null or r.disposition=:disposition) and (:paymentCode is null or t.paymentCode=:paymentCode) "
+    @Query(value="select t, r from PaymentIncomingTransfer t left join PaymentTransferReconciliation r on r.transferId=t.id "
+            + "where (:disposition is null or r.disposition=:disposition or (:disposition='OBSERVED_ONLY' and r is null)) "
+            + "and (:paymentCode is null or t.paymentCode=:paymentCode) "
             + "order by t.createdAt desc, t.id desc",
-            countQuery="select count(t) from PaymentIncomingTransfer t, PaymentTransferReconciliation r where r.transferId=t.id "
-            + "and (:disposition is null or r.disposition=:disposition) and (:paymentCode is null or t.paymentCode=:paymentCode)")
+            countQuery="select count(t) from PaymentIncomingTransfer t left join PaymentTransferReconciliation r on r.transferId=t.id "
+            + "where (:disposition is null or r.disposition=:disposition or (:disposition='OBSERVED_ONLY' and r is null)) "
+            + "and (:paymentCode is null or t.paymentCode=:paymentCode)")
     Page<Object[]> search(@Param("disposition") String disposition,@Param("paymentCode") String paymentCode,Pageable pageable);
 }

@@ -46,12 +46,14 @@ class BookingServiceTest {
     private final AccommodationLookup accommodationLookup = mock(AccommodationLookup.class);
     private final RoomLookup roomLookup = mock(RoomLookup.class);
     private final RoomBookingAvailability roomBookingAvailability = mock(RoomBookingAvailability.class);
+    private final io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService lifecycle =
+            mock(io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService.class);
     private final BookingServiceImpl service = new BookingServiceImpl(bookingRepository, bookingDetailRepository,
             accommodationSnapshotRepository, roomSnapshotRepository,
             accommodationLookup, roomLookup, roomBookingAvailability, Mappers.getMapper(BookingMapper.class),
             mock(io.github.hienpham0344.stayfinder.rewards.service.BookingRewards.class),
             new io.github.hienpham0344.stayfinder.booking.service.BookingPolicy(java.time.Clock.systemUTC(),15,"Asia/Ho_Chi_Minh","12:00"),
-            mock(io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService.class),
+            lifecycle,
             mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
 
     @AfterEach
@@ -114,7 +116,7 @@ class BookingServiceTest {
     }
 
     @Test
-    void refusesCancellationOfConfirmedBookingWithoutRefundFlow() {
+    void confirmedCancellationUsesPreCheckInRefundFlowWhileCompletedBookingIsRejected() {
         UUID userId = UUID.randomUUID();
         UUID bookingId = UUID.randomUUID();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -126,8 +128,11 @@ class BookingServiceTest {
         booking.setStatus(BookingStatus.CONFIRMED);
         when(bookingRepository.findOwnedForPaymentUpdate(bookingId, userId)).thenReturn(Optional.of(booking));
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> service.cancel(bookingId));
+        service.cancel(bookingId);
+        verify(lifecycle).cancelConfirmedLocked(booking);
 
+        booking.setStatus(BookingStatus.COMPLETED);
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.cancel(bookingId));
         assertEquals("BOOKING_INVALID_STATE", exception.getErrorCode().getCode());
         verify(bookingRepository, never()).save(any());
     }

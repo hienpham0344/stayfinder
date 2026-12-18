@@ -16,8 +16,10 @@ export type DemoManagementApi = {
   adminApplications: (page?: number, status?: string) => Promise<ApiPage<ManagementApplication>>;
   adminDecideApplication: (id: string, decision: { approved: boolean; reason: string; version: number }) => Promise<ManagementApplication>;
   adminAccommodations: (page?: number, status?: string) => Promise<ApiPage<ManagementAccommodation>>;
+  adminAccommodationDetail?: (id: string) => Promise<ManagementPropertyDetail>;
+  adminAccommodationRooms?: (id: string, page?: number) => Promise<ApiPage<ManagementRoom>>;
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }) => Promise<ManagementAccommodation>;
-  adminReviews: (page?: number) => Promise<ApiPage<ManagementReview>>;
+  adminReviews: (page?: number, hidden?: boolean) => Promise<ApiPage<ManagementReview>>;
   adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }) => Promise<ManagementReview>;
   adminBookings: (page?: number, status?: string, userId?: string) => Promise<ApiPage<ManagementBooking>>;
   adminPayments: (page?: number, status?: string, bookingId?: string) => Promise<ApiPage<ManagementPayment>>;
@@ -76,25 +78,25 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
-  const deadline = (options.method ?? 'GET') === 'GET' ? new AbortController() : null;
-  const cancel = () => deadline?.abort();
+  const deadline = new AbortController();
+  const cancel = () => deadline.abort();
   let timedOut = false;
-  const timer = deadline && setTimeout(() => { timedOut = true; deadline.abort(); }, READ_TIMEOUT_MS);
-  if (deadline && options.signal) {
+  const timer = setTimeout(() => { timedOut = true; deadline.abort(); }, READ_TIMEOUT_MS);
+  if (options.signal) {
     if (options.signal.aborted) cancel();
     else options.signal.addEventListener('abort', cancel, { once: true });
   }
   try {
     const response = await transport(`${baseUrl}${path}`, {
       method: options.method ?? 'GET', headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: deadline?.signal ?? options.signal,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: deadline.signal,
     });
     const body = await response.json().catch((error: unknown) => {
-      if (deadline?.signal.aborted || options.signal?.aborted) throw error;
+      if (deadline.signal.aborted || options.signal?.aborted) throw error;
       return null;
     }) as (Envelope<T> & ErrorBody) | null;
     if (!response.ok || !body || body.code !== 'SUCCESS') {
-      if (response.status === 401 && options.token && path !== '/api/auth/logout') {
+      if (response.status === 401 && options.token && path !== '/api/auth/logout' && path !== '/api/users/me/password') {
         for (const handler of unauthorizedHandlers) {
           try { handler(options.token, path); } catch {}
         }
@@ -108,8 +110,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}, 
     if (error instanceof ApiError) throw error;
     throw new ApiError(apiErrorMessage(0), 0);
   } finally {
-    if (timer != null) clearTimeout(timer);
-    if (deadline) options.signal?.removeEventListener('abort', cancel);
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -189,6 +191,7 @@ export type ApiBooking = {
 export type ApiPayment = {
   id: string; bookingId: string; amount: number; status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
   paymentCode: string; transactionId: string | null; createdAt: string; receivingAccountNumber: string;
+  receivingBankCode?: string | null; qrImageUrl?: string | null;
 };
 export type ApiUser = {
   id: string; fullName: string; email: string; phone: string | null; role: string;
@@ -199,11 +202,15 @@ export type ApiFavorite = { id: string; accommodationId: string };
 export type ApiReview = { id: string; userId: string; bookingId: string; accommodationId: string; rating: number; comment: string; createdAt: string; hidden?: boolean; reply?: string | null; repliedAt?: string | null };
 export type ApiRewardAccount = { points: number; currency: string; earnVndPerPoint: number };
 export type ApiRewardCatalog = { id: string; name: string; pointsCost: number; discountAmount: number; minSpend: number; validityDays: number };
-export type ApiRewardVoucher = { id: string; catalogId: string; discountAmount: number; minSpend?: number; status: string; expiresAt: string };
+export type ApiRewardVoucher = {
+  id: string; catalogId: string; pointsCost?: number; discountAmount: number; minSpend?: number;
+  status: string; expiresAt: string; bookingId?: string | null; reservedUntil?: string | null;
+};
 
 export type BookingRequest = {
   accommodationId: string; roomId: string; checkIn: string; checkOut: string;
   quantity: number; guests: number; voucherId?: string; promotionCode?: string;
+  expectedTotalPrice?: number;
 };
 export type ApiBookingQuote = {
   subtotal: number; promotionDiscountAmount: number; rewardDiscountAmount: number;
@@ -322,10 +329,10 @@ export const stayApi = {
   // Admin APIs
   adminStatistics: (token: string) =>
     !apiEnabled && demoManagementApi ? demoManagementApi.adminStatistics() : apiRequest<ManagementStatistics>('/api/admin/statistics', { token }),
-  adminUsers: (token: string, page = 0, role?: string) =>
+  adminUsers: (token: string, page = 0, role?: string, enabled?: boolean) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminUsers(page, role)
-      : apiRequest<ApiPage<ManagementAccount>>(`/api/admin/users?${new URLSearchParams({ page: String(page), size: '20', ...(role ? { role } : {}) }).toString()}`, { token }),
+      : apiRequest<ApiPage<ManagementAccount>>(`/api/admin/users?${listQuery({ page, role, enabled: enabled === undefined ? undefined : String(enabled) })}`, { token }),
   adminUpdateUser: (id: string, request: { role: string; enabled: boolean; reason: string; version: number }, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminUpdateUser(id, request)
@@ -342,14 +349,22 @@ export const stayApi = {
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminAccommodations(page, status)
       : apiRequest<ApiPage<ManagementAccommodation>>(`/api/admin/accommodations?${new URLSearchParams({ page: String(page), size: '20', ...(status ? { status } : {}) }).toString()}`, { token }),
+  adminAccommodationDetail: (id: string, token: string) =>
+    !apiEnabled && demoManagementApi?.adminAccommodationDetail
+      ? demoManagementApi.adminAccommodationDetail(id)
+      : apiRequest<ManagementPropertyDetail>(`/api/admin/accommodations/${encodeURIComponent(id)}`, { token }),
+  adminAccommodationRooms: (id: string, token: string, page = 0) =>
+    !apiEnabled && demoManagementApi?.adminAccommodationRooms
+      ? demoManagementApi.adminAccommodationRooms(id, page)
+      : apiRequest<ApiPage<ManagementRoom>>(`/api/admin/accommodations/${encodeURIComponent(id)}/rooms?${listQuery({ page })}`, { token }),
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminModerateAccommodation(id, request)
       : apiRequest<ManagementAccommodation>(`/api/admin/accommodations/${id}/moderation`, { method: 'POST', token, body: request }),
-  adminReviews: (token: string, page = 0) =>
+  adminReviews: (token: string, page = 0, hidden?: boolean) =>
     !apiEnabled && demoManagementApi
-      ? demoManagementApi.adminReviews(page)
-      : apiRequest<ApiPage<ManagementReview>>(`/api/admin/reviews?page=${page}&size=20`, { token }),
+      ? demoManagementApi.adminReviews(page, hidden)
+      : apiRequest<ApiPage<ManagementReview>>(`/api/admin/reviews?${listQuery({ page, hidden: hidden === undefined ? undefined : String(hidden) })}`, { token }),
   adminModerateReview: (id: string, request: { hidden: boolean; reason: string; version: number }, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminModerateReview(id, request)

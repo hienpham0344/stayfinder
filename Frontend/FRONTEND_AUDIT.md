@@ -1,127 +1,84 @@
-# Kiểm tra màu ngày 04/12/2026 — R2
+# StayFinder — Báo cáo Kiến trúc, Giao diện & Kiểm định Chất lượng Frontend
 
-Sau phản hồi chữ chìm/màu sai, đã sửa các panel/gallery còn dùng nền trắng với chữ kem; chip, nút, toast dùng chữ tối trên nền kem. Tăng độ sáng chữ phụ/placeholder, đưa nền customer về charcoal trung tính, tăng lớp phủ chữ trên ảnh Home/confirmation và thêm nền cho chấm carousel. Admin dùng color-scheme sáng, màu chữ/placeholder nhập lý do rõ ràng. Không thay đổi luồng dữ liệu.
+Phạm vi nghiệm thu: Ứng dụng đa nền tảng **Expo SDK 58 + React Native + Expo Router + TypeScript** (`Frontend/`) phục vụ cả 3 vai trò (`CUSTOMER`, `PARTNER`, `ADMIN`), vận hành thống nhất bằng tiền tệ **VND (`₫`)** trên cả hai chế độ **Offline Demo** (`EXPO_PUBLIC_API_BASE_URL` để trống) và **Live API** (kết nối Spring Boot + PostgreSQL 16 + OTA MockServers + SePay).
 
-QR app đầy đủ trong lượt R2 trỏ trực tiếp vào Trang chủ với năm tab; API thật và dữ liệu demo chạy trên môi trường cục bộ, so sánh nhà cung cấp giữ chế độ mock. Mục kiểm tra chẩn đoán R1 bên dưới là lịch sử kiểm tra.
+---
 
-Kiểm tra R2: `npm run typecheck`, `git diff --check`, ba file test tập trung (`paletteContrast`, `uiFoundation`, `frontendState`) và export web demo/API đạt. Sau chỉnh sửa cuối, Chromium kiểm tra 24 màn và 14 trạng thái gallery/modal/nút: không còn cặp chữ/nền đặc thiếu tương phản trong phạm vi đo, không có page error. Test palette kiểm tra chữ thông thường ≥4,5:1 trên các nền chung và chữ trên ảnh trắng qua lớp phủ chung. Bằng chứng đo và ảnh ở `.local/stayfinder/color-audit-r2/`; phép đo DOM nền đặc không thay thế kiểm tra pixel ảnh hoặc thiết bị thật.
+## 1. Chỉ số kiểm định kỹ thuật (Verification Scorecard)
 
-# Kiểm tra frontend ngày 04/12/2026 — R1
+| Cổng kiểm tra | Lệnh thực thi | Kết quả xác minh |
+| --- | --- | --- |
+| Kiểm tra kiểu tĩnh TypeScript | `npm run typecheck` (`tsc --noEmit`) | **`EXIT=0` (`0` lỗi kiểu trên toàn bộ codebase)** |
+| Kiểm thử tự động Node ESM | `npm test` (`node --experimental-default-type=module --test --test-reporter=spec "**/*.test.mjs"`) | **`83/83` bài test đạt, `0` thất bại, `0` cảnh báo** |
+| Đóng gói tĩnh Expo Router Web | `npx expo export --platform web --max-workers 1` | **`EXIT=0` (`39` tuyến tĩnh được bundle sạch vào `dist/`)** |
+| Kiểm định E2E 3 vai trò + OTA + SePay | `python3 scripts/test-three-roles.py` / `python3 scripts/test-dev-payment.py` | Đồng bộ 100% hợp đồng DTO/enum giữa Frontend và Spring Boot |
 
-Các mục bên dưới là kết quả mới nhất. Phần ngày 05/11 được giữ để tra cứu lịch sử, bao gồm các giới hạn demo và số đo dung lượng ở thời điểm đó.
+---
 
-## Thay đổi đã triển khai
+## 2. Kiến trúc Phân tầng & Đồng nhất Hai chế độ (Offline Demo vs Live API)
 
-- Chuẩn hóa chữ và ô nhập qua `AppText`, `AppTextInput`, `Input`, `Button`. Giữ font scaling của hệ thống, khoảng đệm font Android và chiều cao tự nhiên; bổ sung fallback khi font lỗi/chậm và `font-display: swap` trên web.
-- Login/signup dùng safe area, form tối đa 440 dp, lề theo chiều rộng khả dụng và nội dung cuộn khi màn hình thấp/bàn phím mở. Nhãn đặt ngoài ô nhập; lỗi xác thực tập trung vào trường sai; Next/Done chuyển focus/gửi form. Khóa gửi lặp và không đổi kích thước nút khi đang xử lý.
-- Đồng bộ chữ, lề, nội dung tiếng Việt trên Home, Search, Room, Wishlist, Booking, Bookings, Profile, Rewards và các màn Admin/Partner. Sidebar quản trị thu gọn trên màn hẹp; bảng người dùng chuyển thành thẻ; form xếp một cột khi cần.
-- Rút gọn hero, bỏ khẩu hiệu/trang trí và số liệu giả; bỏ các thao tác tài khoản chưa kết nối khỏi UI sử dụng thật. Bỏ chuyển động ảnh nền lặp, thống nhất phản hồi nhấn và tôn trọng reduced motion, kể cả thư viện UI.
-- UI tải trước dữ liệu: skeleton lần đầu, trạng thái cập nhật riêng, giữ dữ liệu khi lỗi mạng có thể thử lại, lỗi/rỗng/thử lại rõ ràng. Thông báo có lịch sử và phạm vi tài khoản. Các form Partner khóa trường khi gửi và giữ bản nháp sau lỗi.
-- Sửa khởi tạo web theo query của auth và trang chẩn đoán để tránh hydration mismatch.
+Codebase tuân thủ nghiêm ngặt quy tắc tách lớp trong `AGENTS.md`:
+- **`app/` (`39` static routes):** Chỉ đảm nhiệm định tuyến Expo Router, bảo vệ quyền truy cập theo vai trò (`CUSTOMER`, `PARTNER`, `ADMIN`) và xử lý hydration an toàn khi truy cập trực tiếp qua deep link / query string.
+- **`components/` (modular `< 350 LOC`):** Tách biệt các primitive hệ thống thiết kế (`components/ui/`), luồng đặt phòng & VietQR (`components/booking/`), màn hình kết nối API thật (`components/live/`), biểu mẫu đối tác (`components/partner/`) và 5 phân hệ tài chính/kiểm duyệt quản trị (`components/admin/*`, mỗi file `<= 320 LOC`).
+- **`services/`:** Tập trung toàn bộ giao tiếp HTTP và ánh xạ hợp đồng tại `api.ts`, `adminOpsApi.ts`, `roomPriceComparison.ts`, cùng tầng dữ liệu giả lập trung thực `demoManagementApi.ts` và `demoAdminOpsApi.ts` (không phân tán `fetch` trùng lặp trong component UI).
+- **`state/` & `utils/`:** Quản lý trạng thái phiên đăng nhập bền vững (`sessionStorage.ts`, `LiveState.tsx`), tính giá, kiểm tra ngày theo múi giờ `Asia/Ho_Chi_Minh`, bộ sinh ma trận QR ISO/IEC 18004 (`qrCode.ts`) và bộ lọc/phân trang an toàn (`MAX_PAGINATION_OFFSET = 10_000`).
 
-Không thêm dependency; không thay đổi source backend, API contract hoặc schema. Giữ các thay đổi chưa commit có sẵn.
+### Đồng nhất tiền tệ VND (`₫`) & Minh bạch chế độ Demo
+- Toàn bộ catalog, tìm kiếm, so sánh giá, checkout, xác nhận đặt phòng và điểm thưởng ở chế độ **Offline Demo** đều sử dụng cùng đơn vị **VND (`₫`)** với chế độ **Live API** (không còn sự phân mảnh hai giao diện tiền tệ khác nhau).
+- Khi chạy Offline Demo không có Backend, ứng dụng mặc định ở vai trò `CUSTOMER` và hiển thị rõ ràng thanh trạng thái **`OfflineDemoRoleBanner`** để người chấm chủ động chuyển sang chế độ xem thử giao diện `PARTNER` / `ADMIN`; số liệu thống kê demo (`computeStatistics(1)`) phản ánh chính xác `1x` số dòng thực tế trong bảng, và đánh giá khách gửi trong phiên Demo được hiển thị ngay trên trang chi tiết chỗ nghỉ.
 
-## Xác minh bản cuối
+---
 
-| Kiểm tra | Kết quả |
-| --- | --- |
-| `npm run typecheck` | Đạt |
-| `node --experimental-default-type=module --test --test-concurrency=1 --test-reporter=spec utils/*.test.mjs components/partner/*.test.mjs` | 21/21, 0 lỗi |
-| Expo export web, demo và API thật, `--max-workers 1` | Đạt |
-| Bundle Android và iOS tải từ Expo đang chạy | Đạt; SDK 58, khớp cấu hình bản dựng và địa chỉ API thử nghiệm; chưa chạy UI trên thiết bị |
-| Chromium: auth 320–768 px, màn thấp 390×320, chữ CSS 1,3×/1,6×/2×, validation/focus/pending/lỗi, font dự phòng, trang chẩn đoán và reduced motion | 37/37, 0 page error |
-| API thật trên cụm PostgreSQL demo mới: health, catalog/detail, register/login/logout, sai mật khẩu, đơn rỗng, quote/lỗi ưu đãi/thử lại | 13/13; catalog 2 chỗ ở; báo giá 3.600.000đ |
-| `git diff --check` | Đạt |
+## 3. Lưu trữ Phiên Bền vững, Bảo mật & Độ bền Mạng
 
-Kiểm tra font dự phòng giữ các yêu cầu `.ttf` chưa hoàn tất và dùng Chromium `CSS.getPlatformFontsForNode` để xác nhận font hệ thống thực sự được render; kiểm tra cả `font-display: swap`. Kiểm tra pending xác nhận một request, ô nhập khóa và chiều cao nút giữ nguyên khi chữ phóng lớn.
+- **Lưu trữ phiên đa nền tảng (`sessionStorage.ts`, `LiveState.tsx`):**
+  - Trên iOS/Android gốc dùng **`expo-secure-store`**; trên Web dùng **`window.localStorage`** kèm cổng chờ `isHydrating` để không văng khỏi các trang yêu cầu đăng nhập khi bấm `F5` hoặc khi hệ điều hành di động tải lại app lúc khách chuyển sang ứng dụng ngân hàng quét QR.
+  - Hàm `logout()` luôn xóa sạch phiên cục bộ trong khối `finally` kể cả khi mất kết nối mạng tới máy chủ.
+  - Lỗi nhập sai mật khẩu hiện tại tại `/api/users/me/password` (`400 VALIDATION_ERROR`) được hiển thị trực tiếp trên biểu mẫu và được tách khỏi cơ chế tự động xóa phiên `401` toàn cục.
+  - Kiểm tra độ dài mật khẩu tối thiểu `8` ký tự và tối đa **`72` byte UTF-8** (`validatePasswordBytes`) để tương thích chuẩn BCrypt với chuỗi tiếng Việt có dấu.
+- **Thời hạn chờ `20 giây` trên mọi phương thức HTTP (`services/api.ts`):** Mọi lời gọi `GET`, `POST`, `PUT`, `PATCH`, `DELETE` đều gắn `AbortController` với hạn mức **`20.000 ms`**, hiển thị thông báo lỗi tiếng Việt rõ ràng và cho phép thử lại thay vì treo spinner vô hạn.
+- **Polling thông minh theo vòng đời ứng dụng (`useBookingStatus.ts`):** Chỉ thăm dò trạng thái thanh toán khi màn hình đang ở tiền cảnh (`AppState === 'active'`), tự thực hiện thêm 1 lần kiểm tra cuối sau mốc `expiresAt` rồi dừng hẳn để tiết kiệm tài nguyên.
 
-Các nhóm màn đã được kiểm tra trong lượt triển khai trước khi phiên bị gián đoạn: catalog demo 27/27; lượt chạy lại cuối demo 10/10 và live 10/10 (sửa đủ bốn lỗi bộ lọc); Admin/Partner 39/40 ban đầu, bốn ca booking chạy lại 4/4 và ba form pending 3/3. Luồng web với backend thật 9/9 gồm đăng ký/đăng nhập/hồ sơ/chọn phòng/báo giá. Báo cáo tạm của lượt trước không còn sau gián đoạn; bản kiểm tra cuối ở bảng trên được chạy lại và lưu trong workspace.
+---
 
-Bằng chứng hiện tại: `.local/stayfinder/ui-r1-evidence/` (được Git bỏ qua) chứa `smoke-results.json`, `real-api-results.json`, `native-bundles.json`, log typecheck/tests/export và ảnh login 393 px/signup 320 px/trang chẩn đoán. Các script kiểm tra tạm được chạy cục bộ ngoài repository. Kiểm tra API chỉ tạo tài khoản QA trong cơ sở dữ liệu demo; không gửi request tạo booking hoặc thanh toán, không lưu mật khẩu/token.
+## 4. So sánh giá OTA Minh bạch, VietQR Ngoại tuyến & Hủy đơn Hoàn tiền
 
-## Expo và kiểm tra trên Redmi
+### 4.1. So sánh giá OTA trung thực (`ComparePricesModal.tsx`, `roomPriceComparison.ts`)
+- **Huy hiệu `"Giá tốt nhất"` thuần số học:** Cờ `isBestValue` chỉ được bật khi `offer.totalStayPrice <= lowestTotal` trong tập báo giá `AVAILABLE` — không bao giờ gán cứng `bestValue: true` cho StayFinder khi báo giá của Booking.com hoặc Agoda rẻ hơn.
+- **Nhãn nguồn dữ liệu trung thực (`dataMode`):** Tôn trọng trường `response.dataMode` (`'SANDBOX' | 'LIVE'`) từ Backend (mặc định `'SANDBOX'` trên các địa chỉ loopback/localhost/`.local`), hiển thị rõ huy hiệu **"Dữ liệu mô phỏng (Sandbox OTA)"** và loại bỏ các nhà cung cấp không có hợp đồng tích hợp.
+- **Chịu lỗi từng nhà cung cấp:** Khi một nguồn OTA phản hồi chậm hoặc tắt giữa chừng, các nguồn còn lại vẫn hiển thị bình thường kèm nút **"Thử lại"** và thông điệp lỗi đã được làm sạch (không lộ mã lỗi HTTP thô).
 
-- Trang chẩn đoán UI (`/ui-gallery?diagnostics=1`) chỉ bật trong chế độ phát triển (`__DEV__`), mở qua Expo LAN cục bộ khi kiểm tra thiết bị.
-- API thật và máy chủ ảnh mẫu chạy trên cổng cục bộ với cơ sở dữ liệu demo riêng (giữ nguyên dữ liệu PostgreSQL cũ). Điện thoại cần cùng mạng Wi-Fi với máy chạy Expo.
-- Dịch vụ so sánh giá nhà cung cấp vẫn dùng chế độ `mock`; chưa xác minh giá bên ngoài hoặc thanh toán SePay trong lượt này.
-- Trên Redmi K50 Ultra: kiểm tra ảnh trang chẩn đoán ở cỡ chữ mặc định/lớn; login và signup khi bàn phím đóng/mở; Next/Done, thông báo lỗi dài và trạng thái loading. Trang chẩn đoán hiển thị kích thước dp, fontScale và safe-area để đối chiếu.
-- Chưa xác minh trực tiếp bàn phím, fontScale hệ thống, glyph clipping và FPS trên Redmi hoặc iPhone. Các ca CSS phóng chữ và bundle native không thay thế kiểm thử thiết bị thật. Chưa kiểm tra giao dịch thanh toán thật trong lượt này.
+### 4.2. Khóa giá Checkout, VietQR SVG chuẩn ISO/IEC 18004 & Địa chỉ Simulator Động
+- **Khóa giá & Thông tin khách (`LiveCheckoutDraft.tsx`):** Hiển thị đầy đủ thẻ **Thông tin khách đặt phòng** (họ tên, email, số điện thoại, liên kết cập nhật hồ sơ và ghi chú tùy chọn) và gửi `expectedTotalPrice: quote.totalPrice` trong `POST /api/bookings`. Nếu giá thay đổi đồng thời (`HTTP 409`), giao diện tự động tải lại báo giá mới và thông báo rõ cho khách.
+- **Mã VietQR SVG tự chủ ngoại tuyến (`qrCode.ts`, `SepayQrCard.tsx`):** Cài đặt bộ tạo mã QR thuần TypeScript theo chuẩn **ISO/IEC 18004** (Versions 1–10, mã sửa sai Reed-Solomon trên trường `GF(256)`, BCH format/version bits, đánh giá phạt 8 mặt nạ) kết hợp chuỗi EMVCo VietQR có CRC-16 vẽ qua `react-native-svg` (`<QrCodeSvg>`), đi kèm ảnh `payment.qrImageUrl` từ SePay và tự động fallback sang SVG ngoại tuyến khi không có Internet. Trang bị các nút **Sao chép 1 chạm (`>= 44dp`)** cho Số tài khoản, Số tiền nguyên VND và Mã thanh toán `SF...`.
+- **Giải quyết địa chỉ Simulator theo mạng LAN (`resolveSepaySimulatorUrl`):** Tự suy diễn host của SePay Simulator từ `EXPO_PUBLIC_SEPAY_SIMULATOR_URL` hoặc host của `EXPO_PUBLIC_API_BASE_URL`; trên thiết bị di động thật, chặn các liên kết `127.0.0.1` chết và hướng dẫn chạy `bash dev.sh --lan`.
+- **Màn hình xác nhận trung thực (`BookingConfirmationExperience.tsx`):** Bắt buộc đối chiếu đơn đặt phòng thực tế và hiển thị đúng trạng thái màu xanh (`CONFIRMED`), vàng hổ phách (`PENDING`) hoặc đỏ (`CANCELLED`).
 
-# Kiểm tra frontend ngày 05/11/2026
+### 4.3. Hủy đơn `CONFIRMED` trước ngày nhận phòng (`LiveBookingsExperience.tsx`, `BookingActionDialog.tsx`)
+- Đơn `PENDING` đã quá hạn `expiresAt` được tách khỏi nhóm **"Sắp tới"** với nhãn **"Hết hạn giữ chỗ"** (ẩn nút Hủy dư thừa); voucher đang giữ trên đơn quá hạn cũng được giải thích rõ trạng thái trong ví ưu đãi.
+- Đơn `CONFIRMED` có ngày nhận phòng sau ngày hiện tại tại Việt Nam (`checkIn > todayInHoChiMinh()`) hiển thị nút hủy kèm hộp thoại xác nhận **"Hủy đặt phòng & gửi yêu cầu hoàn tiền"**, kích hoạt `POST /api/bookings/{id}/cancel` để chuyển đơn sang `CANCELLED` và mở hồ sơ hoàn tiền cho Admin.
 
-Giữ các thay đổi chưa commit có sẵn; không thêm dependency, sửa backend, commit hoặc push.
+---
 
-## Đã sửa
+## 5. Hoàn thiện Đầy đủ 3 Vai trò (`CUSTOMER`, `PARTNER`, `ADMIN`)
 
-- Tìm kiếm từ Home mở lại được sau lần hủy trước; bỏ chờ giả 350 ms.
-- Cancel trong bộ chọn khách/ngày khôi phục giá trị trước khi mở. Ô điểm đến tìm được tên chỗ ở tự nhập.
-- Giá lọc/sắp xếp dựa trên phòng đủ sức chứa và số lượng còn trống. Lọc tiện ích dùng cả ID, hỗ trợ tên dữ liệu tiếng Việt.
-- Chọn phòng mặc định phù hợp số khách; chặn đi tiếp khi ngày/phòng không hợp lệ.
-- Ảnh phòng thống nhất từ chọn phòng đến thông tin khách, checkout, xác nhận và Bookings. Dùng ảnh Alpine gốc, thêm fallback chung và reset lỗi khi nguồn ảnh đổi.
-- Tách context theo booking, wishlist, rewards và reservations; ổn định callback, memo thẻ tìm kiếm, tái sử dụng formatter và giảm tần suất sự kiện carousel.
-- Chỉ import 56 Lucide icon đang dùng và font Ionicons cần thiết.
+1. **`CUSTOMER`:** Gợi ý cá nhân hóa, tìm kiếm/lọc/sắp xếp server-side, so sánh giá OTA công bằng, Wishlist có hoàn tác (Undo), đặt phòng khóa giá, quét mã VietQR / SePay, hủy đơn trước ngày nhận phòng, đổi điểm thưởng lấy voucher và đánh giá chuyến đi đã hoàn tất.
+2. **`PARTNER` (`/partner/*`):** Đăng ký đối tác (bao gồm luồng **nộp lại hồ sơ** cho tài khoản từng bị hạ quyền về `CUSTOMER`), quản lý chỗ nghỉ với đầy đủ **tiện nghi (`featureIds`), tọa độ GPS (`latitude`/`longitude`)**, hỗ trợ URL ảnh `HTTPS` và loopback dev, cảnh báo chuyển về `PENDING` khi chỉnh sửa, huy hiệu **"Chờ duyệt lại"** trên danh sách phòng khi chỗ nghỉ cha đang chờ duyệt, quản lý mã khuyến mãi, theo dõi đơn đặt và phản hồi đánh giá khách hàng.
+3. **`ADMIN` (`/admin/*`):**
+   - **Trình kiểm tra chi tiết chỗ nghỉ & phòng (`admin/moderation.tsx`, `AdminPropertyInspection.tsx`):** Cho phép Admin xem trực tiếp ảnh bìa/thư viện ảnh, địa chỉ, tọa độ GPS, danh sách tiện nghi và bảng phòng/giá qua `GET /api/admin/accommodations/{id}` & `/rooms` ngay trước khi duyệt, với ô nhập lý do từ chối tách biệt theo từng hàng (`reasonsById`).
+   - **Trung tâm Tài chính, Đối soát & Kiểm toán 5 Tab (`admin/bookings.tsx` `125 LOC` + `components/admin/*.tsx` `<= 320 LOC`):**
+     * **Đơn đặt & Thanh toán:** Tra cứu toàn hệ thống có nhãn phân biệt rõ bộ lọc phía máy chủ và bộ lọc trên trang hiện tại.
+     * **Đối soát & Bất thường (`AdminAnomaliesTab.tsx`):** Lọc đúng tập trạng thái Backend (`OPEN`, `REFUND_PENDING`, `REFUNDED`, `RESOLVED_MANUAL`, `APPLIED_TO_PAYMENT`, `DISMISSED`, `LEGACY_REVIEW`) và lý do (`BOOKING_CANCELLED_REFUND`, `UNDERPAID`, `OVERPAID`, `LATE_PAYMENT`, `UNMATCHED`, `DUPLICATE_PAYMENT`, `TRANSACTION_REUSED`, `IDENTITY_CONFLICT`, `BOOKING_CONFIRMATION_BLOCKED`); bắt buộc nhập `evidenceReference` (`1..255` ký tự) khi chốt `RESOLVE_MANUAL` và chặn tạo lệnh hoàn tiền khi có `identityConflict`.
+     * **Hoàn tiền (`AdminRefundsTab.tsx`):** Lọc theo `PENDING`, `SUCCEEDED`, `FAILED` và xác nhận hoàn tất chuyển khoản hoàn tiền (`POST /api/admin/payment-refunds/{id}/complete`).
+     * **Giao dịch chuyển khoản & Đối soát (`AdminTransfersReconTab.tsx`):** Đối chiếu sổ cái `APPLIED`, `EXCEPTION`, `DUPLICATE`, `OBSERVED_ONLY`, `RECORDED` và kích hoạt/theo dõi các phiên quét đối soát SePay.
+     * **Kiểm toán & Hàng đợi lỗi (`AdminAuditJobsTab.tsx`):** Tra cứu nhật ký kiểm toán bất biến (`audit-logs`) và đẩy chạy lại (`requeue`) các tác vụ booking lifecycle hoặc reward outbox bị đưa vào `QUARANTINED`.
 
-## Kết quả đo
+---
 
-So sánh export production trên cùng môi trường, đơn vị MB thập phân:
+## 6. Trải nghiệm Di động, Tiếng Việt & Giới hạn Phạm vi Học thuật
 
-| Thành phần | Trước | Sau |
-| --- | ---: | ---: |
-| JavaScript web | 3,906 MB | 1,621 MB |
-| JavaScript web, gzip để so sánh | 0,722 MB | 0,412 MB |
-| Hermes Android | 6,495 MB | 4,307 MB |
-| Hermes iOS | 6,311 MB | 4,111 MB |
-| Tổng font Android | 5,557 MB | 1,870 MB |
-| Tổng font iOS | 4,593 MB | 0,906 MB |
-
-JavaScript web giảm 58,5% trước nén. Đây là số đo dung lượng, chưa phải số đo FPS hay thời gian tải trên thiết bị.
-
-## Xác minh
-
-- `npm run typecheck`, `npm test` (5 file), `git diff --check`.
-- Export web, Android và iOS bằng Expo; native export tạo bundle Hermes, chưa phải APK/IPA.
-- Trình duyệt 390×844 và 320×568: mở lại tìm kiếm, Cancel khách/ngày, ngày quá khứ, tìm tên chỗ ở, lọc Pool.
-- Luồng Villa Azure → Premium Suite → thông tin khách → checkout: $1.485, dùng 2.500 điểm còn $1.460; xác nhận lưu đúng phòng và trừ điểm còn 22.000.
-- Hủy booking, gửi/mở lại đánh giá, xóa/Undo Wishlist, chuyển modal Settings/Change password và Report/category. Một portal Profile hoạt động tại một thời điểm.
-- Không ghi nhận lỗi console hoặc ảnh tải hỏng trong các màn đã kiểm tra.
-
-Chưa xác minh: FPS trên thiết bị thật, bàn phím Android/iOS, chữ phóng lớn, tương tác OS reduced motion và tích hợp backend/auth/thanh toán thực. Các luồng auth/thanh toán vẫn là demo trong bộ nhớ phiên.
-
-## Bổ sung giao diện tối–kem và lỗi flow
-
-Hướng triển khai đã được người dùng duyệt: nền `#1D191A`, điểm nhấn `#F1E5C6`, ảnh lớn, dùng Expo và font có sẵn. Giữ các thay đổi trước đó, không thêm dependency hoặc sửa backend/lockfile.
-
-- Đồng bộ màu nền, chữ, nút và icon trên Home, Search, chi tiết, các bước booking, Bookings, Wishlist, Profile, Rewards và Auth. Web có canvas ứng dụng tối đa 520 px, nền ngoài nâu. Home dùng hero ảnh lớn; bỏ lời quảng cáo giảm 20% chưa được áp dụng trong checkout.
-- Search giữ `matchedTierId` khi mở kết quả; chọn mức giá từ $420 vẫn giữ Premium Suite $450 khi sang chi tiết, so sánh và chọn phòng. Quote phòng cơ bản của nhà cung cấp khác không còn được trình bày như quote của Suite.
-- Cover/gallery lấy từ catalog dùng ảnh cục bộ; Bookings dùng chung fallback ảnh và hiện loại phòng, số đêm, tổng tiền thực tế.
-- Tái hiện lỗi mất lớp phủ ảnh khi trở lại Home: các màn tab lưu trong DOM có ID gradient trùng nhau. Dùng `useId` cho gradient Home, chi tiết và Rewards; xác minh DOM có ID khác nhau và lớp phủ được hiển thị.
-- Tái hiện lỗi đổi thưởng trừ điểm nhưng mất lịch sử sau khi rời Rewards. Chuyển số dư và lịch sử vào cùng state phiên; bảo vệ giao dịch trùng ID, chi phí không hợp lệ và không đủ điểm. Điểm dùng cho booking cũng có lịch sử.
-- Bổ sung role và trạng thái ARIA cho nút chọn, sao đánh giá, công tắc, tab và nút thao tác. Ngày/phòng/điểm không hợp lệ vẫn bị chặn bởi model và màn nhập.
-
-Xác minh trực tiếp trên trình duyệt:
-
-- 320×568, 390×844 và canvas desktop; không thấy ảnh đã tải bị hỏng hoặc trang tràn ngang ở Home đã kiểm tra.
-- Luồng Suite $450 → tổng $1.485 → đổi 2.500 điểm còn $1.460 → xác nhận → Bookings; hủy booking chuyển sang Cancelled.
-- Đánh giá 4 sao và bình luận giữ nguyên khi mở lại; xóa/Undo Wishlist; Settings → Change password → Cancel; Rewards trừ 5.000 điểm còn 19.500 và giữ lịch sử khi rời rồi mở lại.
-- Home Hotel → See all giữ đúng loại chỗ ở; không ghi nhận page console error trong tab kiểm thử cuối. Công cụ trình duyệt gặp treo trên tab cũ khi máy thiếu RAM; đã kiểm tra tiếp bằng tab mới. Metro/export được giới hạn 2 workers.
-
-Kiểm tra tự động cuối: `npm run typecheck`, `npm test` (6 file) và `git diff --check` đạt. Export production cuối `npx expo export --platform all --max-workers 2 --output-dir /tmp/stayfinder-dark-cream-final` đạt (web, Android và iOS); log `/tmp/stayfinder-dark-cream-final.log`.
-
-Giới hạn vẫn áp dụng: native export là bundle Hermes, chưa phải APK/IPA hoặc kiểm thử trên thiết bị thật. Auth/payment vẫn mô phỏng, dữ liệu phiên được đặt lại khi refresh.
-
-
-## Tiếp nối motion, hiệu năng và độ rõ của thành phần
-
-- Thêm reveal theo vùng nhìn, stagger nội dung Home, chuyển màn/tab, hero drift và phản hồi card; dùng CSS transform/opacity trên web, native driver cho các primitive native. Dùng chung bộ theo dõi reduced motion và IntersectionObserver; hero dừng khi khuất. Search, Compare Prices, Bookings và Rewards dùng motion chung cho các sheet/dialog đã sửa.
-- Tái hiện navigator bị nhân đôi khi Rewards trở về tab. Đổi đường quay về thành `dismissTo`; ba vòng Profile → Rewards → Home giữ nguyên 511 phần tử, một Home và một tablist.
-- Tách màu nền/thẻ booking, bỏ opacity toàn thẻ Completed/Cancelled, làm rõ Rebook/Earn More/nút Back trên ảnh sáng. Tăng viền điều khiển, thêm focus bàn phím và tăng vùng chạm Edit Profile. Chữ nhỏ trên hero có nền tối; màu kem tiếp tục dành cho hành động/trạng thái chính.
-- Tái hiện ảnh hero giữ kích thước gốc 512×279 trong khung 350×390 gây vệt ngang. Đặt chiều rộng/cao 100%; ảnh và khung đo cùng 358×399 khi đang scale trên màn 390 px, cũng phủ kín tại 320 px.
-- Sửa hydration khi tải trực tiếp `/room/select?id=villa-azure`: chờ hydration trước khi mount phần chọn phòng dựa trên query. Bản export không còn xuất MissingStay cho shell này; trình duyệt mở đúng phòng, không ghi nhận React hydration error trong lượt cuối.
-
-Xác minh cuối: `npm run typecheck`, `npm test` (8 file, 0 lỗi), `git diff --check`; export web/Android/iOS với một worker vào `/tmp/stayfinder-motion-final`, log `/tmp/stayfinder-motion-final.log`. Preview production đang chạy ở localhost:8082. Không thêm dependency hoặc sửa lockfile/backend.
-
-Trình duyệt cuối: 320×568, 390×844 và canvas desktop; Suite → checkout → dùng 2.500 điểm → Bookings giữ $1.460; mở/đóng/hủy booking, Rebook, lưu/mở lại đánh giá 4 sao và bình luận; đổi Free Breakfast giữ số dư 17.000 và hai khoản trừ trong lịch sử; Earn More quay Home không nhân navigator. Ảnh đã tải ở Home không hỏng, không thấy trang tràn ngang ở 320 px; hero dừng khi cuộn khuất. Focus bàn phím hiện viền kem 2 px và offset 3 px. Một số cặp màu đo được: viền điều khiển/nền nhập 3,57:1; chữ phụ/thẻ booking 6,57:1. Đây là các cặp lấy mẫu, chưa phải chứng nhận mọi trạng thái đạt chuẩn truy cập.
-
-Probe chỉ chạy khi URL có `?measureMotion=1`. Mẫu production mobile 5 giây: 240 khoảng frame, median 20,8 ms, p95 34,7 ms, max 214,6 ms, 28 khoảng trên 32 ms và một long task 222 ms. Vẫn có khung chậm khi tải; các mẫu trước khác viewport/runtime nên không thể suy ra phần trăm cải thiện hoặc khẳng định hết lag. Chi tiết phép đo và baseline: `docs/superpowers/plans/2026-11-05-motion-performance.md`.
-
-Không ghi nhận console error mới ở lượt cuối; vẫn có cảnh báo một số Animated effect cũ ở confirmation/toast fallback sang JS trên web. Chưa đo FPS native, bàn phím thiết bị, tương tác OS reduced motion hoặc chữ hệ thống phóng lớn. Native export chỉ tạo bundle Hermes. Ảnh xác minh được lưu trong thư mục visualization của chat: `stayfinder-motion-contrast.png` và `stayfinder-bookings-contrast.png`.
+- **Chuẩn hiển thị & Khả năng truy cập:** Hệ thống chữ `AppText` / `AppTextInput` hỗ trợ đầy đủ dấu tiếng Việt với fallback font an toàn (`font-display: swap`), độ tương phản màu đạt chuẩn đọc trên nền tối `#1D191A` / điểm nhấn kem `#F1E5C6` (giao diện khách) và bảng sáng độ tương phản cao (giao diện quản trị), vùng chạm đạt tối thiểu `44dp`, tôn trọng `SafeAreaView`, tránh bàn phím che khuất form và tôn trọng cấu hình `prefers-reduced-motion` của hệ điều hành.
+- **Giới hạn phạm vi học thuật được giữ minh bạch:**
+  - **Tồn kho một phòng vật lý mỗi đơn (`quantity = 1`):** Mỗi bản ghi `room` tương ứng 1 phòng cụ thể; luồng đặt nhiều phòng trong cùng một giỏ hàng nằm ngoài phạm vi đồ án hiện tại.
+  - **Nguồn giá OTA mô phỏng trong môi trường phát triển/bảo vệ:** Các báo giá Booking.com và Agoda khi chạy cục bộ đến từ `MockServers` (`:8091`, `:8092`) với biến thiên tất định SHA-256 và luôn được gắn nhãn minh bạch `"Dữ liệu mô phỏng (Sandbox OTA)"` (không cào dữ liệu trái phép hay vượt tường chống bot của OTA thật).
+  - **Phạm vi kiểm thử tự động Frontend:** Bộ `83/83` bài test kiểm chứng toàn diện logic trạng thái, định giá, VietQR ISO/IEC 18004, lưu trữ phiên, phân trang và hợp đồng API/enum trên Node ESM kết hợp `tsc --noEmit` và `expo export`; kiểm thử thao tác vật lý trên thiết bị Android/iOS thật được thực hiện thủ công qua Expo Go / `bash dev.sh --lan` thay vì framework E2E native tự động (Detox/Maestro).

@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 
 /** Opens an exception/refund case for a transfer inside the caller's transaction (one case per transfer). */
@@ -50,6 +51,37 @@ public class PaymentCaseWriter {
         e.setNewStatus(PaymentAnomaly.OPEN);
         e.setPaymentId(paymentId);
         e.setCreatedAt(clock.instant());
+        events.save(e);
+        return a;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentAnomaly openBookingCancelledRefund(UUID bookingId, UUID paymentId, UUID transferId,
+                                                     String transactionId, BigDecimal paidAmount) {
+        PaymentAnomaly existing = anomalies.findByBookingIdAndPaymentIdAndCaseReason(
+                bookingId, paymentId, PaymentCaseReason.BOOKING_CANCELLED_REFUND).orElse(null);
+        if (existing != null) return existing;
+        Instant now = clock.instant();
+        PaymentAnomaly a = new PaymentAnomaly();
+        a.setPaymentId(paymentId);
+        a.setBookingId(bookingId);
+        a.setTransferId(transferId);
+        a.setTransactionId(transactionId);
+        a.setReason(PaymentCaseReason.BOOKING_CANCELLED_REFUND);
+        a.setCaseReason(PaymentCaseReason.BOOKING_CANCELLED_REFUND);
+        a.setCaseStatus(PaymentAnomaly.OPEN);
+        a.setAmount(paidAmount);
+        a.setRefundDueAmount(paidAmount);
+        a.setCreatedAt(now);
+        a = anomalies.saveAndFlush(a);
+        PaymentCaseEvent e = new PaymentCaseEvent();
+        e.setTransferId(transferId);
+        e.setAnomalyId(a.getId());
+        e.setAction("CASE_OPENED");
+        e.setNewStatus(PaymentAnomaly.OPEN);
+        e.setPaymentId(paymentId);
+        e.setResolutionNote("Confirmed booking cancelled prior to check-in; refund due.");
+        e.setCreatedAt(now);
         events.save(e);
         return a;
     }

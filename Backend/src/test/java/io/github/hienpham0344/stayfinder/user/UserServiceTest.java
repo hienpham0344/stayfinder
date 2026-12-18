@@ -68,8 +68,10 @@ class UserServiceTest {
 
     @Test
     void wrongPasswordLeavesHashAndVersionUntouched() {
-        assertThrows(BusinessException.class,
+        BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.changePassword(new ChangePasswordRequest("wrong", "new-password")));
+        assertEquals("VALIDATION_ERROR", ex.getErrorCode().getCode());
+        assertEquals(400, ex.getErrorCode().getStatus().value());
         assertEquals("old-hash", user.getPasswordHash());
         assertEquals(0, user.getAuthVersion());
         verify(users, never()).save(any());

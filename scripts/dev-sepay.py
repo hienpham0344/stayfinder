@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Provision and use the official SePay sandbox for the local StayFinder app."""
+"""Provision and use SePay sandbox (or signed local webhook simulation) for StayFinder."""
+import datetime as dt
 import hashlib
+import hmac
+import ipaddress
 import itertools
 import json
 import os
@@ -10,7 +13,11 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / ".local/stayfinder"
@@ -32,7 +39,7 @@ def binary():
     found = shutil.which("sepay")
     if found:
         return found
-    if cached.is_file():
+    if cached.is_file() and os.access(cached, os.X_OK):
         return str(cached)
     raise RuntimeError("Cần cài SePay CLI chính thức để chạy sandbox.")
 
@@ -203,33 +210,131 @@ def prepare(env, secret, allow_login=True):
     return config
 
 
+def _is_local_or_lan_http_url(api_url):
+    parsed = urllib.parse.urlsplit(api_url)
+    if (parsed.scheme != "http" or not parsed.hostname or not parsed.port
+            or parsed.username or parsed.password or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment):
+        return False
+    if parsed.hostname in ("127.0.0.1", "localhost"):
+        return True
+    try:
+        addr = ipaddress.ip_address(parsed.hostname)
+        return addr.is_loopback or addr.is_private
+    except ValueError:
+        return False
+
+
 def listen_command(config, api_url):
-    if api_url != "http://127.0.0.1:49517":
+    if not _is_local_or_lan_http_url(api_url):
         raise ValueError("Webhook thử chỉ được chuyển tới backend cục bộ đã cấu hình.")
     args = command(["webhook", "listen", "--webhook", config["webhook_xid"], "--events", "payment_in",
-                    "--forward", api_url + "/api/payments/webhook/sepay", "--forward-retries", "0"])
+                    "--forward", api_url.rstrip("/") + "/api/payments/webhook/sepay", "--forward-retries", "0"])
     args.remove("--json")
     return args
 
 
-def simulate(payment_id, amount, code, env, *, idempotency_key=None, replay=False):
-    payment_id = str(uuid.UUID(payment_id))
-    if type(amount) is not int or amount <= 0 or not code.startswith("SF") or len(code) != 28:
-        raise ValueError("Thông tin thanh toán thử không hợp lệ.")
-    config = json.loads(STATE.read_text())
-    prefix = "stayfinder-payment-" + payment_id
+def _clean_transfer_text(value, field_name):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"Trường {field_name} không hợp lệ.")
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 255 or any(ord(ch) < 32 for ch in cleaned):
+        raise ValueError(f"Trường {field_name} vượt giới hạn hoặc chứa ký tự điều khiển.")
+    return cleaned
+
+
+def sign_local_webhook(secret, raw_body, timestamp=None):
+    ts = str(int(time.time()) if timestamp is None else int(timestamp))
+    signed_bytes = (ts + ".").encode("utf-8") + raw_body
+    digest = hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
+    return ts, "sha256=" + digest
+
+
+def deliver_local_webhook(api_url, secret, account_number, amount, *, code=None, content=None,
+                          idempotency_key="local-sim", gateway="MB"):
+    if not _is_local_or_lan_http_url(api_url):
+        raise ValueError("Backend nhận webhook mô phỏng phải là địa chỉ HTTP cục bộ/LAN.")
+    if not secret or not account_number:
+        raise ValueError("Thiếu SEPAY_WEBHOOK_SECRET hoặc SEPAY_BANK_ACCOUNT_NUMBER cho mô phỏng cục bộ.")
+    digest = hashlib.sha256(idempotency_key.encode("utf-8")).digest()
+    tx_id = 1_000_000_000 + (int.from_bytes(digest[:6], "big") % 8_000_000_000)
+    tx_date = dt.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%Y-%m-%d %H:%M:%S")
+    effective_content = content if content is not None else (code or "Chuyen khoan thu StayFinder")
+    payload = {
+        "id": tx_id,
+        "gateway": gateway or "MB",
+        "transactionDate": tx_date,
+        "accountNumber": account_number,
+        "code": code,
+        "content": effective_content,
+        "transferType": "in",
+        "transferAmount": amount,
+        "accumulated": amount,
+        "subAccount": None,
+        "referenceCode": f"FT{tx_id}",
+        "description": effective_content,
+    }
+    raw_body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ts, signature = sign_local_webhook(secret, raw_body)
+    req = urllib.request.Request(
+        api_url.rstrip("/") + "/api/payments/webhook/sepay",
+        data=raw_body,
+        headers={
+            "Content-Type": "application/json",
+            "X-SePay-Timestamp": ts,
+            "X-SePay-Signature": signature,
+        },
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=15) as resp:
+        resp_body = resp.read(65536).decode("utf-8", errors="replace")
+        return {"status": resp.status, "txId": tx_id, "response": resp_body}
+
+
+def simulate(payment_id, amount, code, env, *, idempotency_key=None, replay=False, content=None):
+    canonical_payment_id = str(uuid.UUID(payment_id)) if payment_id is not None else "unmatched"
+    if type(amount) is not int or amount <= 0:
+        raise ValueError("Số tiền thanh toán thử phải là số nguyên dương.")
+    cleaned_code = _clean_transfer_text(code, "code")
+    cleaned_content = _clean_transfer_text(content, "content")
+    if cleaned_code is None and cleaned_content is None:
+        raise ValueError("Cần cung cấp mã thanh toán (code) hoặc nội dung chuyển khoản (content).")
+
+    prefix = "stayfinder-payment-" + canonical_payment_id
     if idempotency_key is None:
         if replay:
-            idempotency_key = _LAST_SIMULATION_KEYS.get(payment_id, prefix)
+            idempotency_key = _LAST_SIMULATION_KEYS.get(canonical_payment_id, prefix)
         else:
             idempotency_key = f"{prefix}-{time.time_ns()}-{next(_SIMULATION_SEQUENCE)}"
-            _LAST_SIMULATION_KEYS[payment_id] = idempotency_key
+            _LAST_SIMULATION_KEYS[canonical_payment_id] = idempotency_key
     elif not isinstance(idempotency_key, str) or not idempotency_key.strip():
         raise ValueError("Khóa chống trùng lặp thanh toán thử không hợp lệ.")
     else:
-        _LAST_SIMULATION_KEYS[payment_id] = idempotency_key
+        _LAST_SIMULATION_KEYS[canonical_payment_id] = idempotency_key
+
+    if env.get("DEV_PAYMENT_MODE") == "local":
+        api_url = env.get("DEV_API_URL", "http://127.0.0.1:" + env.get("STAYFINDER_DEV_API_PORT", "49517"))
+        return deliver_local_webhook(
+            api_url,
+            env.get("SEPAY_WEBHOOK_SECRET", ""),
+            env.get("SEPAY_BANK_ACCOUNT_NUMBER", "STAYFINDER001"),
+            amount,
+            code=cleaned_code,
+            content=cleaned_content,
+            idempotency_key=idempotency_key,
+            gateway=env.get("SEPAY_BANK_CODE", "MB"),
+        )
+
+    config = json.loads(STATE.read_text())
+    override_content = cleaned_content if cleaned_content is not None else cleaned_code
     return run(["--idempotency-key", idempotency_key, "sandbox", "simulate", "payment_in",
-                "--bank-account", config["bank_xid"], "--amount", str(amount), "--override", "content=" + code], env)
+                "--bank-account", config["bank_xid"], "--amount", str(amount),
+                "--override", "content=" + override_content], env)
 
 
 if __name__ == "__main__":

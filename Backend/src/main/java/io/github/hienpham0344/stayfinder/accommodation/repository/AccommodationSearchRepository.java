@@ -33,7 +33,8 @@ public class AccommodationSearchRepository {
             params.addValue("checkIn", request.checkIn()).addValue("checkOut", request.checkOut());
         }
         StringBuilder from = new StringBuilder(" from accommodations a join lateral (select r.id,r.price from room r where ")
-                .append(room).append(" order by r.price,r.id limit 1) matched on true where a.status='active'");
+                .append(room).append(" order by r.price,r.id limit 1) matched on true where a.status='active' "
+                        + "and (a.partner_id is null or exists (select 1 from users u where u.id=a.partner_id and u.enabled=true))");
         if (request.q() != null && !request.q().isBlank()) {
             from.append(" and (a.name ilike :q escape '!' or a.address ilike :q escape '!')");
             params.addValue("q", "%" + request.q().trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");

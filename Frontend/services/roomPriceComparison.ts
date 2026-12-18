@@ -37,15 +37,38 @@ export type SourceResult =
       offers: [];
     };
 
+export type ComparisonDataMode = 'MOCK' | 'SANDBOX' | 'LIVE';
+
 export type ComparisonResponse = {
   code: 'SUCCESS';
   message: string;
   result: {
-    dataMode: 'MOCK' | 'LIVE';
+    dataMode: ComparisonDataMode;
     search: RoomOfferSearch;
     sources: { STAYFINDER?: SourceResult; BOOKING_COM: SourceResult; AGODA: SourceResult };
   };
 };
+
+export function isNumericalBestValue(totalStayPrice: number, lowestTotal: number | null): boolean {
+  return lowestTotal !== null && Number.isFinite(totalStayPrice) && totalStayPrice > 0 && totalStayPrice <= lowestTotal;
+}
+
+export function isLoopbackOrLocalBaseUrl(baseUrl: string): boolean {
+  if (!baseUrl || !baseUrl.trim()) return true;
+  try {
+    const host = new URL(baseUrl.trim()).hostname.toLowerCase();
+    return blockedExternalHosts.has(host) || host.endsWith('.local');
+  } catch {
+    return true;
+  }
+}
+
+export function resolveComparisonDataMode(rawMode: unknown, baseUrl = comparisonBaseUrl): ComparisonDataMode {
+  if (rawMode === 'MOCK') return 'MOCK';
+  if (rawMode === 'SANDBOX') return 'SANDBOX';
+  if (rawMode === 'LIVE') return 'LIVE';
+  return isLoopbackOrLocalBaseUrl(baseUrl) ? 'SANDBOX' : 'LIVE';
+}
 
 export function parseVndAmount(value: unknown, allowZero = false): number | null {
   if (typeof value === 'number') {
@@ -66,7 +89,7 @@ export function parseVndAmount(value: unknown, allowZero = false): number | null
 
 const blockedExternalHosts = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
-export function canOpenExternalOfferUrl(url: string | null | undefined, dataMode: 'MOCK' | 'LIVE'): boolean {
+export function canOpenExternalOfferUrl(url: string | null | undefined, dataMode: ComparisonDataMode): boolean {
   if (dataMode !== 'LIVE' || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed.startsWith('https://')) return false;
@@ -82,11 +105,38 @@ export function canOpenExternalOfferUrl(url: string | null | undefined, dataMode
 }
 
 const deluxeRoomId = '7bc99018-65e4-4b22-aad6-ca067f209749';
+const seededDeluxeRoomId = 'de000000-0000-4000-8000-000000000204';
 export type MockComparisonRoom = { id: string; price: number; capacity: number };
 const demoDeluxe: MockComparisonRoom = { id: deluxeRoomId, price: 1_000_000, capacity: 3 };
 export const demoComparisonRoomIds: Readonly<Partial<Record<string, string>>> = {
   'azure-deluxe': deluxeRoomId,
+  'seeded-deluxe': seededDeluxeRoomId,
 };
+
+function hashSeed(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+function deterministicMockRate(baseNightly: number, nights: number, key: string): { total: number; refundable: boolean } {
+  const digest = hashSeed(key);
+  // Balanced market spread 0.86x .. 1.14x so OTAs beat StayFinder on some dates/rooms and lose on others.
+  const factorBps = 8600 + (digest % 2801);
+  const nightly = Math.max(50_000, Math.round((baseNightly * factorBps) / 10_000 / 1_000) * 1_000);
+  const feeBps = 400 + ((digest >>> 12) % 801);
+  const total = Math.round((nightly * nights * (10_000 + feeBps)) / 10_000 / 1_000) * 1_000;
+  const refundable = ((digest >>> 21) & 1) === 1;
+  return { total, refundable };
+}
+
+function todayHoChiMinhYmd(now = Date.now()): string {
+  const ict = new Date(now + 7 * 3600_000);
+  return `${ict.getUTCFullYear()}-${String(ict.getUTCMonth() + 1).padStart(2, '0')}-${String(ict.getUTCDate()).padStart(2, '0')}`;
+}
 
 // Compare property-local calendar dates in UTC to keep the night count independent of the device timezone.
 function dateInUtc(value: string): number {
@@ -95,10 +145,17 @@ function dateInUtc(value: string): number {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
 }
 
-function mockQuote(totalStayPrice: number, bookingUrl: string, quotedAt: string): SourceResult {
+function mockQuote(totalStayPrice: number, bookingUrl: string, quotedAt: string, refundable: boolean, bestValue: boolean): SourceResult {
   return {
     status: 'AVAILABLE',
-    offers: [{ totalStayPrice, mealPlan: 'ROOM_ONLY', cancellationPolicy: 'Không hoàn tiền', quotedAt, bookingUrl }],
+    offers: [{
+      totalStayPrice,
+      mealPlan: 'ROOM_ONLY',
+      cancellationPolicy: refundable ? 'Hoàn tiền theo chính sách đối tác' : 'Không hoàn tiền',
+      quotedAt,
+      bookingUrl,
+      bestValue,
+    }],
   };
 }
 
@@ -145,8 +202,11 @@ export async function fetchMockRoomComparison(
 
   const normalizedPrice = parseVndAmount(room.price);
   const stayfinderTotal = normalizedPrice === null ? NaN : normalizedPrice * nights;
-  const bookingTotal = normalizedPrice === null ? NaN : Math.round(normalizedPrice * 1.2) * nights;
-  const agodaTotal = normalizedPrice === null ? NaN : Math.round(normalizedPrice * 1.125) * nights;
+  const seedPrefix = `${search.accommodationId ?? 'demo'}:${search.roomId.toLowerCase()}:${search.checkIn}:${search.checkOut}`;
+  const bookingQuote = normalizedPrice === null ? { total: NaN, refundable: false } : deterministicMockRate(normalizedPrice, nights, `${seedPrefix}:BOOKING`);
+  const agodaQuote = normalizedPrice === null ? { total: NaN, refundable: false } : deterministicMockRate(normalizedPrice, nights, `${seedPrefix}:AGODA`);
+  const bookingTotal = bookingQuote.total;
+  const agodaTotal = agodaQuote.total;
   if (normalizedPrice === null || !Number.isSafeInteger(stayfinderTotal) || !Number.isSafeInteger(bookingTotal)
       || !Number.isSafeInteger(agodaTotal) || !Number.isInteger(room.capacity) || room.capacity < 1) {
     throw new Error('Thông tin phòng không hợp lệ để mô phỏng giá.');
@@ -161,25 +221,28 @@ export async function fetchMockRoomComparison(
     };
   } else {
     const quotedAt = new Date().toISOString();
+    const activeTotals = scenario === 'agodaTimeout' ? [stayfinderTotal, bookingTotal] : [stayfinderTotal, bookingTotal, agodaTotal];
+    const minTotal = Math.min(...activeTotals);
+    const stayfinderRefundable = search.checkIn > todayHoChiMinhYmd();
     sources = {
       STAYFINDER: {
         status: 'AVAILABLE',
         offers: [{
           totalStayPrice: stayfinderTotal,
           mealPlan: 'ROOM_ONLY',
-          cancellationPolicy: 'Đặt trực tiếp trên StayFinder',
+          cancellationPolicy: stayfinderRefundable ? 'Hủy miễn phí trước ngày nhận phòng' : 'Không hoàn tiền',
           quotedAt,
           bookingUrl: '',
-          bestValue: true,
+          bestValue: stayfinderTotal <= minTotal,
           pricePerNight: normalizedPrice,
           taxesAndFees: 0,
           message: 'Đặt trực tiếp với StayFinder',
         }],
       },
-      BOOKING_COM: mockQuote(bookingTotal, `https://booking.example/offers/${search.roomId}`, quotedAt),
+      BOOKING_COM: mockQuote(bookingTotal, `https://booking.example/offers/${search.roomId}`, quotedAt, bookingQuote.refundable, bookingTotal <= minTotal),
       AGODA: scenario === 'agodaTimeout'
         ? { status: 'TIMEOUT', offers: [] }
-        : mockQuote(agodaTotal, `https://agoda.example/offers/${search.roomId}`, quotedAt),
+        : mockQuote(agodaTotal, `https://agoda.example/offers/${search.roomId}`, quotedAt, agodaQuote.refundable, agodaTotal <= minTotal),
     };
   }
   return { code: 'SUCCESS', message: 'Success', result: { dataMode: 'MOCK', search, sources } };
@@ -235,7 +298,7 @@ function isDirectStayFinderSource(value: unknown): value is SourceResult {
 function isExpectedComparison(value: unknown, expected: RoomOfferSearch): value is ComparisonResponse {
   if (!isRecord(value) || value.code !== 'SUCCESS' || typeof value.message !== 'string' || !isRecord(value.result)) return false;
   const { dataMode, search, sources } = value.result;
-  return (dataMode === 'MOCK' || dataMode === 'LIVE') && isRecord(search)
+  return (dataMode === 'MOCK' || dataMode === 'SANDBOX' || dataMode === 'LIVE') && isRecord(search)
     && typeof search.roomId === 'string' && search.roomId.toLowerCase() === expected.roomId.toLowerCase()
     && search.checkIn === expected.checkIn && search.checkOut === expected.checkOut
     && search.adults === expected.adults && search.rooms === expected.rooms && search.currency === expected.currency
@@ -262,7 +325,7 @@ function backendSource(quotes: unknown[], provider: 'STAYFINDER' | 'BOOKING' | '
     ? quote.deepLinkUrl.trim()
     : (typeof quote.bookingUrl === 'string' && quote.bookingUrl.trim() ? quote.bookingUrl.trim() : '');
   const bookingUrl = isBookingUrl(rawDeepLink) ? rawDeepLink : '';
-  const refundable = typeof quote.refundable === 'boolean' ? quote.refundable : provider === 'STAYFINDER';
+  const refundable = typeof quote.refundable === 'boolean' ? quote.refundable : false;
   const cancellationPolicy = provider === 'STAYFINDER'
     ? (refundable ? 'Linh hoạt theo chính sách chỗ nghỉ' : 'Không hoàn tiền')
     : (refundable ? 'Hoàn tiền theo chính sách đối tác' : 'Không hoàn tiền');
@@ -303,7 +366,7 @@ function mapStayFinderComparison(value: unknown, expected: RoomOfferSearch): Com
   const stayfinder = backendSource(value.result.quotes, 'STAYFINDER', quotedAt);
   const booking = backendSource(value.result.quotes, 'BOOKING', quotedAt) ?? { status: 'PROVIDER_ERROR', offers: [] };
   const agoda = backendSource(value.result.quotes, 'AGODA', quotedAt) ?? { status: 'PROVIDER_ERROR', offers: [] };
-  const dataMode: 'MOCK' | 'LIVE' = value.result.dataMode === 'MOCK' ? 'MOCK' : 'LIVE';
+  const dataMode = resolveComparisonDataMode(value.result.dataMode, comparisonBaseUrl);
   return {
     code: 'SUCCESS', message: value.message,
     result: {
@@ -361,8 +424,13 @@ export async function fetchRoomComparison(
   const body: unknown = await response.json().catch(() => undefined);
   if (signal?.aborted) throw cancelledRequest();
   if (!response.ok) {
-    const message = isRecord(body) && typeof body.message === 'string' && body.message.trim()
-      ? body.message : `Máy chủ so sánh giá trả lỗi HTTP ${response.status}.`;
+    const friendlyByStatus: Record<number, string> = {
+      400: 'Thông tin phòng hoặc ngày lưu trú không hợp lệ.',
+      404: 'Không tìm thấy phòng hoặc chỗ nghỉ để so sánh giá.',
+      429: 'Hệ thống đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau ít giây.',
+    };
+    const message = friendlyByStatus[response.status]
+      ?? (response.status >= 500 ? 'Dịch vụ so sánh giá tạm thời gián đoạn. Vui lòng thử lại sau.' : `Máy chủ so sánh giá trả lỗi HTTP ${response.status}.`);
     throw Object.assign(new Error(message), { status: response.status, code: isRecord(body) ? body.code : undefined });
   }
   if (search.accommodationId) {

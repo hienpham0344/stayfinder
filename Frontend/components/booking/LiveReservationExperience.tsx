@@ -7,7 +7,8 @@ import { CalendarDays, Check, Home, Wallet, X } from '../../constants/icons';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { apiBaseUrl, stayApi, type ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
-import { bookingPath, reservationStatus, SEPAY_SANDBOX_URL, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
+import { bookingPath, isSimulatorLoopbackOnNative, reservationStatus, resolveSepaySimulatorUrl, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
+import { SepayQrCard } from './SepayQrCard';
 import { formatVnd } from '../live/LiveUi';
 import { MotionScreen } from '../ui/MotionScreen';
 import { LoadingSkeleton } from '../ui/AsyncFeedback';
@@ -63,7 +64,7 @@ function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: n
       {booking.status === 'PENDING' && <Pressable style={receipt.secondaryButton} accessibilityRole="button" onPress={refresh}>
         <Text style={receipt.secondaryText}>Kiểm tra trạng thái</Text></Pressable>}
       <Pressable accessibilityRole="button" style={receipt.primaryButton}
-        onPress={() => router.dismissTo({ pathname: '/(tabs)/bookings', params: { tab: bookingTab(booking.status) } })}>
+        onPress={() => router.dismissTo({ pathname: '/(tabs)/bookings', params: { tab: bookingTab(booking, now) } })}>
         <CalendarDays size={18} color={COLORS.onPrimary} /><Text style={receipt.primaryText}>Đơn đặt phòng của tôi</Text>
       </Pressable>
       <Pressable accessibilityRole="button" style={receipt.secondaryButton} onPress={() => router.dismissTo('/')}>
@@ -112,14 +113,17 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
 
   if (confirmation && booking && !error) return <BookingReceipt booking={booking} now={now} refresh={refresh} />;
   const transfer = booking && payment && checkedPayment && transferForBooking(booking, payment, now) ? payment : null;
+  const simulatorUrl = resolveSepaySimulatorUrl(apiBaseUrl);
+  const nativeLoopbackBlocked = isSimulatorLoopbackOnNative(simulatorUrl, Platform.OS);
   const showSandboxHelper = Boolean(transfer) && shouldShowSepaySandboxHelper(apiBaseUrl, typeof __DEV__ !== 'undefined' && __DEV__);
   const openSepaySandbox = () => {
+    if (!simulatorUrl || nativeLoopbackBlocked) return;
     setActionError('');
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.open === 'function') {
-      window.open(SEPAY_SANDBOX_URL, '_blank', 'noopener,noreferrer');
+      window.open(simulatorUrl, '_blank', 'noopener,noreferrer');
       return;
     }
-    void Linking.openURL(SEPAY_SANDBOX_URL).catch(() => {
+    void Linking.openURL(simulatorUrl).catch(() => {
       setActionError('Không thể mở trang mô phỏng SePay Sandbox.');
     });
   };
@@ -163,35 +167,40 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
           <Text style={styles.methodSubtitle}>{descriptions[status]}</Text>
           {status === 'PENDING' && booking.expiresAt && <Text style={styles.methodSubtitle}>Giữ phòng đến {new Date(booking.expiresAt).toLocaleString('vi-VN')}</Text>}
         </View></View>
-        {transfer && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 12 }]}>
-          <Text style={styles.summaryTitle}>Hướng dẫn chuyển khoản</Text>
-          <Text style={styles.methodSubtitle}>Số tiền</Text><Text selectable style={styles.stayName}>{formatVnd(transfer.amount)}</Text>
-          <Text style={styles.methodSubtitle}>Tài khoản nhận</Text><Text selectable style={styles.stayName}>{transfer.receivingAccountNumber}</Text>
-          <Text style={styles.methodSubtitle}>Nội dung chuyển khoản</Text><Text selectable style={styles.stayName}>{transfer.paymentCode}</Text>
-        </View>}
+        {transfer && <SepayQrCard payment={transfer} />}
         {transfer && showSandboxHelper && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 12, borderColor: COLORS.primary, gap: 10 }]}>
           <Text style={styles.summaryTitle}>Mô phỏng thanh toán cục bộ (SePay Sandbox)</Text>
-          <Text style={styles.methodSubtitle}>
-            Môi trường demo cục bộ đang hoạt động. Mở cổng mô phỏng SePay để gửi giao dịch chuyển khoản có chữ ký với đúng số tiền {formatVnd(transfer.amount)} và nội dung {transfer.paymentCode}.
-          </Text>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="Mở trang mô phỏng SePay Sandbox (:49518)"
-            onPress={openSepaySandbox}
-            style={{
-              minHeight: 48,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              borderRadius: RADII.md,
-              backgroundColor: COLORS.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text style={{ color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
-              Mở trang mô phỏng SePay Sandbox (:49518)
+          {nativeLoopbackBlocked ? (
+            <Text style={styles.methodSubtitle}>
+              Thiết bị di động thật không thể mở địa chỉ loopback ({simulatorUrl}) của máy tính. Hãy khởi động stack bằng{' '}
+              <Text style={styles.stayName}>bash dev.sh --lan</Text> và đặt{' '}
+              <Text style={styles.stayName}>EXPO_PUBLIC_API_BASE_URL=http://&lt;IP-LAN&gt;:8080</Text> để liên kết tự trỏ sang IP LAN.
             </Text>
-          </Pressable>
+          ) : (
+            <>
+              <Text style={styles.methodSubtitle}>
+                Môi trường demo đang hoạt động ({simulatorUrl}). Mở cổng mô phỏng SePay để gửi giao dịch chuyển khoản có chữ ký với đúng số tiền {formatVnd(transfer.amount)} và nội dung {transfer.paymentCode}.
+              </Text>
+              {simulatorUrl && <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`Mở trang mô phỏng SePay Sandbox (${simulatorUrl})`}
+                onPress={openSepaySandbox}
+                style={{
+                  minHeight: 48,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: RADII.md,
+                  backgroundColor: COLORS.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: COLORS.onPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+                  Mở trang mô phỏng SePay Sandbox ({new URL(simulatorUrl).host})
+                </Text>
+              </Pressable>}
+            </>
+          )}
         </View>}
         {status === 'PENDING' && payment && checkedPayment && !transfer && <Text accessibilityRole="alert" style={styles.failedText}>
           Chưa có đủ thông tin chuyển khoản hợp lệ. Hãy kiểm tra lại trạng thái trước khi thanh toán.

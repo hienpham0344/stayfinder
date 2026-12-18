@@ -65,7 +65,7 @@ class Postgres:
         self.sql("DO $$ BEGIN IF current_database()<>'" + DATABASE + "' OR "
                  "(SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()) "
                  "IS DISTINCT FROM '" + MARKER + "' THEN RAISE EXCEPTION 'Wrong regression target'; END IF; END $$; "
-                 "DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+                 "DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         self.migrate("000_baseline.sql")
         self.migrate("001_public_local_auth_integrity.sql")
 
@@ -168,20 +168,39 @@ class MigrationTests(unittest.TestCase):
 
     # --- full chain, runner, checksum tamper detection, audit ---
     def test_runner_applies_000_to_010_and_is_idempotent(self):
-        self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        expected_migrations = str(len([p for p in (ROOT / "db" / "migrations").glob("*.sql") if p.name[:3].isdigit()]))
         first = run_runner(self.pg)
         self.assertEqual(0, first.returncode, first.stderr)
-        self.assertEqual("11", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+        self.assertEqual(expected_migrations, self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
         self.assertEqual("payment_incoming_transfers", self.pg.scalar("SELECT to_regclass('public.payment_incoming_transfers');"))
         self.assertEqual("partner_promotions", self.pg.scalar("SELECT to_regclass('public.partner_promotions');"))
         self.assertEqual("2", self.pg.scalar("SELECT count(*) FROM information_schema.columns WHERE table_name='reviews' AND column_name IN ('reply','replied_at');"))
         second = run_runner(self.pg)
         self.assertEqual(0, second.returncode, second.stderr)
         self.assertNotIn("Applying", second.stdout + second.stderr)
-        self.assertEqual("11", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+        self.assertEqual(expected_migrations, self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+
+    def test_runner_record_only_requires_valid_baseline_prefix(self):
+        self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        missing_flag = run_runner(self.pg, None, "--record-only")
+        self.assertNotEqual(0, missing_flag.returncode)
+        self.assertIn("--baseline-up-to", missing_flag.stderr + missing_flag.stdout)
+
+        bad_prefix = run_runner(self.pg, None, "--record-only", "--baseline-up-to", "999")
+        self.assertNotEqual(0, bad_prefix.returncode)
+        self.assertIn("Unknown migration prefix", bad_prefix.stderr + bad_prefix.stdout)
+
+        self.pg.migrate("000_baseline.sql")
+        self.pg.migrate("001_public_local_auth_integrity.sql")
+        self.pg.migrate("002_backend_capabilities.sql")
+        self.pg.migrate("003_operations_pagination.sql")
+        recorded = run_runner(self.pg, None, "--record-only", "--baseline-up-to", "003")
+        self.assertEqual(0, recorded.returncode, recorded.stderr)
+        self.assertEqual("4", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
 
     def test_runner_detects_tampered_migration(self):
-        self.pg.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         with tempfile.TemporaryDirectory() as tmp:
             migrations = Path(tmp) / "migrations"
             shutil.copytree(ROOT / "db" / "migrations", migrations)

@@ -16,12 +16,19 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Validates a verified SePay webhook event and normalizes it into ledger facts (no database access). */
 @Component
 public class SepayWebhookProcessor {
     private static final DateTimeFormatter SEPAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern ISSUED_CODE_PATTERN = Pattern.compile("(?i)(?<![A-Z0-9])(SF[0-9A-V]{26})(?![A-Z0-9])");
+    private static final Pattern GENERIC_SF_CODE_PATTERN = Pattern.compile("(?i)(?<![A-Z0-9])(SF(?=[A-Z0-9]*[0-9])[A-Z0-9]{4,38})(?![A-Z0-9])");
     private final String receivingAccountNumber;
     private final JsonMapper jsonMapper;
 
@@ -39,6 +46,11 @@ public class SepayWebhookProcessor {
         String id = Long.toString(event.path("id").longValue());
         BigDecimal amount = BigDecimal.valueOf(event.path("transferAmount").longValue());
         String code = text(event, "code", 255);
+        if (code == null) {
+            code = extractPaymentCode(text(event, "content", 1000), text(event, "description", 1000));
+        } else {
+            code = code.trim().toUpperCase(Locale.ROOT);
+        }
         String reference = text(event, "referenceCode", 255);
         String brand = text(event, "gateway", 80);
         String sub = text(event, "subAccount", 255);
@@ -66,6 +78,25 @@ public class SepayWebhookProcessor {
     }
 
     public static String sha256(String value) { return sha256(value.getBytes(StandardCharsets.UTF_8)); }
+
+    public static String extractPaymentCode(String... texts) {
+        String issued = findSingleCode(ISSUED_CODE_PATTERN, texts);
+        if (issued != null) return issued;
+        return findSingleCode(GENERIC_SF_CODE_PATTERN, texts);
+    }
+
+    private static String findSingleCode(Pattern pattern, String... texts) {
+        Set<String> matches = new LinkedHashSet<>();
+        for (String text : texts) {
+            if (text == null || text.isBlank()) continue;
+            Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                matches.add(matcher.group(1).toUpperCase(Locale.ROOT));
+                if (matches.size() > 1) return null;
+            }
+        }
+        return matches.size() == 1 ? matches.iterator().next() : null;
+    }
 
     private static String text(JsonNode event, String field, int max) {
         JsonNode node = event.path(field);

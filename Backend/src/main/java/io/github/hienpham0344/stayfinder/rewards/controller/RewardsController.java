@@ -21,5 +21,7 @@ public class RewardsController {
         return ApiResponse.success(service.vouchers(page(page, size)));
     }
     @PostMapping("/redeem") public ApiResponse<RewardDtos.Voucher> redeem(@Valid @RequestBody RewardDtos.Redeem request) { return ApiResponse.success(service.redeem(request)); }
-    private Pageable page(int page, int size) { return PageRequest.of(Math.max(0,page), Math.min(100,Math.max(1,size)), Sort.by(Sort.Direction.DESC,"createdAt","id")); }
+    private Pageable page(int page, int size) {
+        return io.github.hienpham0344.stayfinder.common.validation.Paging.newest(page, size);
+    }
 }

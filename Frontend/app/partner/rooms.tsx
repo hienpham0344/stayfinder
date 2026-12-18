@@ -25,6 +25,8 @@ import { TYPOGRAPHY } from '../../constants/tokens';
 import { ApiError, apiEnabled, ManagementRoom, stayApi } from '../../services/api';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
+import { roomStatusDisplay } from '../../components/partner/partnerForms';
+import { capPaginationPages } from '../../utils/frontendState';
 
 const STATUSES = [
   ['AVAILABLE', 'Đang mở bán'],
@@ -133,7 +135,8 @@ export default function PartnerRoomsScreen() {
         setRoomPage(0);
       }
       setForm(null);
-      notify('Đã lưu thông tin phòng và cập nhật bảng giá.');
+      notify('Đã lưu phòng. Chỗ nghỉ đã chuyển về trạng thái Chờ duyệt lại (PENDING).');
+      properties.refresh();
       rooms.refresh();
     } catch (error) {
       setFormError(partnerError(error, 'Không thể lưu phòng.'));
@@ -221,9 +224,15 @@ export default function PartnerRoomsScreen() {
               </Text>
             </View>
           )}
+          {selectedProperty?.status === 'PENDING' && (
+            <PartnerNotice
+              tone="warning"
+              text="Chỗ nghỉ này đang ở trạng thái Chờ duyệt lại (PENDING). Phòng sẽ chính thức mở bán cho khách hàng sau khi Quản trị viên phê duyệt cơ sở."
+            />
+          )}
           <PartnerPageControls
             page={propertyPage}
-            totalPages={properties.data?.totalPages ?? 0}
+            totalPages={capPaginationPages(properties.data?.totalPages ?? 0, 20)}
             onPage={(next) => {
               if (submitting) return;
               selectProperty('');
@@ -265,6 +274,10 @@ export default function PartnerRoomsScreen() {
           </View>
           <LiveField light editable={!submitting} label="Mô tả tiện nghi phòng" value={form.description} onChangeText={(value) => update('description', value)} />
           <PartnerChoices disabled={submitting} label="Trạng thái phòng" options={STATUSES} selected={form.status} onSelect={(next) => update('status', next)} />
+          <PartnerNotice
+            tone="warning"
+            text="Lưu ý: Thay đổi giá hoặc cấu hình hạng phòng sẽ gửi lại cơ sở lưu trú sang trạng thái Chờ duyệt (PENDING) để Quản trị viên xác nhận."
+          />
           {formError ? <PartnerNotice text={formError} tone="danger" /> : null}
           <View style={styles.formActions}>
             <PartnerActionButton
@@ -295,7 +308,7 @@ export default function PartnerRoomsScreen() {
       ) : (
         <View style={[styles.grid, stacked && styles.stack]}>
           {roomList.map((room) => {
-            const badge = STATUS_META[room.status] ?? { label: room.status, tone: 'neutral' as PartnerBadgeTone };
+            const badge = roomStatusDisplay(room.status, selectedProperty?.status);
             return (
               <PartnerPanel key={room.id} style={[styles.roomCard, stacked && styles.stackItem]}>
                 <View style={styles.cardTop}>
@@ -347,7 +360,7 @@ export default function PartnerRoomsScreen() {
         </View>
       )}
 
-      <PartnerPageControls page={roomPage} totalPages={rooms.data?.totalPages ?? 0} onPage={(next) => {
+      <PartnerPageControls page={roomPage} totalPages={capPaginationPages(rooms.data?.totalPages ?? 0, 20)} onPage={(next) => {
         if (!submitting) { setForm(null); setConfirmDeactivate(''); setRoomPage(next); }
       }} />
     </PartnerScreen>

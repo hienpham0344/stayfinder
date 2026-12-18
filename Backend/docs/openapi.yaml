@@ -7639,7 +7639,27 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ]
       }
     },
     "/api/favorites/check": {
@@ -12883,6 +12903,10 @@
           "promotionCode": {
             "type": "string",
             "maxLength": 40
+          },
+          "expectedTotalPrice": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
           }
         },
         "required": [
@@ -14059,10 +14083,12 @@
             ]
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           },
           "relatedTransferId": {
             "type": "string",
@@ -14070,7 +14096,10 @@
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "action",
+          "note"
         ]
       },
       "PaymentCaseCommandsCompleteRefundCommand": {
@@ -14085,17 +14114,23 @@
             "format": "int64"
           },
           "refundReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 128
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "refundReference",
+          "note"
         ]
       },
       "PaymentCaseCommandsCreateRefundCommand": {
@@ -14110,14 +14145,18 @@
             "format": "int64"
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "note"
         ]
       },
       "PaymentCaseViewsCaseDetail": {
@@ -14483,6 +14522,12 @@
           },
           "receivingAccountNumber": {
             "type": "string"
+          },
+          "receivingBankCode": {
+            "type": "string"
+          },
+          "qrImageUrl": {
+            "type": "string"
           }
         }
       },
@@ -14522,6 +14567,9 @@
           "nights": {
             "type": "integer",
             "format": "int32"
+          },
+          "dataMode": {
+            "type": "string"
           },
           "quotes": {
             "type": "array",

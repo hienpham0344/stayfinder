@@ -18,17 +18,63 @@ export function bookingPath(page: 'checkout' | 'confirmation', bookingId?: strin
   return '/booking/' + page + (bookingId ? '?bookingId=' + encodeURIComponent(bookingId) : '');
 }
 
-export const SEPAY_SANDBOX_URL = 'http://127.0.0.1:49518';
-const localHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+export const DEFAULT_SEPAY_SIMULATOR_PORT = 49518;
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-export function shouldShowSepaySandboxHelper(apiBaseUrl: string, isDev = false): boolean {
-  if (isDev) return true;
-  if (typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) return false;
+export function isLoopbackHostname(hostname: string): boolean {
+  return loopbackHosts.has(hostname.trim().toLowerCase());
+}
+
+export function isPrivateOrDevHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (isLoopbackHostname(host) || host.endsWith('.local')) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  return Boolean(m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31);
+}
+
+export function resolveSepaySimulatorUrl(
+  apiBaseUrl: string,
+  explicitSimulatorUrl = process.env.EXPO_PUBLIC_SEPAY_SIMULATOR_URL,
+): string | null {
+  if (typeof explicitSimulatorUrl === 'string' && explicitSimulatorUrl.trim()) {
+    try {
+      const parsed = new URL(explicitSimulatorUrl.trim());
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href.replace(/\/+$/, '');
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) return null;
   try {
     const parsed = new URL(apiBaseUrl.trim());
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return localHosts.has(parsed.hostname.toLowerCase());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!isPrivateOrDevHostname(parsed.hostname)) return null;
+    const host = parsed.hostname.includes(':') && !parsed.hostname.startsWith('[') ? `[${parsed.hostname}]` : parsed.hostname;
+    return `http://${host}:${DEFAULT_SEPAY_SIMULATOR_PORT}`;
+  } catch {
+    return null;
+  }
+}
+
+export function isSimulatorLoopbackOnNative(simulatorUrl: string | null, platformOs: string): boolean {
+  if (!simulatorUrl || platformOs === 'web') return false;
+  try {
+    return isLoopbackHostname(new URL(simulatorUrl).hostname);
   } catch {
     return false;
   }
+}
+
+export function shouldShowSepaySandboxHelper(
+  apiBaseUrl: string,
+  isDev = false,
+  explicitSimulatorUrl = process.env.EXPO_PUBLIC_SEPAY_SIMULATOR_URL,
+): boolean {
+  const url = resolveSepaySimulatorUrl(apiBaseUrl, explicitSimulatorUrl);
+  return url !== null || (isDev && (!apiBaseUrl || !apiBaseUrl.trim()));
 }

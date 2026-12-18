@@ -24,13 +24,17 @@ function makeVoucher(id, overrides = {}) {
   };
 }
 
-test('isAvailableVoucher requires AVAILABLE status and a future expiry timestamp', () => {
+test('isAvailableVoucher requires AVAILABLE status (or RESERVED with expired hold reservedUntil <= now) and a future expiry timestamp', () => {
   assert.equal(isAvailableVoucher(makeVoucher('v1'), now), true);
   assert.equal(isAvailableVoucher(makeVoucher('v1', { expiresAt: '2027-01-01T10:00:00Z' }), now), false);
   assert.equal(isAvailableVoucher(makeVoucher('v1', { expiresAt: past }), now), false);
   assert.equal(isAvailableVoucher(makeVoucher('v1', { expiresAt: 'not-a-date' }), now), false);
   assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'USED' }), now), false);
   assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'EXPIRED' }), now), false);
+  assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'RESERVED', reservedUntil: null }), now), false);
+  assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'RESERVED', reservedUntil: '2027-01-01T10:05:00Z' }), now), false);
+  assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'RESERVED', reservedUntil: '2027-01-01T10:00:00Z' }), now), true);
+  assert.equal(isAvailableVoucher(makeVoucher('v1', { status: 'RESERVED', reservedUntil: past }), now), true);
 });
 
 test('selected page-2 voucher stays visible and deselectable when refocus resets wallet to page 0', () => {

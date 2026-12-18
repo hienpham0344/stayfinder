@@ -1,136 +1,154 @@
 # Backend verification and operation
 
-## Local prerequisites
+## Local prerequisites and test execution
 
-Java 21, Maven Wrapper (`bash ./mvnw`), PostgreSQL 16+, Python 3 for the optional benchmark. Application runtime dependencies added by this work are only Spring Cache and Caffeine. Do not upgrade the existing Spring Boot parent to run these instructions.
+Java 21, Maven Wrapper (`bash ./mvnw`), PostgreSQL 16+, and Python 3 (for the zero-dependency migration runner, OpenAPI generator, and benchmarks). Runtime caching uses Spring Cache + Caffeine per JVM instance.
 
-Normal startup still reads `.env` and validates the schema. Tests instead set `spring.config.location=classpath:application-test.yaml` in Surefire, so they do not import `.env` or production datasource configuration. The default `mvnw test` runs unit/HTTP tests and skips explicitly gated PostgreSQL integration classes.
+Normal application startup reads `Backend/.env` (copied from `Backend/.env.example`) and validates both Hibernate entities (`ddl-auto=validate`) and the migration checksum ledger (`VERIFY_MIGRATIONS=true`). Surefire unit tests load `classpath:application-test.yaml` so they never touch `Backend/.env` or external databases.
 
 ```bash
 cd Backend
 bash ./mvnw test
 ```
 
-For integration tests, create a **disposable local database named `stayfinder_test`** owned by `stayfinder_test`. Set `PGHOST=127.0.0.1`, `PGPORT` (default 55439), `PGUSER`, and `PGPASSWORD` as needed. Credentials are environment variables, never command arguments or tracked files.
+For full PostgreSQL 16 integration and concurrency race verification (`333` tests across `61` test suites, `0` skipped), create a **disposable local database named `stayfinder_test`** (or run `docker compose up -d` from the repository root, which provisions both `stayfinder_demo` and `stayfinder_test` via `scripts/docker-init-db.sql`). Set `PGHOST=127.0.0.1`, `PGPORT` (e.g. `5432` or `55439`), `PGUSER`, and `PGPASSWORD`:
 
 ```bash
 bash scripts/test-database.sh
 ```
 
-The script accepts local hosts only and applies `000`–`008` through `migrate-database.py` only when the schema is empty (or already has a migration ledger). It then runs `verify -Dstayfinder.integration=true`. Integration fixtures check `current_database()` before truncating their explicit table set. Never give this database name to a database containing valuable data. The GitHub workflow checks the generated API contract and provisions a fresh PostgreSQL service on each job; hosted run [44536539225](https://github.com/hienpham0344/stayfinder/actions/runs/44536539225) succeeded on commit4fadfcc with141 Maven tests and6 migration tests. `docs/evidence/ci-hosted.json` records the exact commit and artifact counts.
+`scripts/test-database.sh` enforces two fail-closed guards:
+1. Refuses non-local `PGHOST` values unless `STAYFINDER_ALLOW_REMOTE_TEST_DB=true` is explicitly exported.
+2. Unconditionally enforces database name `stayfinder_test` (rejecting any caller-supplied `STAYFINDER_TEST_DATABASE_URL` targeting `stayfinder_demo` or another database, and unsetting ambient `SPRING_DATASOURCE_URL` / `DATABASE_URL`).
 
-## Schema migration
+It applies all **12 SQL migrations (`000`–`011`)** via `scripts/migrate-database.py`, verifies `VERIFY_MIGRATIONS=true` on startup, and runs `verify -Dstayfinder.integration=true`. Current recorded verification artifacts live under `docs/evidence/` (`tests.json`, `migrations.json`, `frontend.json`, `sepay-sandbox-e2e.json`, `three-role-qa.md`, `operations-optimized-summary.json`, `performance-operations-optimized.json`).
 
-- **Runner:** `python3 Backend/scripts/migrate-database.py` (zero dependencies; needs `psql` and the `PG*` variables). One psql session takes advisory lock `7368279453`, creates `stayfinder_meta.schema_migrations(version, filename, sha256, applied_at)`, aborts on checksum drift of any applied file, then applies pending `000`–`008` in order. Files are also checked against `src/main/resources/db/migrations.sha256`; after editing a migration regenerate it with `cd Backend/db/migrations && sha256sum 0*.sql > ../../src/main/resources/db/migrations.sha256`. Applied migrations must never be edited; add a new file. `--dry-run` prints the SQL; `--record-only` records a database already migrated by hand (verify first!).
-- **Startup verifier:** `SchemaMigrationVerifier` (`VERIFY_MIGRATIONS`, default `true`; PostgreSQL only) refuses to start if a shipped migration is unrecorded or has a different checksum. Databases migrated by hand need `--record-only` once, or `VERIFY_MIGRATIONS=false` temporarily. Tests set it to `false`.
-- **Fresh database:** run the runner. **Existing database:** never run `000`; back up, review `001` (removes the Supabase Auth FK), then run the runner (`--record-only` for already applied files).
-- **Pre-migration audit (004–008):** run `psql -v ON_ERROR_STOP=1 -f Backend/db/audits/booking_hardening.sql` against a post-003 schema; every summary row must show `offending_rows = 0` before `004` (and `006`). It is read-only.
-- **Write freeze:** `004` adds overlap/uniqueness constraints and `006` rewrites reward columns to `bigint`; stop the application (or block writes to `bookings`, `booking_details`, `reward_*`) for the duration, then deploy the new build. Rolling back needs the pre-migration backup; no destructive down migrations ship.
-- `002` preserves existing reward balances using opening ledger entries. It refuses negative balances and pending bookings with unknown creation time. Existing pending bookings receive `created_at + 15 minutes`; room capacity defaults conservatively to one and must be reviewed.
-- Test-only roles/accounts are fixtures, not seed data. The initial administrator is provisioned by a database operator; there is no public admin creation endpoint.
+## Schema migration (`000`–`011`, 12 SQL migrations)
 
-`python3 scripts/test-migrations.py` exercises legacy balance preservation, replay, rollback, the full `000`–`008` chain via the runner, idempotent re-run, SHA-256 tamper detection and the read-only audit. It resets only the local `stayfinder_migration_test` database (opt-in marker). CI runs both suites.
+Shipped migration chain (`Backend/db/migrations/`):
+- `000_baseline.sql` — initial baseline schema for empty databases
+- `001_public_local_auth_integrity.sql` — local auth integrity & removal of external auth FK dependency
+- `002_backend_capabilities.sql` — capacity, holds, rewards ledger, moderation, and opening balance preservation
+- `003_operations_pagination.sql` — keyset/offset operations pagination indexes
+- `004_booking_invariants.sql` — PostgreSQL GiST date-overlap exclusion constraint & booking integrity triggers
+- `005_lifecycle_retry.sql` — bounded lifecycle retry & quarantine tracking
+- `006_reward_outbox_bigint.sql` — transactional reward outbox & `bigint` point ledger precision
+- `007_booking_completion_deferral.sql` — bounded partner completion deferral metadata
+- `008_payment_ledger_reconciliation.sql` — incoming transfer ledger, anomaly case state machine, and refund records
+- `009_partner_promotions.sql` — partner promo codes, percentage discounts, and usage quotas
+- `010_partner_review_replies.sql` — official partner review replies
+- `011_audit_remediation_and_perf_indexes.sql` — pre-check-in `BOOKING_CANCELLED_REFUND` anomaly constraints, nullable-transfer refund support, `booking_partner_owners` ownership mapping, 64-bucket statement-trigger ACID rollups (`operations_booking_rollup`, `operations_payment_rollup`), and covering management read indexes
 
-## Configuration, proxies and multi-instance operation
+Operational rules:
+- **Runner:** `python3 Backend/scripts/migrate-database.py` (stdlib Python + `psql`). Acquires PostgreSQL advisory lock `7368279453`, ensures `stayfinder_meta.schema_migrations(version, filename, sha256, applied_at)`, aborts on any SHA-256 drift against `src/main/resources/db/migrations.sha256`, and applies pending files among `000`–`011` in order. After adding a new migration file, regenerate the manifest via:
+  ```bash
+  (cd Backend/db/migrations && sha256sum 0*.sql > ../../src/main/resources/db/migrations.sha256)
+  ```
+  Never edit an already-applied migration; always add a new numbered SQL file.
+- **Safe baseline recording (`--record-only --baseline-up-to <prefix>`):** For an existing database that already had an earlier prefix applied manually, `--record-only` **requires `--baseline-up-to <prefix>`** (for example, `python3 Backend/scripts/migrate-database.py --record-only --baseline-up-to 010`). It validates the prefix unambiguously and records **only** migrations up to that prefix so unexecuted newer migrations (`011`, etc.) are never falsely marked applied. Follow immediately with a normal `python3 Backend/scripts/migrate-database.py` run to execute remaining pending SQL migrations.
+- **Startup verifier:** `SchemaMigrationVerifier` (`VERIFY_MIGRATIONS`, default `true`) refuses application startup if any migration in `000`–`011` is missing from `stayfinder_meta.schema_migrations` or has a mismatched SHA-256 digest. Unit-only tests default `${VERIFY_MIGRATIONS:false}`, whereas `scripts/test-database.sh` exports `VERIFY_MIGRATIONS=true`.
+- **Pre-migration audit:** Run `psql -v ON_ERROR_STOP=1 -f Backend/db/audits/booking_hardening.sql` (read-only; case-insensitive `LOWER(p.status) = 'success'` check) before applying `004`–`011` on legacy data; every summary row must report `offending_rows = 0`.
+- **Migration test suite:** `python3 Backend/scripts/test-migrations.py` (`11/11` tests) exercises legacy balance preservation, replay safety, rollback on corrupt balances, the full `000`–`011` chain, idempotent re-runs (`DROP SCHEMA IF EXISTS stayfinder_meta CASCADE` isolation on `stayfinder_migration_test`), `--record-only --baseline-up-to` safety, SHA-256 tamper detection, and the read-only hardening audit.
+
+## Datasource, Supabase pooler (`:6543`), proxies, and environment configuration
+
+### Supabase Supavisor Transaction Pooler (`:6543`) requirement
+
+When connecting to Supabase via Supavisor Transaction Pooler on port **`:6543`**, you **must append `&prepareThreshold=0`** to `SPRING_DATASOURCE_URL` so PgJDBC disables server-side named prepared statements across pooled backend connections (preventing `ERROR: prepared statement "S_1" already exists`):
+
+```dotenv
+SPRING_DATASOURCE_URL=jdbc:postgresql://aws-0-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require&prepareThreshold=0
+SPRING_DATASOURCE_USERNAME=postgres.<project-ref>
+SPRING_DATASOURCE_PASSWORD=<your-password>
+```
+
+For local development (`docker compose up -d` on `:5432` or `bash dev.sh` on `:49516`), direct PostgreSQL connections can keep default prepared-statement caching.
+
+### Key runtime environment variables (`Backend/.env.example`)
 
 | Property / env | Default | Purpose |
-|---|---|---|
-| `AUTH_FORWARD_HEADERS_STRATEGY`, `AUTH_TRUSTED_PROXY_REGEX`, `AUTH_REMOTE_IP_HEADER`, `AUTH_PROTOCOL_HEADER` | `none`, empty | **H2 trusted proxy.** By default `X-Forwarded-For` is ignored, so a direct client cannot spoof its rate-limit key. Behind a reverse proxy set e.g. `AUTH_TRUSTED_PROXY_REGEX=10\.0\.0\.\d+`, `AUTH_REMOTE_IP_HEADER=X-Forwarded-For`, `AUTH_PROTOCOL_HEADER=X-Forwarded-Proto`; the proxy must overwrite (not append to) client-supplied values and the app port must not be reachable except through it. |
-| `AUTH_LOGIN_IP_ATTEMPTS` / `AUTH_REGISTRATION_ATTEMPTS` / `AUTH_LOGIN_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW` / `AUTH_RATE_LIMIT_CAPACITY` | 50 / 10 / 10 / `PT15M` / 10000 | Auth rate limits (in-memory per instance; N instances multiply the effective limit). |
-| `CACHE_DETAIL_TTL_SECONDS`, `CACHE_METADATA_TTL_SECONDS` | 30, 60 | L2 caches are per instance; staleness is bounded by the TTL. |
-| `REWARDS_OUTBOX_DELAY_MS` | 30000 | **M2** reward outbox poll interval. |
-| `PAYMENT_RECONCILIATION_ENABLED`, `..._POLL_DELAY_MS`, `PAYMENT_TRANSFER_RETRY_DELAY_MS` | `false`, 60000, 30000 | **H1** reconciliation. Also needs `SEPAY_API_TOKEN`, `SEPAY_API_BASE_URL`, `SEPAY_BANK_ACCOUNT_NUMBER`. |
-| `VERIFY_MIGRATIONS` | `true` | Startup migration ledger check. |
+| --- | --- | --- |
+| `VERIFY_MIGRATIONS` | `true` | Startup `000`–`011` migration ledger and SHA-256 check |
+| `AUTH_FORWARD_HEADERS_STRATEGY`, `AUTH_TRUSTED_PROXY_REGEX`, `AUTH_REMOTE_IP_HEADER`, `AUTH_PROTOCOL_HEADER` | `none`, empty | Trusted reverse-proxy client IP extraction (`X-Forwarded-For` ignored by default to prevent rate-limit spoofing) |
+| `AUTH_LOGIN_IP_ATTEMPTS` / `AUTH_REGISTRATION_ATTEMPTS` / `AUTH_LOGIN_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW` / `AUTH_RATE_LIMIT_CAPACITY` | `50` / `10` / `10` / `PT15M` / `10000` | Per-instance Caffeine auth rate limits |
+| `CACHE_DETAIL_TTL_SECONDS`, `CACHE_METADATA_TTL_SECONDS` | `30`, `60` | Per-instance Caffeine TTLs (`30s` accommodation detail, `60s` catalog metadata) |
+| `STAYFINDER_BOOKING_HOLD_MINUTES` | `15` | Pending booking hold window in minutes |
+| `STAYFINDER_PROMOTION_MAX_PER_USER` (`stayfinder.promotion.max-per-user`) | `1` | Per-customer redemption cap per partner promo code |
+| `STAYFINDER_ALLOW_LOOPBACK_HTTP_IMAGES` | `false` | Permits `http://127.0.0.1` / `http://localhost` image URLs in local dev/sandbox only (`HTTPS` enforced in production) |
+| `BOOKING_MOCK_BASE_URL` / `AGODA_MOCK_BASE_URL` | `http://localhost:8091` / `:8092` | OTA price comparison upstream URLs (loopback/localhost/`.local` automatically sets `dataMode = "SANDBOX"`) |
+| `SEPAY_WEBHOOK_SECRET`, `SEPAY_BANK_ACCOUNT_NUMBER`, `SEPAY_BANK_CODE` | empty, empty, `MB` | HMAC webhook verification secret and receiving bank metadata for `PaymentResponse.qrImageUrl` / VietQR |
+| `PAYMENT_RECONCILIATION_ENABLED`, `SEPAY_API_BASE_URL`, `SEPAY_API_TOKEN` | `false`, `https://my.sepay.vn`, empty | Optional background SePay polling reconciliation (`H1`) |
+| `REWARDS_OUTBOX_DELAY_MS` | `30000` | Transactional loyalty reward outbox sweep interval (`M2`) |
 
-`hibernate.jdbc.log.errors=false` keeps raw SQL error dumps out of logs; clients get a sanitized error body.
+**Reconciliation & Quarantine operations:**
+- **H1 reconciliation cutover:** Keep `PAYMENT_RECONCILIATION_ENABLED=false` while using direct webhooks. Before enabling polling in a shared account, trigger a bounded dry run from `/api/admin/payment-reconciliation/runs` without advancing the watermark, inspect `/api/admin/payment-transfers` (`APPLIED`, `EXCEPTION`, `DUPLICATE`, `OBSERVED_ONLY`) and `/api/admin/payment-anomalies`, then enable watermark advancement. All anomaly mutations require a note, `version` (optimistic `409` protection), and—for `RESOLVE_MANUAL`—a non-blank `evidenceReference`.
+- **M1/M2 quarantine:** Booking lifecycle jobs or reward outbox rows failing 8 attempts enter `QUARANTINED` with sanitized `last_error`. Inspect and requeue them via `/api/admin/jobs/bookings/quarantined` and `/api/admin/jobs/rewards-outbox/quarantined`.
+- **Multi-instance safety:** Background schedulers claim rows with `FOR UPDATE SKIP LOCKED`, a 2-minute lease, and verified `claimToken` ownership (`stayfinder.scheduling.enabled=false` disables background sweeps when needed). Pagination across controllers enforces `Paging.MAX_OFFSET = 10_000`.
 
-**H1 reconciliation cutover.** Keep it disabled while `008` is applied and webhooks are verified. Then set the bank account and token, enable it, and request a bounded run through the admin API first without advancing the watermark; review cases and refunds (`/api/admin/payment-*`) and only then allow runs that advance the watermark. Disabling the flag stops polling; webhook intake keeps working. Every payment case needs a note, evidence reference and the current `version` (stale writes get 409).
+## Authentication and RBAC
 
-**M1/M2 quarantine.** Bookings whose lifecycle job and rewards whose outbox row failed 8 attempts are `QUARANTINED` with a sanitized `last_error`. Inspect via the admin APIs backed by `listQuarantined`, fix the cause (e.g. `POINTS_CAP_EXCEEDED`), then `requeueQuarantined`. Never edit balances by hand.
+- Registration always creates `CUSTOMER`. `/api/partner/**` requires `PARTNER`; `/api/admin/**` requires `ADMIN`; `POST /api/partner-applications` is `CUSTOMER`-only (supporting re-application if a former partner was demoted back to `CUSTOMER`).
+- Every authenticated request loads current `enabled`, `role`, and `auth_version` from PostgreSQL. Logout, password change, role transitions, and account locking increment `auth_version` to revoke older tokens immediately.
+- `PUT /api/users/me/password` validates the current password and returns `400 VALIDATION_ERROR` (not `401`) when the current password is wrong so active client sessions are not mistakenly wiped as expired tokens.
+- Locking a Partner (`enabled = false`) immediately hides all their properties and rooms from public search, detail, room lookup, and booking creation, and re-verifies partner status under room lock during payment confirmation (`BOOKING_CONFIRMATION_BLOCKED` refund case if disabled mid-hold). Partners cannot book or review their own properties (`403`).
 
-**Multiple instances.** Schedulers claim rows with `FOR UPDATE SKIP LOCKED` plus a 2-minute lease, so several instances can run without double processing; leases expire if an instance dies. Migrations are serialized by the PostgreSQL advisory lock, so concurrent deploys of the runner are safe. Rate limiter and caches stay per instance.
+## Booking, price comparison, payment, and refund rules
 
-## Authentication and roles
+- **Single physical room & overlap protection:** One `room` row represents one physical room (`quantity = 1`), whole VND server-calculated pricing, and immutable commercial snapshots. New bookings lock `accommodation -> room` (matching partner edits) and rely on PostgreSQL's GiST exclusion constraint (`004_booking_invariants.sql`) to reject overlapping holds/confirmations with `409 Conflict`.
+- **Checkout price lock & per-user promo cap:** `CreateBookingRequest` accepts optional `@Positive BigDecimal expectedTotalPrice`; if the server-computed total differs (e.g., concurrent rate approval), `POST /api/bookings` fails closed with `409 CONCURRENT_UPDATE`. Partner percentage promotions enforce `stayfinder.promotion.max-per-user` (default `1` per customer) alongside global `usageLimit` and minimum spend.
+- **Honest OTA price comparison:** `PriceComparisonService` sets `dataMode = "SANDBOX"` whenever any configured provider host is loopback/localhost/`.local` (otherwise `"LIVE"`), validates `pricePerNight * nights + taxesAndFees == totalPrice` (`PROVIDER_ERROR` on malformed math), computes `bestValue` purely from the numerical minimum `AVAILABLE` total across StayFinder and OTAs, and sets StayFinder `refundable = checkIn.isAfter(today)`.
+- **Hold window & pre-check-in paid cancellation:** Default hold is `15` minutes (`stayfinder.booking.hold-minutes=15`); expired holds immediately stop blocking availability and transition to `CANCELLED` (`EXPIRED`). Owners can cancel:
+  1. Unpaid `PENDING` bookings (idempotent).
+  2. **Paid `CONFIRMED` bookings strictly before check-in (`today < checkIn` in `Asia/Ho_Chi_Minh`)**: atomically transitions the booking to `CANCELLED`, releases `USED`/`RESERVED` partner promotion and reward voucher (`releaseConfirmed`), deletes unprocessed `booking_reward_outbox` rows, and opens an `OPEN` `PaymentAnomaly` refund case (`BOOKING_CANCELLED_REFUND`, `refundDueAmount = paidAmount`). Attempting to cancel on or after check-in returns `409 BOOKING_INVALID_STATE`.
+- **Payment issuance guard & VietQR metadata:** `PaymentServiceImpl.create()` and `pending()` refuse to issue unpayable instructions (`503 PAYMENT_INTAKE_UNAVAILABLE` if neither `SEPAY_WEBHOOK_SECRET` nor active `VERIFIED_SHARED` reconciliation is configured) and reject expired holds (`409`). `PaymentResponse` exposes `receivingBankCode` and `qrImageUrl` (`https://qr.sepay.vn/img?...`) when bank account and bank code are configured.
+- **Signed SePay webhooks, anomalies, and refunds:** Signature verification follows [SePay HMAC authentication](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc) (`<timestamp>.<raw_body>`, HMAC-SHA256, 300-second window, unique `providerTransactionId`). When `code` is omitted by a bank, `SepayWebhookProcessor` extracts an unambiguous `SF...` payment code from `content`/`description`. Transient DB/lock failures propagate for retry instead of stranding money in exception cases. All valid signed deliveries return **`HTTP 200` (`{"success": true}`)**:
+  - **Exact amount & active hold:** Marks payment `SUCCESS` and booking `CONFIRMED`.
+  - **`OVERPAID` (`transferAmount > booking.totalPrice`) & active hold:** **Confirms the booking (`CONFIRMED` / `PaymentStatus.SUCCESS`)** AND opens an `OVERPAID` anomaly case (`refundDueAmount = transferAmount - booking.totalPrice`) for partial refund of the excess amount.
+  - **`UNDERPAID`, expired/cancelled `LATE_PAYMENT`, `BOOKING_CONFIRMATION_BLOCKED`, or `UNMATCHED`:** Keeps the booking unconfirmed and records the anomaly/refund case in `payment_anomalies`.
+  - **Admin refund completion:** Cases with `refundDueAmount > 0` cannot be dismissed without refunding, and `identityConflict` cases block automatic refund creation until verified. When Admin completes refund(s) reaching `>= payment.amount` via `POST /api/admin/payment-refunds/{id}/complete`, `Payment.status` transitions to **`PaymentStatus.REFUNDED`**.
+- **Completion, loyalty points, and reviews:** Confirmed stays complete after `12:00` (`Asia/Ho_Chi_Minh`) on check-out day; Partner completion deferral is strictly capped at `originalCheckOutCutoff + 24h`. Completed stays earn `1` point per `1,000 VND` paid (`1,000` points redeems a `10,000 VND` voucher, min spend `100,000 VND`, 30-day validity, UUID `idempotencyKey`). Reviews require an owned `COMPLETED` booking, cannot be edited once the Partner replies (`409`), and cannot be deleted & re-posted if hidden by Admin moderation (`403`).
 
-Registration always creates `CUSTOMER`. Personal APIs accept enabled authenticated accounts. `/api/partner/**` requires `PARTNER`; `/api/admin/**` requires `ADMIN`. `/api/partner-applications` POST is CUSTOMER-only. Role is read from the database on each authenticated request. A disabled account or mismatched `auth_version` cannot use an old token. Logout revokes all account sessions, as does password change; role changes and locking also revoke tokens. Legacy JWTs without a version work only while the stored version is zero and expire normally.
+## Search, recommendations, and cache
 
-Updating a profile accepts only `fullName`, `phone`, and `avatarUrl`. Changing a password requires the current password. Unknown/disabled accounts still perform a dummy BCrypt match for normal-size login passwords. Authentication rate limits are per instance, with bounded Caffeine storage, remote socket address only, and no trust in forwarded proxy headers.
+- **Search:** Executes server-side and returns the cheapest **matching** room (`matchedRoomId` / `matchedPrice`) satisfying date non-overlap, guest capacity, and price bounds simultaneously, with deterministic ID tie-breakers.
+- **Recommendations:** Scores up to `200` eligible `ACTIVE` properties against the user's `50` most recent preferences (favorites and completed stays ordered by recency, using historical booking snapshot prices and a true even-size median budget), **excluding properties already booked or favorited** (falling back only when 100% of the catalog has already been seen). No external AI/ML claim is made.
+- **Per-instance Caffeine cache (`application.yaml`):**
+  - **Accommodation detail DTOs:** **TTL `30` seconds** (`CACHE_DETAIL_TTL_SECONDS=30`), maximum `2,000` entries. Keys include property ID and optimistic `version`; every public detail request checks current `ACTIVE` & owner-enabled state in PostgreSQL under a `REPEATABLE_READ` snapshot, and domain change events evict after commit.
+  - **Catalog metadata (`accommodation_type`, `features`, `room_type`):** **TTL `60` seconds** (`CACHE_METADATA_TTL_SECONDS=60`), maximum `100` entries.
+  - `stayfinder.cache.enabled=false` disables caching; availability, auth, balances, bookings, and payments are never cached.
 
-Default limiter properties: `stayfinder.security.login-attempts=10`, `registration-attempts=10`, `rate-limit-window=PT15M`, `rate-limit-capacity=10000`. Login is limited by normalized account fingerprint and by IP (five times the account limit). Multi-instance deployment requires a reviewed shared limiter and trusted proxy configuration.
+## OpenAPI contract and performance benchmarks
 
-## Booking/payment/rewards rules
-
-- One `room` row is one physical room. A booking has quantity one, a positive guest count no greater than capacity, whole VND prices computed by the server, and immutable commercial snapshots. Booking dates and availability share the Vietnam calendar and a maximum 365-night interval.
-- `stayfinder.booking.hold-minutes=15`. Availability ignores expired holds without waiting for the scheduler. Expiry sets `CANCELLED`/`EXPIRED`; user cancellation is only for unpaid bookings. A cancelled request is idempotent.
-- Scheduler default delay: 60000 ms; disable with `stayfinder.scheduling.enabled=false`. Paid confirmed stays complete after checkout (`12:00`, `Asia/Ho_Chi_Minh`, configurable), with per-booking transactions and idempotent points. No automatic completion for unmatched payment totals.
-- Only a valid signed SePay webhook confirms payment. Signature input is timestamp + `.` + exact raw body; timestamp window is 300 seconds. Provider transaction IDs are unique. Signed rejected transfers are retained in `payment_anomalies`; admin reads them without changing payment history.
-- Webhook processing releases its transaction before recording a rejected transfer, avoiding nested-transaction connection exhaustion. Confirmation and payment creation serialize on the physical room before the booking. New bookings lock accommodation before room, matching partner edits, so a waiting booking cannot use a room changed by a newly PENDING property. Voucher consumption checks the expected voucher and expiry after waiting for its lock.
-- Rewards default: one point per 1000 VND actually paid, earned after completion. Catalog seed: 1000 points buys a 10000 VND discount, minimum spend 100000 VND, expiry 30 days. Existing balances are preserved, not reset or re-granted. Replaying migration 002 never creates an opening entry for an account with ledger history; a ledger/balance mismatch aborts the migration for explicit reconciliation.
-- Redemptions require a client-generated UUID `idempotencyKey`; retries reuse it. Insufficient points fail atomically. A voucher is reserved during booking, consumed on payment, released on cancellation/expiry, and can be used once. If valid when reserved it remains held through that booking's payment window. Expired unused vouchers do not refund points.
-- Reviews require the owner's completed booking. Public queries exclude hidden reviews and unpublished properties. Administrative moderation keeps an audit trail.
-
-## Search, recommendations, cache
-
-Search/filter/pagination execute on the server. Search returns the cheapest **matching** room and its price, not a cheaper room that fails capacity/date/price filters. `matchedRoomId`/`matchedPrice` identify that room. Pagination uses stable ID tie-breakers and bounded page sizes. Legacy list endpoints are retained for compatibility; prefer paginated endpoints for growing datasets.
-
-Recommendations rank at most 200 eligible current properties, based on the current account's wishlist/completed stays: matching type, shared amenities, similar price, then review rating/count and stable ID. New users receive the same bounded fallback. No AI/external service is called; this bounded heuristic is not a claim of ML recommendation quality.
-
-Cache is for one application instance:
-
-- Detail DTOs: TTL 60 seconds, maximum 2000 entries. Keys include property ID/version; each public detail request first checks current ACTIVE state in PostgreSQL. Changed events evict after commit. Public eligibility/version and cache-miss metadata share a REPEATABLE_READ snapshot to avoid publishing unapproved concurrent metadata.
-- Type/feature/room-type metadata: TTL 10 minutes, maximum 100 cache entries; metadata is read-only through these APIs.
-- `stayfinder.cache.enabled=false` disables it. Detail limits are configurable with `detail-ttl-seconds` and `detail-max-size`.
-- No caching of availability, authorization, rewards balances, booking or payment state. Multiple replicas require a separate cache consistency decision before scaling.
-
-## Evidence and benchmark reproduction
-
-Create a second **empty disposable database `stayfinder_benchmark_test`**, apply `000`–`003`, then `db/fixtures/benchmark.sql`. Fixture checks the database name and refuses nonempty users. It creates 1000 properties, 10000 rooms, 100000 bookings/payments/ledger rows, and 10000 reviews.
-
-Run the app on localhost with a separate config (`spring.config.location`), this benchmark database, scheduler off, and the public fixture JWT key from `application-test.yaml`. Never use that key for a real environment. `scripts/benchmark.py` only addresses `127.0.0.1`; its fixed tokens are synthetic fixture identities. Do not point a real deployment at this database name/key.
+Regenerate and verify the checked-in OpenAPI contract (`84` paths, `97` operations, `76` schemas):
 
 ```bash
-python3 scripts/benchmark.py --port 58091 --clients 20 --warmup 30 --seconds 300 --rounds 3 --output /tmp/performance.json
+python3 -B scripts/generate-openapi.py
+python3 -B scripts/generate-openapi.py --check
 ```
 
-Wait for `/actuator/health` to report UP before starting; warmup errors invalidate that round. The workload measures catalog/detail/availability/booking reads and idempotent favorite writes. It does **not** establish a latency SLA for every write endpoint, payment network calls, WAN/mobile networks, or every admin aggregate. Report each workload separately. Concurrent benchmark and desktop processes can affect timings; compare under the same hardware/load.
+### Synthetic benchmark reproduction (`< 300ms` p95 across all 6 operations read workloads)
 
-`db/fixtures/explain.sql` records actual SELECT plans using `EXPLAIN (ANALYZE,BUFFERS)`. Evidence includes before/after the operation pagination index, and separate cache-on/off measurements. Budget tests count ORM SQL for booking pages/availability and verify public detail miss/hit behavior. SQL timing is not the same as total HTTP latency.
-
-Run the paired cache comparison from `Backend/` after packaging:
+Create an **empty disposable local database `stayfinder_benchmark_test`**, apply all **12 migrations (`000`–`011`)** via `python3 scripts/migrate-database.py`, and load `db/fixtures/benchmark.sql` (`1,000` properties, `10,000` rooms, `100,000` bookings/payments/ledger rows, `10,000` reviews). Run the application with `src/test/resources/application-benchmark.yaml` (`stayfinder.scheduling.enabled=false`, synthetic test JWT key — never use in real deployments):
 
 ```bash
+# Public catalog / detail / availability / personal booking / wishlist benchmark
 bash scripts/benchmark-suite.sh
+python3 scripts/summarize-benchmark.py
+
+# Partner & Admin management read/write operations benchmark
+python3 scripts/benchmark-operations.py --port 58091 --clients 20 --warmup 30 --seconds 300 --rounds 3 \
+  --output docs/evidence/performance-operations-optimized.json
 ```
 
-It uses `src/test/resources/application-benchmark.yaml`, saves completed rounds under `docs/evidence/`, and saves server logs under ignored `target/benchmark-logs/`. The six workloads are catalog, hot detail, varied detail, availability, personal booking page, and idempotent wishlist PUT. Each cache mode performs three 30-second warmups and three 300-second measured rounds with 20 clients.
+With `booking_partner_owners` (`BookingPartnerOwner`) + `EXISTS`-based ownership predicates (`REPEATABLE_READ` statistics snapshot, zero row-multiplying joins), 64-bucket statement-trigger-maintained ACID rollups (`operations_booking_rollup`, `operations_payment_rollup` guarded by ordered `pg_advisory_xact_lock` shard locks and `AFTER TRUNCATE` rebuild triggers), batch promotion summary queries, and the covering composite indexes in `011_audit_remediation_and_perf_indexes.sql`, all 6 Partner & Admin management read workloads (`admin-statistics` `15.59 ms`, `partner-statistics` `16.01 ms`, `admin-payments` `16.25 ms`, `partner-payments` `16.74 ms`, `admin-bookings` `18.83 ms`, `partner-bookings` `19.56 ms` worst-round `p95`) easily meet the **`p95 < 300 ms`** budget (`passed: true` / `latency_budget_met: true`), recorded in `docs/evidence/performance-operations-optimized.json` and `docs/evidence/operations-optimized-summary.json`.
 
-The provider signature implementation follows the [official SePay HMAC authentication guide](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc): timestamp plus exact raw body, HMAC-SHA256, constant-time comparison and a five-minute window. Configure a JSON HMAC webhook in SePay Test mode. Successful receipt returns HTTP 200 and `{"success": true}`; older per-account webhook configurations may require 201 according to [SePay's integration guide](https://docs.sepay.vn/tich-hop-webhooks.html), so verify the chosen sandbox configuration. Local signed fixtures do not prove external delivery from SePay.
+## Verified SePay sandbox and local simulator delivery
 
-After both cache modes finish, run `python3 scripts/summarize-benchmark.py`. It refuses incomplete rounds, retains per-round percentiles, checks the scoped latency/error budgets, and writes `docs/evidence/benchmark-summary.json`.
+Sanitized E2E verification is recorded in `docs/evidence/sepay-sandbox-e2e.json` and `docs/evidence/three-role-qa.md`. StayFinder supports two equivalent HMAC-verified delivery paths targeting the local Backend webhook (`http://127.0.0.1:49517/api/payments/webhook/sepay` under `bash dev.sh`, or `:8080` in manual mode):
 
-Regenerate the checked-in OpenAPI YAML (JSON-compatible YAML) with `python3 scripts/generate-openapi.py`. An integration test compares every application route against the document. Review business descriptions when behavior changes; the generator does not replace contract review.
-
-
-## ADMIN/PARTNER and booking/payment load
-
-Run `python3 scripts/benchmark-operations.py --port 58091 --clients 20 --warmup 30 --seconds 300 --rounds 3 --output docs/evidence/performance-operations.json` against the same synthetic fixture. It verifies the fixture before writes, then reads admin/partner statistics, booking/payment pages and creates a booking, creates its pending payment and cancels the unpaid booking. It retains this synthetic history and records count deltas, errors, per-workload percentiles and sampled pool metrics. A nonzero exit means errors or a scoped p95 budget failure; a short smoke run is not full acceptance. Do not run against real data.
-
-## Verified SePay sandbox delivery
-
-The sanitized result is `docs/evidence/sepay-sandbox-e2e.json`. Test mode was exercised through official SePay CLI 0.1.9 using a synthetic ACB account, a JSON HMAC listen-only webhook and a separate backend on loopback58092. No live transfer or public server was used. The CLI session was revoked/logged out afterward.
-
-To repeat with your own sandbox session: approve the official device login yourself, keep CLI credentials in an ignored private directory, create a synthetic bank account and a listen-only HMAC webhook. Generate a private random shared secret; pass it through stdin to CLI `--secret -` and to the backend environment, never through argv or Git. Configure paycode prefix `SF`, suffix length26, type `NumberAndLetter`, active/detection enabled. Use `sandbox simulate payment_in --override content=<full payment code>`: CLI `--code` has a ten-character limit and must not truncate the application's 28-character payment code. Relay with `webhook listen --forward http://127.0.0.1:58092/api/payments/webhook/sepay --forward-retries 0`; omit payload/header printing.
-
-Create bookings via authenticated fixture APIs, simulate the exact payment amount and assert SUCCESS/CONFIRMED; replay the same provider transaction and assert no extra effect. Test mismatched amount, cancelled booking and expired hold: each must remain unpaid, produce a reconciliation anomaly and reject confirmation. Expiry can be controlled on a specifically identified synthetic booking in the disposable database. Stop only your isolated processes, revoke/logout the CLI session and publish only sanitized statuses/counts, never raw bank/credential/header dumps. See [paycode configuration](https://developer.sepay.vn/vi/tien-ich-khac/test-mode/cau-hinh) and [HMAC authentication](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc).
-
-
-The operations count-query investigation found a poor generic prepared plan for nullable `bookingId`; repository dispatch now generates separate statements with/without that filter. The isolated SQL plans are in `operations-prepared-plan-investigation.json`. This is not a reason to disable prepared statements globally. Default-pool, parallel0 and pool4 smoke probes are retained in `operations-runtime-experiments.json`; neither runtime probe met the complete read budget and no runtime experiment was promoted into application configuration. Reproduce the final full comparison using the same `application-benchmark.yaml`, heap256/768MB, pool10, default PostgreSQL parallel settings and fresh documented fixture history. Do not tune settings between measured rounds or delete cancelled booking/payment history to improve numbers.
-
-
-The earlier operations comparison is `docs/evidence/operations-optimized-summary.json`: it met the three write budgets but missed all six read budgets. The after-run summary combines two completed rounds and one replacement round after an interruption; do not treat it as three identical fresh-dataset rounds.
-
-The clean, isolated three-round query-split run is `docs/evidence/performance-operations-query-split.json`. It used a fresh 100,000-booking/payment fixture, 20 clients, 30-second warmup, and three 300-second rounds; it recorded 66,553 measured requests with zero HTTP or warmup errors. The run retained its synthetic write history (8,063 bookings and payments); no rows were deleted. Read p95 medians across the three sequential rounds were admin bookings 328 ms, admin payments 333 ms, admin statistics 437 ms, partner bookings 554 ms, partner payments 559 ms, and partner statistics 891 ms, all above the 300 ms target. Write p95 medians were 305–320 ms, within the 700 ms target. Pool samples repeatedly showed all 10 connections active with 7–10 requests pending. Later rounds also ran against the accumulated cancelled-booking/payment history, so the rising p95 is not an isolated query-only comparison. This confirms the repository query split removes the poor nullable-filter plan, but the full read-latency target remains unmet. Do not claim complete latency acceptance or tune production pool settings from this run alone.
-
-The separate one-minute pool20 diagnostic is `docs/evidence/performance-operations-pool20-smoke.json` and used a new 100,000-row fixture. It made 3,994 requests with zero errors and one transient pool-pending sample (maximum 1; no sustained queue). Admin booking/payment page p95 improved to 152/132 ms, but admin statistics was 465 ms; partner booking/payment pages were 875/856 ms and partner statistics was 1,669 ms. Writes were 101–154 ms p95. The larger pool therefore does not fix the expensive partner reads and was not adopted. Read-only `EXPLAIN ANALYZE` measured partner booking counts at 164 ms and payment revenue at 174 ms on that local fixture; a combined materialized-CTE candidate took 734 ms and was rejected. These measurements justify further query/model work, not a production connection-pool increase.
-
-`android-smoke.json` records the Expo SDK 57 Go installation failure (`packageifo is null`, as reported by the user), migration to SDK 58, and a physical-device UI smoke test on Android 15/API 35 with Expo Go 58.0.5. Home, Search, hotel filtering (8 results to 1), property detail, Wishlist save/removal, Bookings, and Profile rendered; the app process stayed alive with zero fatal or React Native JS error traces. Metro emitted an `ImageBackground` deprecation warning and an offline manifest-asset warning, but local icons/images rendered. This run used demo data and did not verify backend API integration on the phone. `expo-doctor` remains unverified because npm registry DNS returned `ENOTFOUND`; `expo install --check` used the local SDK dependency map.
+1. **Built-in Local Signed-HMAC Simulator (`bash dev.sh --offline-sepay` or automatic fallback on `:49518`):** Signs exact `<timestamp>.<raw_json>` payloads with `SEPAY_WEBHOOK_SECRET` (`X-SePay-Timestamp` + `X-SePay-Signature`) and supports custom `amount`, `code`, `content`, and `omit_code` overrides via browser UI (`http://127.0.0.1:49518`) or `POST /api/simulate` to exercise Exact Pay, `UNDERPAID`, `OVERPAID` (confirms booking + partial refund case), memo-only `SF...` extraction, duplicate replay, and `UNMATCHED` transfers completely offline.
+2. **Official SePay Cloud CLI Relay:** Authenticate your SePay Test Mode session in an ignored directory, configure paycode prefix `SF` (suffix length `26`, `NumberAndLetter`), pass the random webhook secret via stdin (`--secret -`), and forward signed webhooks to Backend port **`:49517`**:
+   ```bash
+   sepay webhook listen --forward http://127.0.0.1:49517/api/payments/webhook/sepay --forward-retries 0
+   ```
+   Simulate transfers with `sepay sandbox simulate payment_in --override content=<full_28_char_SF_code>` (avoiding CLI `--code`'s 10-character truncation). Revoke/logout the CLI session after testing and never commit raw headers, tokens, or credentials.

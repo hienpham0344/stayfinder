@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stayfinder-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${STAYFINDER_DB_USER:-stayfinder}
+      POSTGRES_PASSWORD: ${STAYFINDER_DB_PASSWORD:-stayfinder}
+      POSTGRES_DB: ${STAYFINDER_DB_NAME:-stayfinder_demo}
+    ports:
+      - "${STAYFINDER_DB_PORT:-5432}:5432"
+    volumes:
+      - stayfinder_pgdata:/var/lib/postgresql/data
+      - ./scripts/docker-init-db.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-stayfinder} -d $${POSTGRES_DB:-stayfinder_demo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  stayfinder_pgdata:

@@ -20,7 +20,7 @@ import { useCatalogPages } from '../room/useCatalogPages';
 import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from './PaymentExperience';
 
 export function LiveCheckoutDraft({ token }: { token: string }) {
-  const { trip, catalog, refreshBookings } = useLiveState();
+  const { user, trip, catalog, refreshBookings } = useLiveState();
   const { accommodationId, roomId, checkIn, checkOut, guests } = trip;
   const property = catalog.find((item) => item.id === accommodationId);
   const { insets, gutter } = useScreenLayout();
@@ -35,6 +35,8 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   const voucherId = activeVoucher?.id ?? '';
   const vouchers = visibleCheckoutVouchers(activeVoucher, wallet, now);
   const [promotionCode, setPromotionCode] = useState('');
+  const [guestNote, setGuestNote] = useState('');
+  const [priceChangedNotice, setPriceChangedNotice] = useState('');
   const [quoteState, setQuoteState] = useState<{ key: string; value: ApiBookingQuote } | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const [error, setError] = useState('');
@@ -108,14 +110,25 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
     locked.current = true;
     setBusy(true);
     setError('');
+    setPriceChangedNotice('');
     try {
-      const created = await stayApi.createBooking(request, token);
+      const created = await stayApi.createBooking({ ...request, expectedTotalPrice: quote.totalPrice }, token);
       heldBookingId.current = created.id;
       if (!focused.current) return;
       notify('Đã tạo đơn giữ phòng. Bạn có thể xem hướng dẫn thanh toán.');
       void refreshBookings().catch(() => {});
       router.replace(bookingPath('checkout', created.id) as never);
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 409) {
+        locked.current = false;
+        setBusy(false);
+        setPriceChangedNotice(
+          'Giá phòng hoặc điều kiện ưu đãi vừa thay đổi. Hệ thống đang cập nhật lại báo giá mới — vui lòng kiểm tra lại tổng tiền trước khi xác nhận.',
+        );
+        notify('Giá vừa thay đổi, đã làm mới báo giá.');
+        setRevision((value) => value + 1);
+        return;
+      }
       const unknown = failure instanceof ApiError && (failure.status === 0 || failure.status >= 500);
       setUncertain(unknown);
       setError(unknown ? 'Chưa nhận được kết quả giữ phòng. Kiểm tra danh sách đơn trước khi đặt lại.'
@@ -154,10 +167,28 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
           <View style={styles.totalLine}><Text style={styles.totalLabel}>Tổng thanh toán</Text><Text style={styles.totalValue}>{amount}</Text></View>
           {!quote && !quoteError && <ActivityIndicator accessibilityLabel="Đang lấy báo giá" color={COLORS.primary} />}
         </> : <Text style={styles.methodSubtitle}>Chọn phòng và ngày ở trước khi thanh toán.</Text>}
+        {!!priceChangedNotice && <Text accessibilityRole="alert" style={[styles.failedText, { color: COLORS.accentOrange }]}>{priceChangedNotice}</Text>}
         {!!error && <Text accessibilityRole="alert" style={styles.failedText}>{error}</Text>}
         {!!error && !room && !uncertain && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
           <Text style={styles.chooseMethodText}>Kiểm tra lại phòng</Text></Pressable>}
       </View>
+      {user && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 16 }]}>
+        <Text style={styles.summaryTitle}>Thông tin khách đặt phòng</Text>
+        <View style={styles.line}><Text style={styles.lineLabel}>Họ và tên</Text><Text style={styles.stayName}>{user.fullName || 'Chưa cập nhật'}</Text></View>
+        <View style={styles.line}><Text style={styles.lineLabel}>Email nhận xác nhận</Text><Text style={styles.stayName}>{user.email}</Text></View>
+        <View style={styles.line}><Text style={styles.lineLabel}>Số điện thoại</Text><Text style={styles.stayName}>{user.phone?.trim() ? user.phone : 'Chưa cập nhật'}</Text></View>
+        <Pressable accessibilityRole="button" style={[styles.chooseMethodButton, { alignSelf: 'flex-start', paddingHorizontal: 0 }]} onPress={() => router.push('/(tabs)/profile')}>
+          <Text style={[styles.chooseMethodText, { color: COLORS.primary }]}>Cập nhật hồ sơ liên hệ →</Text>
+        </Pressable>
+        <Input
+          accessibilityLabel="Ghi chú liên hệ hoặc yêu cầu nhận phòng"
+          placeholder="Ghi chú thêm (giờ dự kiến đến, yêu cầu tầng/giường...)"
+          value={guestNote}
+          onChangeText={setGuestNote}
+          editable={!busy && !uncertain}
+          maxLength={240}
+        />
+      </View>}
       <Text style={styles.sectionTitle}>Mã giảm giá đối tác</Text>
       <Input accessibilityLabel="Mã giảm giá đối tác" placeholder="Nhập mã cho chỗ ở này" value={promotionCode}
         onChangeText={setPromotionCode} editable={!busy && !uncertain} autoCapitalize="characters" maxLength={40}

@@ -1,5 +1,6 @@
 package io.github.hienpham0344.stayfinder.pricecomparison.service;
 
+import io.github.hienpham0344.stayfinder.booking.service.BookingPolicy;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import io.github.hienpham0344.stayfinder.pricecomparison.dto.PriceComparisonResponse;
@@ -11,10 +12,12 @@ import io.github.hienpham0344.stayfinder.room.dto.RoomResponse;
 import io.github.hienpham0344.stayfinder.room.service.RoomService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.task.VirtualThreadTaskExecutor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -32,10 +35,17 @@ public class PriceComparisonService {
     private static final String PROVIDER_ERROR = "PROVIDER_ERROR";
     private final RoomService roomService;
     private final PriceProviderGateway providerGateway;
+    private final BookingPolicy bookingPolicy;
 
     public PriceComparisonService(RoomService roomService, PriceProviderGateway providerGateway) {
+        this(roomService, providerGateway, new BookingPolicy(Clock.systemUTC(), 15, "Asia/Ho_Chi_Minh", "12:00"));
+    }
+
+    @Autowired
+    public PriceComparisonService(RoomService roomService, PriceProviderGateway providerGateway, BookingPolicy bookingPolicy) {
         this.roomService = roomService;
         this.providerGateway = providerGateway;
+        this.bookingPolicy = bookingPolicy;
     }
 
     public PriceComparisonResponse compare(UUID accommodationId, UUID roomId, LocalDate checkIn,
@@ -54,22 +64,26 @@ public class PriceComparisonService {
         CompletableFuture<PriceQuoteResponse> booking = fetchAsync(PriceProvider.BOOKING, request, nights);
         CompletableFuture<PriceQuoteResponse> agoda = fetchAsync(PriceProvider.AGODA, request, nights);
         BigDecimal stayfinderTotal = room.price().multiply(BigDecimal.valueOf(nights));
+        boolean stayfinderRefundable = checkIn.isAfter(bookingPolicy.today());
         PriceQuoteResponse stayfinder = new PriceQuoteResponse(PriceProvider.STAYFINDER, AVAILABLE,
-                room.price(), BigDecimal.ZERO, stayfinderTotal, "VND", rooms, true, false, null,
+                room.price(), BigDecimal.ZERO, stayfinderTotal, "VND", rooms, stayfinderRefundable, false, null,
                 "Đặt trực tiếp với StayFinder");
         List<PriceQuoteResponse> quotes = List.of(stayfinder, booking.join(), agoda.join());
         BigDecimal bestTotal = quotes.stream()
-                .filter(quote -> AVAILABLE.equals(quote.status()))
+                .filter(quote -> AVAILABLE.equals(quote.status()) && quote.totalPrice() != null)
                 .map(PriceQuoteResponse::totalPrice)
                 .min(BigDecimal::compareTo)
-                .orElse(stayfinderTotal);
+                .orElse(null);
         List<PriceQuoteResponse> markedQuotes = quotes.stream()
-                .map(quote -> quote.withBestValue(AVAILABLE.equals(quote.status())
+                .map(quote -> quote.withBestValue(bestTotal != null
+                        && AVAILABLE.equals(quote.status())
+                        && quote.totalPrice() != null
                         && quote.totalPrice().compareTo(bestTotal) == 0))
                 .toList();
 
+        String mode = "LIVE".equals(providerGateway.dataMode()) ? "LIVE" : "SANDBOX";
         return new PriceComparisonResponse(accommodationId, roomId, availableRoom.accommodationName(), room.name(),
-                checkIn, checkOut, rooms, guests, nights, markedQuotes);
+                checkIn, checkOut, rooms, guests, nights, mode, markedQuotes);
     }
 
     private CompletableFuture<PriceQuoteResponse> fetchAsync(PriceProvider provider, ProviderQuoteRequest request,
@@ -102,7 +116,9 @@ public class PriceComparisonService {
         if (availableRooms == null || !"VND".equals(quote.currency()) || !Integer.valueOf(nights).equals(quote.nights())
                 || quote.pricePerNight() == null || quote.pricePerNight().signum() < 0
                 || quote.taxesAndFees() == null || quote.taxesAndFees().signum() < 0
-                || quote.totalPrice() == null || quote.totalPrice().signum() <= 0) {
+                || quote.totalPrice() == null || quote.totalPrice().signum() <= 0
+                || quote.pricePerNight().multiply(BigDecimal.valueOf(nights)).add(quote.taxesAndFees())
+                        .compareTo(quote.totalPrice()) != 0) {
             return providerError(provider);
         }
         return new PriceQuoteResponse(provider, AVAILABLE, quote.pricePerNight(), quote.taxesAndFees(),

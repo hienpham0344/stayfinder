@@ -7,10 +7,12 @@ import type {
   ManagementApplication,
   ManagementBooking,
   ManagementBookingDetail,
+  ManagementPropertyDetail,
   ManagementReview,
   ManagementRoom,
   ManagementStatistics,
-} from './api';
+} from './api.ts';
+import './demoAdminOpsApi.ts';
 
 const PAGE_SIZE = 20;
 
@@ -385,7 +387,7 @@ function computeStatistics(multiplier = 1): ManagementStatistics {
 export const demoManagementApi = {
   // Admin demo APIs
   async adminStatistics(): Promise<ManagementStatistics> {
-    return computeStatistics(3);
+    return computeStatistics(1);
   },
   async adminUsers(page = 0, role?: string): Promise<ApiPage<ManagementAccount>> {
     const filtered = role ? accounts.filter((item) => item.role === role) : accounts;
@@ -417,6 +419,22 @@ export const demoManagementApi = {
     const filtered = status ? accommodations.filter((item) => item.status === status) : accommodations;
     return paginate(filtered, page);
   },
+  async adminAccommodationDetail(id: string): Promise<ManagementPropertyDetail> {
+    const target = accommodations.find((item) => item.id === id);
+    if (!target) throw new Error('Không tìm thấy chỗ nghỉ.');
+    return {
+      accommodation: { ...target },
+      imageUrls: [
+        'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80',
+        'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80',
+      ],
+      featureIds: ['wifi', 'pool', 'breakfast'],
+    };
+  },
+  async adminAccommodationRooms(id: string, page = 0): Promise<ApiPage<ManagementRoom>> {
+    const filtered = rooms.filter((item) => item.accommodationId === id);
+    return paginate(filtered, page);
+  },
   async adminModerateAccommodation(id: string, request: { status: string; reason: string; version: number }): Promise<ManagementAccommodation> {
     const target = accommodations.find((item) => item.id === id);
     if (!target) throw new Error('Không tìm thấy chỗ nghỉ.');
@@ -424,8 +442,9 @@ export const demoManagementApi = {
     target.version += 1;
     return { ...target };
   },
-  async adminReviews(page = 0): Promise<ApiPage<ManagementReview>> {
-    return paginate(reviews, page);
+  async adminReviews(page = 0, hidden?: boolean): Promise<ApiPage<ManagementReview>> {
+    const filtered = hidden === undefined ? reviews : reviews.filter((item) => item.hidden === hidden);
+    return paginate(filtered, page);
   },
   async adminModerateReview(id: string, request: { hidden: boolean; reason: string; version: number }): Promise<ManagementReview> {
     const target = reviews.find((item) => item.id === id);

@@ -97,7 +97,11 @@ public class BookingServiceImpl implements BookingService {
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
         BookingContext context = context(request, true);
+        UUID userId = CurrentUser.require().id();
         AccommodationBookingView accommodation = context.accommodation();
+        if (accommodation.partnerId() != null && accommodation.partnerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Partners cannot book their own accommodation");
+        }
         RoomBookingView room = context.room();
         BigDecimal subtotal = context.subtotal();
 
@@ -114,20 +118,30 @@ public class BookingServiceImpl implements BookingService {
         roomSnapshot.setDescription(room.description());
         roomSnapshot = roomSnapshotRepository.save(roomSnapshot);
 
+        java.time.Instant now = policy.now();
+        java.time.Instant expiresAt = policy.newExpiry();
+        if (!expiresAt.isAfter(now)) {
+            throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
+        }
+
         Booking booking = new Booking();
-        booking.setUserId(CurrentUser.require().id());
+        booking.setUserId(userId);
         booking.setSubtotal(subtotal);
         booking.setTotalPrice(subtotal);
         booking.setStatus(BookingStatus.PENDING);
-        booking.setCreatedAt(policy.now());
-        booking.setExpiresAt(policy.newExpiry());
+        booking.setCreatedAt(now);
+        booking.setExpiresAt(expiresAt);
         booking = bookingRepository.save(booking);
         PromotionDtos.Discount promotion = BookingPromotions.normalize(request.promotionCode()).isEmpty()
                 ? PromotionDtos.Discount.none()
-                : promotions.reserve(accommodation.id(), request.promotionCode(), booking.getId(), subtotal, booking.getExpiresAt());
+                : promotions.reserve(accommodation.id(), request.promotionCode(), userId, booking.getId(), subtotal, booking.getExpiresAt());
         RewardDtos.Discount reward = request.voucherId() == null ? RewardDtos.Discount.none()
                 : rewards.reserve(request.voucherId(), booking.getUserId(), booking.getId(), subtotal, booking.getExpiresAt());
         BookingQuoteResponse price = BookingPricing.calculate(subtotal, promotion, reward);
+        if (request.expectedTotalPrice() != null && price.totalPrice().compareTo(request.expectedTotalPrice()) != 0) {
+            throw new BusinessException(ErrorCode.CONCURRENT_UPDATE,
+                    "Room or offer price has changed; please refresh the quote and try again");
+        }
         booking.setPromotionId(promotion.promotionId()); booking.setPromotionCode(promotion.code());
         booking.setPromotionPolicy(promotion.policy()); booking.setPromotionDiscountAmount(promotion.amount());
         booking.setVoucherId(reward.voucherId()); booking.setVoucherPolicy(reward.policy());
@@ -153,10 +167,16 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findOwnedForPaymentUpdate(id, CurrentUser.require().id())
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         if (booking.getStatus() == BookingStatus.CANCELLED) return toResponse(booking);
-        if (booking.getStatus() != BookingStatus.PENDING) throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
-        String reason = policy.expired(booking) ? "EXPIRED" : "USER_CANCELLED";
-        lifecycle.cancelLocked(booking, reason);
-        return toResponse(booking);
+        if (booking.getStatus() == BookingStatus.PENDING) {
+            String reason = policy.expired(booking) ? "EXPIRED" : "USER_CANCELLED";
+            lifecycle.cancelLocked(booking, reason);
+            return toResponse(booking);
+        }
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            lifecycle.cancelConfirmedLocked(booking);
+            return toResponse(booking);
+        }
+        throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
     }
 
     private Booking owned(UUID id) {
@@ -207,8 +227,11 @@ public class BookingServiceImpl implements BookingService {
     public BookingQuoteResponse quote(CreateBookingRequest request) {
         BookingContext context = context(request, false);
         UUID userId = CurrentUser.require().id();
+        if (context.accommodation().partnerId() != null && context.accommodation().partnerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Partners cannot book their own accommodation");
+        }
         PromotionDtos.Discount promotion = BookingPromotions.normalize(request.promotionCode()).isEmpty()
-                ? PromotionDtos.Discount.none() : promotions.preview(request.accommodationId(), request.promotionCode(), context.subtotal());
+                ? PromotionDtos.Discount.none() : promotions.preview(request.accommodationId(), request.promotionCode(), userId, context.subtotal());
         RewardDtos.Discount reward = request.voucherId() == null ? RewardDtos.Discount.none()
                 : rewards.preview(request.voucherId(), userId, context.subtotal());
         return BookingPricing.calculate(context.subtotal(), promotion, reward);

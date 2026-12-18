@@ -14,7 +14,7 @@ import java.util.UUID;
 @Getter @Setter @NoArgsConstructor
 public class PaymentCaseEvent {
     @Id @GeneratedValue(strategy=GenerationType.UUID) private UUID id;
-    @Column(name="transfer_id",nullable=false) private UUID transferId;
+    @Column(name="transfer_id") private UUID transferId;
     @Column(name="anomaly_id") private UUID anomalyId;
     @Column(name="refund_id") private UUID refundId;
     @Column(name="actor_id") private UUID actorId;

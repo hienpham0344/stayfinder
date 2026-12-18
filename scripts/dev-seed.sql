@@ -64,10 +64,15 @@ VALUES
   ('de000000-0000-4000-8000-000000000206', 'de000000-0000-4000-8000-000000000102', 'de000000-0000-4000-8000-000000000022', 'Premium Suite 201', 1800000, 'Phòng mẫu cho 4 khách.', 'available', 4, now())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.images (id, accommodation_id, url) VALUES
-  ('de000000-0000-4000-8000-000000000301', 'de000000-0000-4000-8000-000000000101', 'http://127.0.0.1:49518/assets/room.jpg'),
-  ('de000000-0000-4000-8000-000000000302', 'de000000-0000-4000-8000-000000000102', 'http://127.0.0.1:49518/assets/suite.jpg')
-ON CONFLICT (id) DO NOTHING;
+-- Use valid HTTPS cover URLs so Partner property edits pass strict HTTPS validation everywhere
+-- (including LAN mobile devices and strict validation mode), upgrading legacy loopback asset URLs.
+INSERT INTO public.images AS img (id, accommodation_id, url) VALUES
+  ('de000000-0000-4000-8000-000000000301', 'de000000-0000-4000-8000-000000000101', 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80'),
+  ('de000000-0000-4000-8000-000000000302', 'de000000-0000-4000-8000-000000000102', 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80')
+ON CONFLICT (id) DO UPDATE
+SET url = EXCLUDED.url
+WHERE img.url LIKE 'http://127.0.0.1:49518/assets/%';
+
 INSERT INTO public.accommodation_features (accommodation_id, features_id) VALUES
   ('de000000-0000-4000-8000-000000000101', 'de000000-0000-4000-8000-000000000031'),
   ('de000000-0000-4000-8000-000000000102', 'de000000-0000-4000-8000-000000000031'),
@@ -121,4 +126,43 @@ INSERT INTO public.payments (id, booking_id, amount, status, created_at)
 VALUES ('de000000-0000-4000-8000-000000000505', 'de000000-0000-4000-8000-000000000503', 2000000,
         'success', CURRENT_DATE - 11)
 ON CONFLICT (id) DO NOTHING;
+
+-- Credit 2,000 earned loyalty points (1 point per 1,000 VND on the 2,000,000 VND completed stay)
+-- with a matching reward_ledger entry once, preserving any subsequent redemptions or earnings.
+WITH seeded_reward AS (
+  INSERT INTO public.reward_ledger
+    (id, user_id, delta, balance_after, source_type, source_id, idempotency_key, created_at)
+  SELECT
+    'de000000-0000-4000-8000-000000000506'::uuid,
+    b.user_id,
+    2000,
+    COALESCE(u.loyalty_points, 0) + 2000,
+    'COMPLETED',
+    b.id,
+    'COMPLETED:' || b.id::text,
+    b.created_at + interval '3 days'
+  FROM public.bookings b
+  JOIN public.users u ON u.id = b.user_id
+  WHERE b.id = 'de000000-0000-4000-8000-000000000503'::uuid
+    AND NOT EXISTS (
+      SELECT 1 FROM public.reward_ledger l
+      WHERE l.user_id = b.user_id
+        AND l.idempotency_key = 'COMPLETED:' || b.id::text
+    )
+  ON CONFLICT (user_id, idempotency_key) DO NOTHING
+  RETURNING user_id, delta
+)
+UPDATE public.users AS u
+SET loyalty_points = u.loyalty_points + seeded_reward.delta
+FROM seeded_reward
+WHERE u.id = seeded_reward.user_id;
+
+-- Seed an accessible 1,000-point / 100,000 VND demo reward catalog tier alongside migration defaults
+-- so demo presenters can redeem a meaningful voucher immediately with customer.demo@stayfinder.local.
+INSERT INTO public.reward_catalog
+  (id, name, points_cost, discount_amount, min_spend, validity_days, enabled, created_at)
+VALUES
+  ('de000000-0000-4000-8000-000000000507', 'Voucher khách thân thiết 100.000 ₫', 1000, 100000, 500000, 90, true, now())
+ON CONFLICT (id) DO NOTHING;
+
 COMMIT;

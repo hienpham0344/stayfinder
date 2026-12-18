@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { ApiError, stayApi, type ApiBooking, type ApiPayment } from '../../services/api';
 import { reservationStatus } from '../../utils/liveCheckout';
 
 const POLL_INTERVAL_MS = 5000;
+
+export function shouldContinueBookingPoll(
+  status: string,
+  expiresAt: string | null,
+  checkStartedAt: number,
+  postExpiryChecked: boolean,
+): { repeat: boolean; nextPostExpiryChecked: boolean; delayMs: number } {
+  if (status !== 'PENDING') return { repeat: false, nextPostExpiryChecked: postExpiryChecked, delayMs: POLL_INTERVAL_MS };
+  if (!expiresAt) return { repeat: true, nextPostExpiryChecked: postExpiryChecked, delayMs: POLL_INTERVAL_MS };
+  const deadlineMs = Date.parse(expiresAt);
+  if (!Number.isFinite(deadlineMs)) return { repeat: true, nextPostExpiryChecked: postExpiryChecked, delayMs: POLL_INTERVAL_MS };
+  if (checkStartedAt >= deadlineMs) {
+    // This check already ran at/after expiry; stop infinite polling.
+    return { repeat: false, nextPostExpiryChecked: true, delayMs: POLL_INTERVAL_MS };
+  }
+  const remaining = deadlineMs - Date.now();
+  if (remaining <= 0) {
+    if (postExpiryChecked) return { repeat: false, nextPostExpiryChecked: true, delayMs: POLL_INTERVAL_MS };
+    return { repeat: true, nextPostExpiryChecked: true, delayMs: 500 };
+  }
+  return { repeat: true, nextPostExpiryChecked: false, delayMs: Math.min(POLL_INTERVAL_MS, Math.max(500, remaining + 250)) };
+}
 
 export function useBookingStatus(id: string, token: string, withPayment: boolean) {
   const [booking, setBooking] = useState<ApiBooking | null>(null);
@@ -20,18 +43,29 @@ export function useBookingStatus(id: string, token: string, withPayment: boolean
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let foreground = (AppState.currentState ?? 'active') === 'active';
+    let inFlight = false;
+    let postExpiryChecked = false;
+    let keepPolling = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setCheckedPayment(false);
     setNow(Date.now());
     async function check() {
+      if (!active || !foreground || inFlight) return;
+      inFlight = true;
+      const checkStartedAt = Date.now();
       let repeat = true;
+      let nextDelay = POLL_INTERVAL_MS;
       try {
         const current = await stayApi.booking(id, token);
         if (!active) return;
         if (current.id !== id) throw new Error('Mã đơn trả về không khớp.');
         setBooking(current);
         setNow(Date.now());
-        repeat = current.status === 'PENDING';
+        const decision = shouldContinueBookingPoll(current.status, current.expiresAt, checkStartedAt, postExpiryChecked);
+        repeat = decision.repeat;
+        postExpiryChecked = decision.nextPostExpiryChecked;
+        nextDelay = decision.delayMs;
         if (withPayment && reservationStatus(current, Date.now()) === 'PENDING') {
           let pending: ApiPayment | null;
           try {
@@ -58,12 +92,28 @@ export function useBookingStatus(id: string, token: string, withPayment: boolean
           repeat = false;
         }
       } finally {
-        // The local hold deadline hides transfer instructions. Only the backend settles the booking.
-        if (active && repeat) timer = setTimeout(() => void check(), POLL_INTERVAL_MS);
+        inFlight = false;
+        keepPolling = repeat;
+        if (active && foreground && repeat) {
+          clearTimeout(timer);
+          timer = setTimeout(() => void check(), nextDelay);
+        }
       }
     }
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      const nextForeground = nextState === 'active';
+      if (nextForeground === foreground) return;
+      foreground = nextForeground;
+      if (!foreground) {
+        clearTimeout(timer);
+      } else if (active && keepPolling) {
+        clearTimeout(timer);
+        setNow(Date.now());
+        void check();
+      }
+    });
     void check();
-    return () => { active = false; clearTimeout(timer); };
+    return () => { active = false; clearTimeout(timer); sub.remove(); };
   }, [id, token, withPayment, revision]));
 
   useEffect(() => {

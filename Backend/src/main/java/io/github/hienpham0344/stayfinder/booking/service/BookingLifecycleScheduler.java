@@ -32,8 +32,8 @@ public class BookingLifecycleScheduler {
         if (quarantined>0) log.error("Booking lifecycle quarantined rows with expired final lease: count={}",quarantined);
         UUID token=UUID.randomUUID();
         Instant until=JobRetryPolicy.leaseUntil(now);
-        run(bookings.claimExpiredPending(now,until,token,JobRetryPolicy.MAX_ATTEMPTS,JobRetryPolicy.BATCH_SIZE),token,"expire",lifecycle::expire);
-        run(bookings.claimCompletable(now,policy.completedThrough(),until,token,JobRetryPolicy.MAX_ATTEMPTS,JobRetryPolicy.BATCH_SIZE),token,"complete",lifecycle::complete);
+        run(bookings.claimExpiredPending(now,until,token,JobRetryPolicy.MAX_ATTEMPTS,JobRetryPolicy.BATCH_SIZE),token,"expire",id -> lifecycle.expire(id, token));
+        run(bookings.claimCompletable(now,policy.completedThrough(),until,token,JobRetryPolicy.MAX_ATTEMPTS,JobRetryPolicy.BATCH_SIZE),token,"complete",id -> lifecycle.complete(id, token));
     }
     private void run(List<LifecycleClaim> claims,UUID token,String operation,Predicate<UUID> action) {
         for (LifecycleClaim claim : claims) {
