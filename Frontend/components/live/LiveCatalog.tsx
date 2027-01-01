@@ -33,7 +33,9 @@ function backToStays() {
   else router.replace('/search');
 }
 
+
 function StayReviews({ id }: { id: string }) {
+  const {token} = useLiveState();
   const load = useCallback((page: number) => stayApi.reviews(id, { page }), [id]);
   const reviews = useCatalogPages(id, load);
   return <View style={[detailUi.reviewsSection, sectionStyles.gap]}>
@@ -42,6 +44,7 @@ function StayReviews({ id }: { id: string }) {
       <View style={detailUi.reviewLine}><Star size={16} fill={COLORS.accentOrange} color={COLORS.accentOrange} />
         <Text style={detailUi.ratingText}>{review.rating}/5</Text></View>
       {!!review.comment && <Text style={detailUi.description}>{review.comment}</Text>}
+      {!!token && <LiveButton secondary title="Báo cáo đánh giá" onPress={() => router.push({pathname:'/support',params:{kind:'REVIEW',targetId:review.id}})} />}
       {!!review.reply && <View style={{ borderLeftWidth: 2, borderLeftColor: COLORS.borderControl, paddingLeft: 12, gap: 4 }}>
         <Text style={detailUi.ratingText}>Phản hồi từ chỗ ở</Text>
         <Text style={detailUi.description}>{review.reply}</Text>
@@ -172,6 +175,7 @@ function StayDetail({ id, party, preferredId }: StayProps) {
             <View style={detailUi.compareCopy}><Text style={detailUi.compareTitle}>Xem phòng trống</Text><Text style={detailUi.compareSubtitle}>Chọn phòng hoặc đổi ngày ở</Text></View><ChevronRight size={19} color={COLORS.primary} />
           </Pressable>
         </View>
+        {!!token && <LiveButton secondary title="Báo cáo chỗ nghỉ" onPress={() => router.push({pathname:'/support',params:{kind:'PROPERTY',targetId:id}})} />}
         <StayReviews id={id} />
       </View>
     </ScrollView>

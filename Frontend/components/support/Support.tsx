@@ -157,7 +157,7 @@ function Thread({ api, route, admin, chat, created }: {
     </> : <>
       <Text style={s.subject}>Bạn cần hỗ trợ về vấn đề gì?</Text>
       <View style={s.row}>
-        {(['HELP','DISPUTE'] as Kind[]).map(key => <Button key={key} active={kind === key}
+        {(Object.keys(kinds) as Kind[]).map(key => <Button key={key} active={kind === key}
           disabled={sending} label={kinds[key]} action={() => select(key)} />)}
       </View>
       {field('Tiêu đề', subject, subjectChanged)}

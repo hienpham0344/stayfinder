@@ -63,8 +63,8 @@ public class SupportService {
         boolean valid = switch (request.kind()) {
             case HELP -> target == null;
             case DISPUTE -> booking != null && target == null;
-            case PROPERTY -> false;
-            case REVIEW -> false;
+            case PROPERTY -> target != null && repository.property(target, booking, admin);
+            case REVIEW -> target != null && repository.review(target, booking, admin);
         };
         if (!valid) throw new BusinessException(VALIDATION_ERROR);
         String evidence = evidence(request.evidenceUrl());
