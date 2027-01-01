@@ -141,6 +141,7 @@ class PostgresRaceIntegrationTest {
         assertEquals(200, signedWebhook(webhook(payment.path("paymentCode").asText(), 200000, 5001)).getResponse().getStatus());
         assertEquals("confirmed", status(booking));
         clock.set(Instant.parse("2027-01-04T05:00:00Z"));
+        jdbc.update("update booking_details set stay_status='OUT' where booking_id=?", booking);
         concurrent(4, () -> lifecycle.complete(booking)); // concurrent completion: still one transition
         assertEquals("completed", status(booking));
         assertEquals(1, jdbc.queryForObject("select count(*) from booking_reward_outbox where booking_id=? and status='PENDING'", Integer.class, booking));
@@ -180,14 +181,20 @@ class PostgresRaceIntegrationTest {
     }
 
     @Test
-    void h1_overpaymentConfirmsAndOpensOverpaidCaseWhileLateAfterResaleDoesNotReconfirm() throws Exception {
+    void h1_overpaymentStaysPendingAndOpensOverpaidCaseWhileLateAfterResaleDoesNotReconfirm() throws Exception {
         UUID over = book(USER, ROOM, "2027-01-02", "2027-01-04");
         JsonNode p1 = ok(post("/api/bookings/" + over + "/payments"), USER);
         assertEquals(200, signedWebhook(webhook(p1.path("paymentCode").asText(), 250000, 7001)).getResponse().getStatus());
-        assertEquals("confirmed", status(over));
+        assertEquals("pending", status(over));
+        assertEquals("pending", jdbc.queryForObject("select status from payments where booking_id=?", String.class, over));
+        assertEquals(200, signedWebhook(webhook(p1.path("paymentCode").asText(), 250000, 7001)).getResponse().getStatus());
         Map<String, Object> overCase = jdbc.queryForMap("select case_reason,refund_due_amount,case_status from payment_anomalies where booking_id=?", over);
         assertEquals("OVERPAID", overCase.get("case_reason"));
-        assertEquals(50000L, ((Number) overCase.get("refund_due_amount")).longValue());
+        assertEquals(250000L, ((Number) overCase.get("refund_due_amount")).longValue());
+
+        // Only a separate exact transfer can confirm the hold.
+        assertEquals(200, signedWebhook(webhook(p1.path("paymentCode").asText(), 200000, 7003)).getResponse().getStatus());
+        assertEquals("confirmed", status(over));
 
         UUID late = book(OTHER, ROOM, "2027-03-02", "2027-03-04");
         JsonNode p2 = ok(post("/api/bookings/" + late + "/payments"), OTHER);

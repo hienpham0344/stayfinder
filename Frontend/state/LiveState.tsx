@@ -27,7 +27,7 @@ function setSharedOfflineDemoRole(next: DemoRoleChoice) {
   demoRoleListeners.forEach((listener) => listener(next));
 }
 
-type TripDraft = { accommodationId: string; roomId: string; checkIn: string; checkOut: string; guests: number };
+type TripDraft = { roomIds?: string[]; accommodationId: string; roomId: string; checkIn: string; checkOut: string; guests: number };
 type LiveStateValue = {
   user: ApiUser | null; token: string | null; isHydrating: boolean;
   isOfflineDemo?: boolean; demoRole?: DemoRoleChoice; setDemoRole?: (role: DemoRoleChoice) => void;

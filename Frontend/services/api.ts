@@ -177,6 +177,7 @@ export type ApiRoom = {
   capacity?: number;
 };
 export type ApiBookingDetail = {
+  stayStatus?: 'EXPECTED' | 'IN' | 'OUT' | 'ABSENT' | 'CANCELLED'; netAmount?: number | null;
   id: string; roomSnapshotId: string; checkInDate: string; checkOutDate: string;
   quantity: number; guests?: number | null; subtotal: number; accommodationId: string | null;
   accommodationName: string | null; roomId: string | null; roomName: string | null;
@@ -207,8 +208,8 @@ export type ApiRewardVoucher = {
   status: string; expiresAt: string; bookingId?: string | null; reservedUntil?: string | null;
 };
 
-export type BookingRequest = {
-  accommodationId: string; roomId: string; checkIn: string; checkOut: string;
+export type BookingRequest = ({ roomId: string; roomIds?: never } | { roomIds: string[]; roomId?: never }) & {
+  accommodationId: string; checkIn: string; checkOut: string;
   quantity: number; guests: number; voucherId?: string; promotionCode?: string;
   expectedTotalPrice?: number;
 };

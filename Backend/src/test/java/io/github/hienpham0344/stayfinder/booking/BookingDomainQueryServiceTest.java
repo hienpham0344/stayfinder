@@ -9,10 +9,13 @@ import io.github.hienpham0344.stayfinder.booking.service.BookingDomainQueryServi
 import io.github.hienpham0344.stayfinder.common.enums.BookingStatus;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
@@ -22,6 +25,20 @@ class BookingDomainQueryServiceTest {
     private final AccommodationLookup accommodations = mock(AccommodationLookup.class);
     private final BookingDomainQueryService service = new BookingDomainQueryService(bookings, details, accommodations,
             new io.github.hienpham0344.stayfinder.booking.service.BookingPolicy(java.time.Clock.systemUTC(),15,"Asia/Ho_Chi_Minh","12:00"));
+
+    @Test
+    void activeChangeHoldsBlockBothSingleRoomAndGroupBookings() {
+        UUID booked = UUID.randomUUID(), held = UUID.randomUUID(), free = UUID.randomUUID();
+        List<UUID> ids = List.of(booked, held, free);
+        LocalDate start = LocalDate.of(2027, 4, 1), end = start.plusDays(1);
+        when(details.findActiveOverlappingRoomIds(eq(ids), eq(start), eq(end), eq(BookingStatus.CONFIRMED),
+                eq(BookingStatus.PENDING), any(), any())).thenReturn(List.of(booked));
+        when(details.findHeldRoomIds(eq(ids), eq(start), eq(end), any())).thenReturn(List.of(held));
+        when(details.findHeldRoomIds(eq(List.of(held)), eq(start), eq(end), any())).thenReturn(List.of(held));
+
+        assertTrue(service.hasOverlap(held, start, end));
+        assertEquals(Set.of(booked, held), service.overlappingRoomIds(ids, start, end));
+    }
 
     @Test
     void completedBookingMatchesAccommodationThroughItsSnapshot() {

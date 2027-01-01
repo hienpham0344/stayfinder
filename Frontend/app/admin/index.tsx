@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import { AppText as Text } from '../../components/ui/AppText';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -26,6 +27,7 @@ export default function AdminOverviewScreen() {
     <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Tổng quan hệ thống</Text>
+        <Link href="/admin/settlements" style={styles.link}>Đối soát đối tác</Link>
         {!!token && (
           <Pressable accessibilityRole="button" disabled={loading || refreshing} onPress={refresh}>
             <Text style={styles.link}>{error ? 'Thử lại' : 'Làm mới'}</Text>
