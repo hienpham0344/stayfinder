@@ -22,17 +22,19 @@ function RootNavigator() {
   const segments = useSegments();
   const firstSegment = segments[0] as string | undefined;
   const isDashboard = firstSegment === 'admin' || firstSegment === 'partner';
+  const isAuth = firstSegment === 'auth';
+  const isLightSurface = isDashboard || isAuth;
 
   return (
-    <View dataSet={{ theme: isDashboard ? 'light' : 'dark' }} style={{ flex: 1, backgroundColor: isDashboard ? (firstSegment === 'admin' ? '#F9FAFB' : '#F8FAFC') : COLORS.canvas }}>
-      <StatusBar style={isDashboard ? 'dark' : 'light'} />
+    <View dataSet={{ theme: isLightSurface ? 'light' : 'dark' }} style={{ flex: 1, backgroundColor: isAuth ? '#F8F6F2' : isDashboard ? (firstSegment === 'admin' ? '#F9FAFB' : '#F8FAFC') : COLORS.canvas }}>
+      <StatusBar style={isLightSurface ? 'dark' : 'light'} />
       <View
         style={{
           flex: 1,
           width: '100%',
           maxWidth: !isDashboard ? 600 : undefined,
           alignSelf: 'center',
-          backgroundColor: isDashboard ? 'transparent' : COLORS.bgMain,
+          backgroundColor: isAuth ? '#F8F6F2' : isDashboard ? 'transparent' : COLORS.bgMain,
         }}
       >
         <Stack
@@ -40,7 +42,7 @@ function RootNavigator() {
           screenOptions={{
             headerShown: false,
             animation: reduced ? 'none' : 'default',
-            contentStyle: { backgroundColor: isDashboard ? 'transparent' : COLORS.bgMain },
+            contentStyle: { backgroundColor: isAuth ? '#F8F6F2' : isDashboard ? 'transparent' : COLORS.bgMain },
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -56,6 +58,7 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
+    'DMSerifDisplay-Regular': { uri: require('../assets/fonts/DMSerifDisplay-Regular.ttf'), display: FontDisplay.SWAP },
     'PlusJakartaSans-Regular': { uri: require('../assets/fonts/PlusJakartaSans-Regular.ttf'), display: FontDisplay.SWAP },
     'PlusJakartaSans-Medium': { uri: require('../assets/fonts/PlusJakartaSans-Medium.ttf'), display: FontDisplay.SWAP },
     'PlusJakartaSans-SemiBold': { uri: require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'), display: FontDisplay.SWAP },

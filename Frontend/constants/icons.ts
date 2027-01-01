@@ -62,6 +62,7 @@ export { default as Tag } from 'lucide-react-native/icons/tag';
 export { default as MessageSquare } from 'lucide-react-native/icons/message-square';
 export { default as TrendingUp } from 'lucide-react-native/icons/trending-up';
 export { default as Eye } from 'lucide-react-native/icons/eye';
+export { default as EyeOff } from 'lucide-react-native/icons/eye-off';
 export { default as Lock } from 'lucide-react-native/icons/lock';
 export { default as Unlock } from 'lucide-react-native/icons/lock-open';
 export { default as Filter } from 'lucide-react-native/icons/funnel';
