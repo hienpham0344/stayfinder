@@ -23,6 +23,8 @@ import java.util.UUID;
 
 @Service
 public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
+    @Autowired private io.github.hienpham0344.stayfinder.booking.repository.ChangeRepository changes;
+    @Autowired private BookingChangeService changeService;
     private final BookingRepository repository;
     private final BookingPolicy policy;
     private final BookingRewards rewards;
@@ -61,7 +63,11 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
     @Transactional public void confirm(UUID id) {
         lockRooms(id, true);
         Booking booking = repository.findForPaymentUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        if (booking.getStatus()==BookingStatus.CONFIRMED || booking.getStatus()==BookingStatus.COMPLETED) return;
+        if (booking.getStatus()==BookingStatus.CONFIRMED) {
+            if (changeService!=null) changeService.paid(booking);
+            return;
+        }
+        if (booking.getStatus()==BookingStatus.COMPLETED) return;
         if (booking.getStatus()!=BookingStatus.PENDING || policy.expired(booking)) throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
         promotions.consume(id, booking.getPromotionId());
         rewards.consume(id, booking.getVoucherId());
@@ -84,7 +90,10 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
                 maxGuestsByRoomId.merge(snap.getRoomId(), guests, Math::max);
             }
         }
-        snapshotById.values().stream().map(RoomSnapshot::getRoomId).filter(java.util.Objects::nonNull).distinct().sorted()
+        snapshotById.values().forEach(snapshot -> { if (snapshot.getRoomId()!=null) maxGuestsByRoomId.putIfAbsent(snapshot.getRoomId(),1); });
+        if (changes!=null) changes.active(bookingId,policy.now()).ifPresent(h ->
+                maxGuestsByRoomId.putIfAbsent(h.roomId(),1));
+        maxGuestsByRoomId.keySet().stream().sorted()
                 .forEach(roomId -> {
                     Optional<RoomBookingView> locked = rooms.findBookingViewForUpdate(roomId);
                     if (!enforceAvailability) return;
@@ -98,5 +107,10 @@ public class BookingPaymentOperationsImpl implements BookingPaymentOperations {
                     }
                 });
     }
-    private BookingPaymentView view(Booking b) { return new BookingPaymentView(b.getId(),b.getUserId(),b.getTotalPrice(),b.getStatus(),policy.expiresAt(b)); }
+    private BookingPaymentView view(Booking b) {
+        if (changes!=null && b.getStatus()==BookingStatus.CONFIRMED) {
+            var hold=changes.active(b.getId(),policy.now()).filter(h -> h.delta().signum()>0);
+            if (hold.isPresent()) return new BookingPaymentView(b.getId(),b.getUserId(),hold.get().delta(),BookingStatus.PENDING,hold.get().expires());
+        }
+        return new BookingPaymentView(b.getId(),b.getUserId(),b.getTotalPrice(),b.getStatus(),policy.expiresAt(b)); }
 }

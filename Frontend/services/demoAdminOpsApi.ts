@@ -102,27 +102,14 @@ const transfers: PaymentTransferView[] = [
   },
 ];
 
-const refunds: PaymentRefundView[] = [
-  {
-    id: 'ref-1001',
-    anomalyId: 'anom-1001',
-    amount: 8_200_000,
-    status: 'PENDING',
-    requestedBy: 'demo-admin-1',
-    refundReference: null,
-    settledAt: null,
-    version: 1,
-    createdAt: '2026-11-29T09:20:00Z',
-    updatedAt: null,
-  },
-];
+const refunds: PaymentRefundView[] = [];
 
 const events: PaymentCaseEventView[] = [
   {
     id: 'ev-1001',
     transferId: 'tr-1001',
     anomalyId: 'anom-1001',
-    refundId: 'ref-1001',
+    refundId: null,
     actorId: 'u-4',
     action: 'CASE_OPENED',
     previousStatus: null,
@@ -199,6 +186,63 @@ const auditLogs: AdminAuditLog[] = [
   },
 ];
 
+const refundRequests = new Map<string, { payload: string; refund: PaymentRefundView }>();
+
+function replayRefund(action: string, id: string, command: CreateRefundCommand) {
+  if (!command.requestId || !command.note.trim() || command.note.length > 1000) throw new Error('Thiếu mã yêu cầu hoặc ghi chú.');
+  const payload = JSON.stringify([action, id, command.expectedVersion, command.note, command.evidenceReference,
+    'refundReference' in command ? command.refundReference : null]);
+  const previous = refundRequests.get(command.requestId);
+  if (previous && previous.payload !== payload) throw new Error('Mã yêu cầu đã được sử dụng.');
+  return { payload, previous: previous?.refund };
+}
+
+function auditRefund(anomaly: PaymentAnomalyCaseView, refund: PaymentRefundView, action: string,
+                     previousStatus: string | null, command: CreateRefundCommand, payload: string) {
+  refundRequests.set(command.requestId, { payload, refund });
+  events.unshift({
+    id: command.requestId, transferId: anomaly.transferId, anomalyId: anomaly.id, refundId: refund.id,
+    actorId: 'demo-admin-1', action, previousStatus, newStatus: refund.status, resolutionNote: command.note.trim(),
+    evidenceReference: command.evidenceReference ?? null, relatedTransferId: null, paymentId: anomaly.paymentId,
+    refundReference: refund.refundReference, createdAt: refund.updatedAt ?? refund.createdAt,
+  });
+  return { ...refund };
+}
+
+const refundSteps = {
+  REFUND_APPROVED: ['REQUESTED', 'APPROVED'],
+  REFUND_TRANSFER_RECORDED: ['APPROVED', 'TRANSFER_RECORDED'],
+  REFUND_COMPLETED: ['TRANSFER_RECORDED', 'SUCCEEDED'],
+} as const;
+
+function advanceRefund(id: string, action: keyof typeof refundSteps, command: CreateRefundCommand & { refundReference?: string }) {
+  const { payload, previous } = replayRefund(action, id, command);
+  if (previous) return { ...previous };
+  const refund = refunds.find((item) => item.id === id);
+  const anomaly = anomalies.find((item) => item.id === refund?.anomalyId);
+  const [from, to] = refundSteps[action];
+  if (!refund || anomaly?.caseStatus !== 'REFUND_PENDING' || refund.status !== from || refund.version !== command.expectedVersion) {
+    throw new Error('Trạng thái hoàn tiền không hợp lệ. Vui lòng tải lại.');
+  }
+  const now = new Date().toISOString();
+  if (action === 'REFUND_TRANSFER_RECORDED') {
+    const reference = command.refundReference?.trim();
+    if (!reference || reference.length > 128 || refunds.some((item) => item.refundReference === reference)) {
+      throw new Error('Mã giao dịch không hợp lệ hoặc đã được sử dụng.');
+    }
+    refund.refundReference = reference;
+  } else if (action === 'REFUND_COMPLETED') {
+    if (command.refundReference?.trim() !== refund.refundReference) throw new Error('Sai mã giao dịch.');
+    refund.settledAt = now;
+    anomaly.caseStatus = 'REFUNDED';
+    anomaly.version += 1;
+  }
+  refund.status = to;
+  refund.updatedAt = now;
+  refund.version += 1;
+  return auditRefund(anomaly, refund, action, from, command, payload);
+}
+
 const demoAdminOpsAdapter: DemoAdminOpsAdapter = {
   async paymentAnomalies(page = 0, status?: string, reason?: string, bookingId?: string) {
     const filtered = anomalies.filter((item) =>
@@ -220,6 +264,7 @@ const demoAdminOpsAdapter: DemoAdminOpsAdapter = {
   async paymentAnomalyAction(id: string, command: CaseActionCommand) {
     const found = anomalies.find((item) => item.id === id);
     if (!found) throw new Error('Không tìm thấy hồ sơ bất thường.');
+    if (found.caseStatus !== 'OPEN') throw new Error('Hồ sơ không còn mở.');
     if (command.action === 'DISMISS' && found.refundDueAmount > 0) {
       throw new Error('Không thể bỏ qua hồ sơ đang có số tiền cần hoàn trả.');
     }
@@ -243,43 +288,40 @@ const demoAdminOpsAdapter: DemoAdminOpsAdapter = {
     const found = anomalies.find((item) => item.id === anomalyId);
     if (!found) throw new Error('Không tìm thấy hồ sơ bất thường.');
     const existing = refunds.find((item) => item.anomalyId === anomalyId);
-    if (existing) return { ...existing };
+    const { payload, previous } = replayRefund('REFUND_REQUESTED', anomalyId, command);
+    if (previous) return { ...previous };
+    if (existing || found.caseStatus !== 'OPEN' || found.refundDueAmount <= 0 || found.version !== command.expectedVersion) {
+      throw new Error('Không thể tạo yêu cầu hoàn tiền cho hồ sơ này.');
+    }
     const created: PaymentRefundView = {
       id: `ref-${Date.now()}`,
       anomalyId,
-      amount: found.refundDueAmount || found.amount,
-      status: 'PENDING',
+      amount: found.refundDueAmount,
+      status: 'REQUESTED',
       requestedBy: 'demo-admin-1',
-      refundReference: command.evidenceReference ?? null,
+      refundReference: null,
       settledAt: null,
-      version: 1,
+      version: 0,
       createdAt: new Date().toISOString(),
       updatedAt: null,
     };
     refunds.unshift(created);
     found.caseStatus = 'REFUND_PENDING';
     found.version += 1;
-    return { ...created };
+    return auditRefund(found, created, 'REFUND_REQUESTED', null, command, payload);
   },
   async paymentRefunds(page = 0, status?: string) {
     const filtered = status ? refunds.filter((item) => item.status === status) : refunds;
     return paginate(filtered, page);
   },
-  async completeRefund(refundId: string, command: CompleteRefundCommand) {
-    const found = refunds.find((item) => item.id === refundId);
-    if (!found) throw new Error('Không tìm thấy yêu cầu hoàn tiền.');
-    found.status = 'SUCCEEDED';
-    found.refundReference = command.refundReference;
-    found.settledAt = new Date().toISOString();
-    found.updatedAt = found.settledAt;
-    found.version += 1;
-    const anomaly = anomalies.find((item) => item.id === found.anomalyId);
-    if (anomaly) {
-      anomaly.refundDueAmount = 0;
-      anomaly.caseStatus = 'REFUNDED';
-      anomaly.version += 1;
-    }
-    return { ...found };
+  async approveRefund(id: string, command: CreateRefundCommand) {
+    return advanceRefund(id, 'REFUND_APPROVED', command);
+  },
+  async recordRefundTransfer(id: string, command: CompleteRefundCommand) {
+    return advanceRefund(id, 'REFUND_TRANSFER_RECORDED', command);
+  },
+  async completeRefund(id: string, command: CompleteRefundCommand) {
+    return advanceRefund(id, 'REFUND_COMPLETED', command);
   },
   async paymentTransfers(page = 0, disposition?: string, paymentCode?: string) {
     const filtered = transfers.filter((item) =>

@@ -6,6 +6,9 @@ import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseCommands.*;
 import io.github.hienpham0344.stayfinder.payment.entity.*;
 import io.github.hienpham0344.stayfinder.payment.repository.*;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentExceptionService;
+import io.github.hienpham0344.stayfinder.booking.service.ChangeRefundCompleted;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -127,32 +130,77 @@ class PaymentExceptionServiceTest {
     }
 
     @Test
-    void refundLifecycleCreatesPendingThenCompletesWithUniqueReference() {
+    void refundLifecycleRequiresEachStageAndReplaysCompletionOnce() {
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        ReflectionTestUtils.setField(service, "publisher", publisher);
+        anomaly.setBookingId(UUID.randomUUID());
         var refund = service.createRefund(anomaly.getId(), admin, new CreateRefundCommand(UUID.randomUUID(), 3, "refund it", "ticket-1"));
-        assertEquals(PaymentRefund.PENDING, refund.status());
+        assertEquals(PaymentRefund.REQUESTED, refund.status());
         assertEquals(BigDecimal.valueOf(400000), refund.amount());
         assertEquals(PaymentAnomaly.REFUND_PENDING, anomaly.getCaseStatus());
 
         PaymentRefund stored = new PaymentRefund();
         stored.setId(UUID.randomUUID()); stored.setAnomalyId(anomaly.getId()); stored.setAmount(refund.amount());
-        stored.setStatus(PaymentRefund.PENDING); stored.setVersion(0L); stored.setRequestedBy(admin);
+        stored.setStatus(PaymentRefund.REQUESTED); stored.setVersion(0L); stored.setRequestedBy(admin);
+        when(refunds.findForUpdate(stored.getId())).thenReturn(Optional.of(stored));
         when(refunds.findById(stored.getId())).thenReturn(Optional.of(stored));
 
+        UUID id = stored.getId();
+        var transfer = new CompleteRefundCommand(UUID.randomUUID(), 1, " BANK-2 ", "sent", null);
+        var premature = new CompleteRefundCommand(UUID.randomUUID(), 0, "BANK-2", "paid", null);
+        assertEquals(ErrorCode.PAYMENT_CASE_INVALID_STATE, assertThrows(BusinessException.class,
+                () -> service.completeRefund(id, admin, premature)).getErrorCode());
+        assertThrows(BusinessException.class, () -> service.recordRefundTransfer(id, admin, premature));
+        var approval = new CreateRefundCommand(UUID.randomUUID(), 0, "reviewed", null);
+        assertEquals(PaymentRefund.APPROVED, service.approveRefund(id, admin, approval).status());
+        stored.setVersion(1L);
+        assertEquals(ErrorCode.CONCURRENT_UPDATE, assertThrows(BusinessException.class,
+                () -> service.approveRefund(id, admin, new CreateRefundCommand(UUID.randomUUID(), 0, "stale", null))).getErrorCode());
         when(refunds.existsByRefundReference("BANK-1")).thenReturn(true);
-        assertEquals(ErrorCode.RESOURCE_CONFLICT, assertThrows(BusinessException.class, () -> service.completeRefund(stored.getId(), admin,
-                new CompleteRefundCommand(UUID.randomUUID(), 0, "BANK-1", "paid", null))).getErrorCode());
-        assertEquals(ErrorCode.CONCURRENT_UPDATE, assertThrows(BusinessException.class, () -> service.completeRefund(stored.getId(), admin,
-                new CompleteRefundCommand(UUID.randomUUID(), 5, "BANK-2", "paid", null))).getErrorCode());
-
-        var done = service.completeRefund(stored.getId(), admin, new CompleteRefundCommand(UUID.randomUUID(), 0, " BANK-2 ", "paid", null));
+        assertEquals(ErrorCode.RESOURCE_CONFLICT, assertThrows(BusinessException.class,
+                () -> service.recordRefundTransfer(id, admin,
+                        new CompleteRefundCommand(UUID.randomUUID(), 1, "BANK-1", "sent", null))).getErrorCode());
+        var recorded = service.recordRefundTransfer(id, admin, transfer);
+        assertEquals(PaymentRefund.TRANSFER_RECORDED, recorded.status());
+        assertEquals("BANK-2", recorded.refundReference());
+        assertNull(recorded.settledAt());
+        assertEquals(PaymentAnomaly.REFUND_PENDING, anomaly.getCaseStatus());
+        verifyNoInteractions(publisher);
+        stored.setVersion(2L);
+        assertEquals(ErrorCode.RESOURCE_CONFLICT, assertThrows(BusinessException.class,
+                () -> service.completeRefund(id, admin,
+                        new CompleteRefundCommand(UUID.randomUUID(), 2, "BANK-3", "paid", null))).getErrorCode());
+        var completion = new CompleteRefundCommand(UUID.randomUUID(), 2, "BANK-2", "paid", null);
+        var done = service.completeRefund(id, admin, completion);
         assertEquals(PaymentRefund.SUCCEEDED, done.status());
-        assertEquals("BANK-2", done.refundReference());
         assertEquals(PaymentAnomaly.REFUNDED, anomaly.getCaseStatus());
         assertNotNull(done.settledAt());
+        ArgumentCaptor<PaymentCaseEvent> audit = ArgumentCaptor.forClass(PaymentCaseEvent.class);
+        verify(events, times(4)).save(audit.capture());
+        assertEquals(List.of("REFUND_REQUESTED", "REFUND_APPROVED", "REFUND_TRANSFER_RECORDED", "REFUND_COMPLETED"),
+                audit.getAllValues().stream().map(PaymentCaseEvent::getAction).toList());
+        assertEquals("BANK-2", audit.getAllValues().get(2).getRefundReference());
+        when(events.findByRequestId(completion.requestId())).thenReturn(Optional.of(audit.getValue()));
+        stored.setVersion(3L);
+        assertEquals(PaymentRefund.SUCCEEDED, service.completeRefund(id, admin, completion).status());
+        assertEquals(ErrorCode.RESOURCE_CONFLICT, assertThrows(BusinessException.class,
+                () -> service.completeRefund(id, admin,
+                        new CompleteRefundCommand(completion.requestId(), 2, "BANK-2", "changed", null))).getErrorCode());
+        verify(publisher).publishEvent(new ChangeRefundCompleted(anomaly.getBookingId(), anomaly.getId()));
+        verify(events, times(4)).save(any());
     }
 
-    @Test
-    void identityConflictBlocksRefundAndFullRefundTransitionsPaymentToRefunded() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "BOOKING_CANCELLED_REFUND,400000,REFUNDED",
+            "BOOKING_CANCELLED_REFUND,500000,SUCCESS",
+            "BOOKING_STAY_REFUND,500000,SUCCESS",
+            "BOOKING_STAY_REFUND,400000,REFUNDED",
+            "OVERPAID,300000,SUCCESS"
+    })
+    void identityConflictBlocksRefundAndOnlyFullBookingRefundReversesPayment(
+            String reason, long paid, String expectedStatus) {
+        anomaly.setCaseReason(reason);
         PaymentRepository paymentRepo = mock(PaymentRepository.class);
         PaymentExceptionService withPayments = new PaymentExceptionService(
                 anomalies, transfers, projections, refunds, events, paymentRepo, Clock.fixed(now, ZoneOffset.UTC));
@@ -168,23 +216,29 @@ class PaymentExceptionServiceTest {
         anomaly.setPaymentId(paymentId);
         Payment payment = new Payment();
         payment.setId(paymentId);
-        payment.setAmount(BigDecimal.valueOf(400000));
+        payment.setAmount(BigDecimal.valueOf(paid));
         payment.setStatus(io.github.hienpham0344.stayfinder.common.enums.PaymentStatus.SUCCESS);
         when(paymentRepo.findForUpdate(paymentId)).thenReturn(Optional.of(payment));
         when(paymentRepo.saveAndFlush(any())).then(returnsFirstArg());
-        when(refunds.sumSucceededByPaymentId(paymentId)).thenReturn(BigDecimal.valueOf(400000));
+        when(refunds.sumSettledBookingRefunds(paymentId)).thenReturn(BigDecimal.valueOf(400000));
 
         var created = withPayments.createRefund(anomaly.getId(), admin,
                 new CreateRefundCommand(UUID.randomUUID(), 3, "approved refund", "EV-1"));
         PaymentRefund stored = new PaymentRefund();
         stored.setId(UUID.randomUUID()); stored.setAnomalyId(anomaly.getId()); stored.setAmount(created.amount());
-        stored.setStatus(PaymentRefund.PENDING); stored.setVersion(0L); stored.setRequestedBy(admin);
+        stored.setStatus(PaymentRefund.REQUESTED); stored.setVersion(0L); stored.setRequestedBy(admin);
+        when(refunds.findForUpdate(stored.getId())).thenReturn(Optional.of(stored));
         when(refunds.findById(stored.getId())).thenReturn(Optional.of(stored));
 
+        withPayments.approveRefund(stored.getId(), admin,
+                new CreateRefundCommand(UUID.randomUUID(), 0, "approved", null));
+        withPayments.recordRefundTransfer(stored.getId(), admin,
+                new CompleteRefundCommand(UUID.randomUUID(), 0, "REF-TX-99", "sent", null));
+        verifyNoInteractions(paymentRepo);
         withPayments.completeRefund(stored.getId(), admin,
                 new CompleteRefundCommand(UUID.randomUUID(), 0, "REF-TX-99", "refund settled", "EV-2"));
-        assertEquals(io.github.hienpham0344.stayfinder.common.enums.PaymentStatus.REFUNDED, payment.getStatus());
-        verify(paymentRepo).saveAndFlush(payment);
+        assertEquals(expectedStatus, payment.getStatus().name());
+        verify(paymentRepo, times("REFUNDED".equals(expectedStatus) ? 1 : 0)).saveAndFlush(payment);
     }
 
     @Test

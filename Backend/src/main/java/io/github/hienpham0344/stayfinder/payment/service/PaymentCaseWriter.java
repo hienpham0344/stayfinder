@@ -5,6 +5,8 @@ import io.github.hienpham0344.stayfinder.payment.entity.PaymentCaseEvent;
 import io.github.hienpham0344.stayfinder.payment.entity.PaymentIncomingTransfer;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentAnomalyRepository;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentCaseEventRepository;
+import io.github.hienpham0344.stayfinder.payment.repository.TransferCaseRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Opens an exception/refund case for a transfer inside the caller's transaction (one case per transfer). */
+/** Opens an exception/refund case for a transfer inside the caller's transaction (refund allocations may share a transfer). */
 @Component
 public class PaymentCaseWriter {
     private static final String IDENTITY_CONFLICT_DETECTED = "IDENTITY_CONFLICT_DETECTED";
@@ -22,15 +24,25 @@ public class PaymentCaseWriter {
     private final PaymentAnomalyRepository anomalies;
     private final PaymentCaseEventRepository events;
     private final Clock clock;
+    private final TransferCaseRepository transferCases;
+
+    @Autowired
+    public PaymentCaseWriter(PaymentAnomalyRepository anomalies, PaymentCaseEventRepository events, Clock clock,
+                             TransferCaseRepository transferCases) {
+        this.anomalies = anomalies;
+        this.events = events;
+        this.clock = clock;
+        this.transferCases = transferCases;
+    }
 
     public PaymentCaseWriter(PaymentAnomalyRepository anomalies, PaymentCaseEventRepository events, Clock clock) {
-        this.anomalies = anomalies; this.events = events; this.clock = clock;
+        this(anomalies, events, clock, anomalies::findByTransferId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentAnomaly open(PaymentIncomingTransfer transfer, String reason, UUID paymentId, UUID bookingId,
                                BigDecimal refundDue) {
-        PaymentAnomaly existing = anomalies.findByTransferId(transfer.getId()).orElse(null);
+        PaymentAnomaly existing = transferCases.findFirstByTransferIdOrderByCreatedAtAscIdAsc(transfer.getId()).orElse(null);
         if (existing != null) return existing;
         PaymentAnomaly a = new PaymentAnomaly();
         a.setPaymentId(paymentId);
@@ -61,14 +73,30 @@ public class PaymentCaseWriter {
         PaymentAnomaly existing = anomalies.findByBookingIdAndPaymentIdAndCaseReason(
                 bookingId, paymentId, PaymentCaseReason.BOOKING_CANCELLED_REFUND).orElse(null);
         if (existing != null) return existing;
+        return refundCase(bookingId, paymentId, transferId, transactionId, paidAmount,
+                PaymentCaseReason.BOOKING_CANCELLED_REFUND, PaymentCaseReason.BOOKING_CANCELLED_REFUND,
+                "Confirmed booking cancelled prior to check-in; refund due.");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentAnomaly openStayRefund(UUID bookingId, UUID paymentId, UUID transferId,
+                                         String transactionId, BigDecimal amount, UUID detailId, String reason) {
+        // Legacy uniqueness covers (transaction_id, payment_id, reason). The stable request
+        // key is enforced separately by stay_refund_allocations within this transaction.
+        return refundCase(bookingId, paymentId, transferId, transactionId, amount,
+                "BOOKING_STAY_REFUND", "STAY:" + UUID.randomUUID(), reason + " / " + detailId);
+    }
+
+    private PaymentAnomaly refundCase(UUID bookingId, UUID paymentId, UUID transferId, String transactionId,
+                                      BigDecimal paidAmount, String caseReason, String key, String note) {
         Instant now = clock.instant();
         PaymentAnomaly a = new PaymentAnomaly();
         a.setPaymentId(paymentId);
         a.setBookingId(bookingId);
         a.setTransferId(transferId);
         a.setTransactionId(transactionId);
-        a.setReason(PaymentCaseReason.BOOKING_CANCELLED_REFUND);
-        a.setCaseReason(PaymentCaseReason.BOOKING_CANCELLED_REFUND);
+        a.setReason(key);
+        a.setCaseReason(caseReason);
         a.setCaseStatus(PaymentAnomaly.OPEN);
         a.setAmount(paidAmount);
         a.setRefundDueAmount(paidAmount);
@@ -80,7 +108,7 @@ public class PaymentCaseWriter {
         e.setAction("CASE_OPENED");
         e.setNewStatus(PaymentAnomaly.OPEN);
         e.setPaymentId(paymentId);
-        e.setResolutionNote("Confirmed booking cancelled prior to check-in; refund due.");
+        e.setResolutionNote(note);
         e.setCreatedAt(now);
         events.save(e);
         return a;

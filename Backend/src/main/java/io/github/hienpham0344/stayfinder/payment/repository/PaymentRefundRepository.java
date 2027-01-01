@@ -10,11 +10,20 @@ import java.time.Instant;
 import java.util.*;
 
 public interface PaymentRefundRepository extends JpaRepository<PaymentRefund,UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from PaymentRefund r where r.id=:id")
+    Optional<PaymentRefund> findForUpdate(@Param("id") UUID id);
+
     Optional<PaymentRefund> findByAnomalyId(UUID anomalyId);
     boolean existsByRefundReference(String refundReference);
     @Query("select r from PaymentRefund r where (:status is null or r.status=:status)")
     Page<PaymentRefund> search(@Param("status") String status,Pageable pageable);
 
-    @Query("select coalesce(sum(r.amount), 0) from PaymentRefund r, PaymentAnomaly a where r.anomalyId=a.id and a.paymentId=:paymentId and r.status='SUCCEEDED'")
-    BigDecimal sumSucceededByPaymentId(@Param("paymentId") UUID paymentId);
+    @Query("""
+            select coalesce(sum(r.amount), 0) from PaymentRefund r, PaymentAnomaly a
+            where r.anomalyId=a.id and a.paymentId=:paymentId
+              and a.caseReason in ('BOOKING_CANCELLED_REFUND', 'BOOKING_STAY_REFUND')
+              and r.status='SUCCEEDED'
+            """)
+    BigDecimal sumSettledBookingRefunds(@Param("paymentId") UUID paymentId);
 }
