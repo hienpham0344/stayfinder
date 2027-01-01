@@ -237,7 +237,8 @@ export type ManagementAccount = {
   role: 'CUSTOMER' | 'PARTNER' | 'ADMIN'; enabled: boolean; version: number;
 };
 export type ManagementApplication = {
-  id: string; userId: string; businessName: string; description: string;
+  id: string; userId: string | null; businessName: string; description: string;
+  email?: string; representative?: string; phone?: string; address?: string; taxCode?: string; registrationNumber?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string | null;
   reviewedBy: string | null; createdAt: string; reviewedAt: string | null; version: number;
 };
@@ -364,8 +365,7 @@ export const stayApi = {
       : apiRequest<ApiPage<ManagementPayment>>(`/api/admin/payments?${listQuery({ page, status, bookingId })}`, { token }),
 
   myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
-  submitPartnerApplication: (request: { businessName: string; description: string }, token: string) =>
-    apiRequest<ManagementApplication>('/api/partner-applications', { method: 'POST', token, body: request }),
+
 
   // Partner APIs
   partnerReviews: (token: string, page = 0, filters: { accommodationId?: string; rating?: number; replied?: boolean } = {}) =>

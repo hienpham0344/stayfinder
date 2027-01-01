@@ -2,11 +2,12 @@ import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import { AppText as Text } from '../../components/ui/AppText';
 import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Building2, MessageSquare, Users } from '../../constants/icons';
 import { useSessionPage } from '../../components/dashboard/useSessionResource';
 import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
 import { formatVnd } from '../../components/live/LiveUi';
+import { intakeApi, Proof } from '../../services/intake';
 import { ApiError, stayApi } from '../../services/api';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
@@ -26,6 +27,7 @@ type ModerationItem = {
   createdAt: string;
   version: number;
   hidden?: boolean;
+  intake?: boolean;
 };
 
 export default function ModerationQueueScreen() {
@@ -34,6 +36,7 @@ export default function ModerationQueueScreen() {
   const { token } = useLiveState();
   const [tab, setTab] = useState<ModerationTab>('PROPERTIES');
   const [page, setPage] = useState(0);
+  const [proof, setProof] = useState<{ id: string; version: number; data: Proof }>();
   const [saving, setSaving] = useState(false);
   const [reason, setReason] = useState('');
   const [actionError, setActionError] = useState('');
@@ -55,7 +58,9 @@ export default function ModerationQueueScreen() {
           ...result, content: result.content.map((item): ModerationItem => ({
             id: item.id,
             title: item.businessName,
-            detail: `Mã tài khoản ${item.userId}`,
+            intake: !!item.email,
+            detail: item.email ? [item.representative, item.email, item.phone, 'MST ' + item.taxCode,
+              'Đăng ký kinh doanh ' + item.registrationNumber, item.address].join('\n') : 'Hồ sơ cũ · ' + item.userId,
             description: item.description,
             createdAt: item.createdAt,
             version: item.version,
@@ -78,14 +83,32 @@ export default function ModerationQueueScreen() {
   const loading = resource.loading || resource.refreshing;
   const error = actionError || resource.error;
 
+  const selectPage = (next: number) => {
+    setProof(undefined);
+    setReason('');
+    setPage(next);
+  };
   const selectTab = (next: ModerationTab) => {
     setActionError('');
     setReason('');
     setPage(0);
+    setProof(undefined);
     setTab(next);
   };
 
-  const decide = async (item: ModerationItem, approve: boolean) => {
+  const viewProof = async (item: ModerationItem) => {
+    if (!token || saving) return;
+    setActionError('');
+    setSaving(true);
+    setProof(undefined);
+    setReason('');
+    try {
+      setProof({ id: item.id, version: item.version, data: await intakeApi.proof(item.id, token) });
+    } catch { setActionError('Không thể mở ảnh hồ sơ. Vui lòng thử lại.'); }
+    finally { setSaving(false); }
+  };
+
+  const decide = async (item: ModerationItem, approve: boolean, changes = false) => {
     const decisionReason = reason.trim();
     if (!token || saving || loading || resource.error || !decisionReason) return;
     setSaving(true);
@@ -95,7 +118,10 @@ export default function ModerationQueueScreen() {
       if (tab === 'PROPERTIES') {
         await stayApi.adminModerateAccommodation(item.id, { ...request, status: approve ? 'ACTIVE' : 'INACTIVE' }, token);
       } else if (tab === 'APPLICATIONS') {
-        await stayApi.adminDecideApplication(item.id, { ...request, approved: approve }, token);
+        if (item.intake) {
+          await intakeApi.decide(item.id, token, item.version, changes ? 'CHANGES' : approve ? 'APPROVED' : 'REJECTED', decisionReason);
+          setProof(undefined);
+        } else await stayApi.adminDecideApplication(item.id, { ...request, approved: approve }, token);
       } else {
         await stayApi.adminModerateReview(item.id, { ...request, hidden: !approve }, token);
       }
@@ -115,7 +141,7 @@ export default function ModerationQueueScreen() {
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Kiểm duyệt</Text>
         {!!token && (
-          <Pressable accessibilityRole="button" disabled={loading || saving} onPress={() => { setActionError(''); resource.refresh(); }}>
+          <Pressable accessibilityRole="button" disabled={loading || saving} onPress={() => { setActionError(''); setProof(undefined); setReason(''); resource.refresh(); }}>
             <Text style={styles.link}>{resource.error ? 'Thử lại' : 'Làm mới'}</Text>
           </Pressable>
         )}
@@ -145,7 +171,7 @@ export default function ModerationQueueScreen() {
           {resource.refreshing && <RefreshStatus light label="Đang cập nhật danh sách kiểm duyệt…" />}
           {!loading && !error && items.length === 0 && <Text style={styles.detail}>Không có mục nào ở tab này.</Text>}
 
-          {items.length > 0 && (
+          {items.length > 0 && items.some(item => !item.intake) && !proof && (
             <TextInput
               accessibilityLabel="Lý do kiểm duyệt"
               value={reason}
@@ -158,13 +184,25 @@ export default function ModerationQueueScreen() {
             />
           )}
           {items.map((item) => {
-            const canDecide = !loading && !resource.error && !saving && reason.trim().length > 0;
+            const viewing = proof?.id === item.id && proof.version === item.version;
+            const canDecide = (item.intake ? viewing : !proof) && !loading && !resource.error && !saving && reason.trim().length > 0;
             return (
               <View key={item.id} style={[styles.card, stacked && { flexBasis: 'auto', width: '100%' }]}>
                 <Text style={styles.itemTitle}>{item.title}</Text>
                 <Text style={styles.detail}>{item.detail}</Text>
                 {!!item.createdAt && <Text style={styles.detail}>{new Date(item.createdAt).toLocaleString('vi-VN')}</Text>}
                 {!!item.description && <Text style={styles.description}>{item.description}</Text>}
+                {item.intake && <>
+                  <Pressable disabled={saving} onPress={() => viewing ? (setProof(undefined), setReason('')) : void viewProof(item)}>
+                    <Text style={styles.link}>{viewing ? 'Đóng ảnh' : 'Xem giấy phép và ảnh cơ sở'}</Text>
+                  </Pressable>
+                  {viewing && proof && <>
+                    {[proof.data.certificate, proof.data.photo].map((uri, i) =>
+                      <Image key={i} accessibilityLabel={i ? 'Ảnh cơ sở' : 'Giấy phép'} source={{ uri }} resizeMode="contain" style={{ height: 360, width: '100%' }} />)}
+                    <TextInput style={styles.input} value={reason} onChangeText={setReason} editable={!saving} maxLength={1000}
+                      accessibilityLabel="Nội dung phản hồi" placeholder="Nội dung gửi cho người đăng ký" placeholderTextColor="#6B7280" />
+                  </>}
+                </>}
                 {tab === 'REVIEWS' && <Text style={styles.detail}>{item.hidden ? 'Đang ẩn' : 'Đang hiển thị'}</Text>}
                 <View style={[styles.actions, stacked && { alignItems: 'stretch' }]}>
                   {(tab !== 'REVIEWS' || item.hidden) && (
@@ -174,9 +212,13 @@ export default function ModerationQueueScreen() {
                       style={[styles.button, !canDecide && styles.disabled]}
                       onPress={() => void decide(item, true)}
                     >
-                      <Text style={styles.buttonText}>{tab === 'REVIEWS' ? 'Hiện đánh giá' : 'Phê duyệt'}</Text>
+                      <Text style={styles.buttonText}>{tab === 'REVIEWS' ? 'Hiện đánh giá' : item.intake ? 'Duyệt và cấp tài khoản' : 'Phê duyệt'}</Text>
                     </Pressable>
                   )}
+                  {item.intake && <Pressable accessibilityRole="button" disabled={!canDecide}
+                    style={[styles.button, !canDecide && styles.disabled]} onPress={() => void decide(item, false, true)}>
+                    <Text style={styles.buttonText}>Yêu cầu bổ sung</Text>
+                  </Pressable>}
                   {(tab !== 'REVIEWS' || !item.hidden) && (
                     <Pressable
                       accessibilityRole="button"
@@ -194,12 +236,12 @@ export default function ModerationQueueScreen() {
           {(totalPages > 1 || page > 0) && (
             <View style={[styles.actions, stacked && { alignItems: 'stretch' }]}>
               <Pressable accessibilityRole="button" disabled={loading || saving || page === 0}
-                onPress={() => setPage((current) => current - 1)}>
+                onPress={() => selectPage(page - 1)}>
                 <Text style={[styles.link, page === 0 && styles.disabled]}>Trang trước</Text>
               </Pressable>
               <Text style={styles.detail}>{page + 1} / {Math.max(page + 1, totalPages)}</Text>
               <Pressable accessibilityRole="button" disabled={loading || saving || page + 1 >= totalPages}
-                onPress={() => setPage((current) => current + 1)}>
+                onPress={() => selectPage(page + 1)}>
                 <Text style={[styles.link, page + 1 >= totalPages && styles.disabled]}>Trang tiếp</Text>
               </Pressable>
             </View>
