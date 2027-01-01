@@ -165,6 +165,7 @@ export function LiveProfileScreen() {
   if (!user || !token) return <AuthExperience guestProfile />;
   return <ProfilePanel key={user.id} account={{ user, updateProfile, changePassword, logout }} points={user.loyaltyPoints}
     feedback={refreshing ? <RefreshStatus label="Đang cập nhật hồ sơ…" /> : error ? <View><LiveMessage text={error} /><LiveButton title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
+    <LiveButton secondary title="Thông báo" onPress={() => router.push('/notifications')} />
     {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} userRole={user.role} onRefreshRole={refreshProfile} />}
   </ProfilePanel>;
 }
