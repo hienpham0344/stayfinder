@@ -19,6 +19,8 @@ import io.github.hienpham0344.stayfinder.room.repository.RoomSnapshotRepository;
 import io.github.hienpham0344.stayfinder.common.enums.RoomStatus;
 import io.github.hienpham0344.stayfinder.common.enums.BookingStatus;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
+import io.github.hienpham0344.stayfinder.rewards.service.BookingRewards;
+import io.github.hienpham0344.stayfinder.rewards.dto.RewardDtos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.mapstruct.factory.Mappers;
@@ -48,10 +50,11 @@ class BookingServiceTest {
     private final RoomBookingAvailability roomBookingAvailability = mock(RoomBookingAvailability.class);
     private final io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService lifecycle =
             mock(io.github.hienpham0344.stayfinder.booking.service.BookingLifecycleService.class);
+    private final BookingRewards rewards = mock(BookingRewards.class);
     private final BookingServiceImpl service = new BookingServiceImpl(bookingRepository, bookingDetailRepository,
             accommodationSnapshotRepository, roomSnapshotRepository,
             accommodationLookup, roomLookup, roomBookingAvailability, Mappers.getMapper(BookingMapper.class),
-            mock(io.github.hienpham0344.stayfinder.rewards.service.BookingRewards.class),
+            rewards,
             new io.github.hienpham0344.stayfinder.booking.service.BookingPolicy(java.time.Clock.systemUTC(),15,"Asia/Ho_Chi_Minh","12:00"),
             lifecycle,
             mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
@@ -194,6 +197,70 @@ class BookingServiceTest {
         assertEquals("Original room", response.roomName());
         verify(accommodationSnapshotRepository).findAllById(any());
         verify(roomSnapshotRepository).findAllById(any());
+    }
+
+    @Test
+    void rejectsDuplicatePhysicalRoomsBeforeTakingLocks() {
+        UUID id = UUID.randomUUID();
+        var request = new CreateBookingRequest(UUID.randomUUID(), null, LocalDate.now().plusDays(2),
+                LocalDate.now().plusDays(3), 1, 2, null, null, null, List.of(id, id));
+        assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class,
+                () -> service.create(request)).getErrorCode().getCode());
+        verifyNoInteractions(roomLookup, accommodationLookup, bookingRepository);
+    }
+
+    @Test
+    void quotesAndReservesDistinctRoomsWithOneDiscountAndExactNetShares() {
+        UUID stay = UUID.randomUUID(), user = UUID.randomUUID(), voucher = UUID.randomUUID();
+        UUID first = new UUID(0, 1), second = new UUID(0, 2);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new io.github.hienpham0344.stayfinder.security.CurrentUser(user, "user@example.com",
+                        io.github.hienpham0344.stayfinder.common.enums.UserRole.CUSTOMER), null, List.of()));
+        var property = Optional.of(new AccommodationBookingView(stay, null));
+        when(accommodationLookup.findBookingView(stay)).thenReturn(property);
+        when(accommodationLookup.findBookingViewForUpdate(stay)).thenReturn(property);
+        for (UUID id : List.of(first, second)) {
+            var room = Optional.of(new RoomBookingView(id, stay, BigDecimal.valueOf(100),
+                    RoomStatus.AVAILABLE, null, null, 2));
+            when(roomLookup.findBookingView(id)).thenReturn(room);
+            when(roomLookup.findBookingViewForUpdate(id)).thenReturn(room);
+        }
+        var request = new CreateBookingRequest(stay, null, LocalDate.now().plusDays(2),
+                LocalDate.now().plusDays(4), 1, 3, voucher, null, BigDecimal.valueOf(399), List.of(second, first));
+        var discount = new RewardDtos.Discount(voucher, BigDecimal.ONE, "test");
+        when(rewards.preview(voucher, user, BigDecimal.valueOf(400))).thenReturn(discount);
+        when(rewards.reserve(eq(voucher), eq(user), any(), eq(BigDecimal.valueOf(400)), any())).thenReturn(discount);
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(call -> {
+            Booking booking = call.getArgument(0);
+            booking.setId(UUID.randomUUID());
+            return booking;
+        });
+        when(accommodationSnapshotRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(roomSnapshotRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        assertEquals(request.expectedTotalPrice(), service.quote(request).totalPrice());
+        var result = service.create(request);
+        assertEquals(request.expectedTotalPrice(), result.totalPrice());
+        var order = inOrder(roomLookup);
+        order.verify(roomLookup).findBookingViewForUpdate(first);
+        order.verify(roomLookup).findBookingViewForUpdate(second);
+        var details = org.mockito.ArgumentCaptor.forClass(BookingDetail.class);
+        verify(bookingDetailRepository, times(2)).save(details.capture());
+        var units = details.getAllValues();
+        assertEquals(List.of(2, 1), units.stream().map(BookingDetail::getGuests).toList());
+        assertEquals(List.of(BigDecimal.valueOf(200), BigDecimal.valueOf(199)),
+                units.stream().map(BookingDetail::getNetAmount).toList());
+        for (BookingDetail unit : units) {
+            assertEquals(result.id(), unit.getBookingId());
+            assertEquals("EXPECTED", unit.getStayStatus());
+            assertEquals(request.checkIn(), unit.getCheckInDate());
+            assertEquals(request.checkOut(), unit.getCheckOutDate());
+        }
+
+        when(roomBookingAvailability.overlappingRoomIds(any(), any(), any())).thenReturn(java.util.Set.of(second));
+        assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class,
+                () -> service.create(request)).getErrorCode().getCode());
+        verify(bookingRepository, times(1)).save(any());
     }
 
     @Test

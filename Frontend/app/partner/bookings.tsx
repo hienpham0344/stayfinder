@@ -1,3 +1,4 @@
+import { PartnerStayActions } from '../../components/booking/PartnerStayActions';
 import { AppText as Text } from '../../components/ui/AppText';
 import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
 import React, { useCallback, useState } from 'react';
@@ -225,6 +226,9 @@ export default function PartnerBookingsScreen() {
                       <PartnerPageControls page={paymentPage} totalPages={payments.data?.totalPages ?? 0} onPage={setPaymentPage} />
                     </View>}
                     {actionError && <PartnerNotice text={actionError} tone="danger" />}
+                    {apiEnabled && token && detail.data?.booking.status === 'CONFIRMED' &&
+                      <PartnerStayActions bookingId={booking.id} token={token}
+                        changed={() => { detail.refresh(); bookings.refresh(); payments.refresh(); }} />}
                     {apiEnabled && detail.data?.booking.status === 'CONFIRMED' && <View style={styles.filterStack}>
                       <Text style={styles.lineTitle}>Hoãn tự động hoàn tất lưu trú</Text>
                       {detail.data.booking.completionDeferredUntil && <PartnerNotice

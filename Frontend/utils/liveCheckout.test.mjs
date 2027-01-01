@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   bookingPath,
+  holdCountdown,
   isSimulatorLoopbackOnNative,
   reservationStatus,
   resolveSepaySimulatorUrl,
@@ -57,4 +58,11 @@ test('SePay simulator host is derived dynamically from API host or explicit over
   assert.equal(shouldShowSepaySandboxHelper('https://api.stayfinder.vn', false, ''), false);
   assert.equal(shouldShowSepaySandboxHelper('', false, ''), false);
   assert.equal(shouldShowSepaySandboxHelper('not-a-url', false, ''), false);
+});
+
+test('hold countdown rounds up and disappears at expiry', () => {
+  assert.equal(holdCountdown(booking.expiresAt, now), '15:00');
+  assert.equal(holdCountdown(booking.expiresAt, now + 899999), '00:01');
+  assert.equal(holdCountdown(booking.expiresAt, now + 900000), null);
+  assert.equal(holdCountdown('bad', now), null);
 });

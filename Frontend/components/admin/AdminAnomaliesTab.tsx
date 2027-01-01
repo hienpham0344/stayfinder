@@ -26,9 +26,8 @@ const CASE_STATUSES = [
   ['LEGACY_REVIEW', 'Cần rà soát cũ'],
 ] as const;
 
-const CLOSED_CASE_STATUSES = new Set(['RESOLVED_MANUAL', 'APPLIED_TO_PAYMENT', 'DISMISSED', 'REFUNDED']);
-
 const REASON_LABELS: Record<string, string> = {
+  BOOKING_STAY_REFUND: 'Hoàn tiền do thay đổi kỳ lưu trú',
   BOOKING_CANCELLED_REFUND: 'Khách hủy đơn đã thanh toán (Cần hoàn tiền)',
   UNDERPAID: 'Chuyển khoản thiếu tiền',
   OVERPAID: 'Chuyển khoản thừa tiền',
@@ -67,7 +66,7 @@ export function AdminAnomaliesTab({ token }: { token: string | null }) {
 
   const toggleDetail = async (id: string) => {
     if (!token) return;
-    if (detailsById[id]) {
+    if (detailsById[id] && detailsById[id].caseView.version === items.find((item) => item.id === id)?.version) {
       setDetailsById((prev) => {
         const next = { ...prev };
         delete next[id];
@@ -194,10 +193,9 @@ export function AdminAnomaliesTab({ token }: { token: string | null }) {
       ) : (
         <View style={s.listStack}>
           {items.map((item) => {
-            const detail = detailsById[item.id];
+            const detail = detailsById[item.id]?.caseView.version === item.version ? detailsById[item.id] : undefined;
             const note = notesById[item.id] ?? '';
             const evidence = evidenceById[item.id] ?? '';
-            const isClosed = CLOSED_CASE_STATUSES.has(item.caseStatus);
             const hasRefundDue = item.refundDueAmount > 0;
             const identityConflict = detail?.transfer?.identityConflict === true || item.caseReason === 'IDENTITY_CONFLICT';
             const busy = busyId === item.id;
@@ -247,12 +245,17 @@ export function AdminAnomaliesTab({ token }: { token: string | null }) {
                     {detail.events.map((ev) => (
                       <Text key={ev.id} style={s.itemMeta}>
                         [{formatAdminTimestamp(ev.createdAt)}] {ev.action}: {ev.resolutionNote || '—'}
+                        {ev.actorId && ` · Quản trị viên ${ev.actorId}`}
+                        {ev.refundReference && ` · Mã giao dịch ${ev.refundReference}`}
                       </Text>
                     ))}
                   </View>
                 )}
 
-                {!isClosed && (
+                {item.caseStatus === 'REFUND_PENDING' && (
+                  <Text style={s.noteText}>Tiếp tục duyệt và đối chiếu trong tab Hoàn tiền.</Text>
+                )}
+                {item.caseStatus === 'OPEN' && (
                   <View style={{ gap: 8 }}>
                     <TextInput
                       value={note}
@@ -278,7 +281,7 @@ export function AdminAnomaliesTab({ token }: { token: string | null }) {
                       </Text>
                     )}
                     <View style={s.actionRow}>
-                      {hasRefundDue && item.caseStatus !== 'REFUND_PENDING' && (
+                      {hasRefundDue && (
                         <Pressable
                           accessibilityRole="button"
                           disabled={!validNote || busy || identityConflict}

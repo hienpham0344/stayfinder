@@ -1,6 +1,8 @@
 package io.github.hienpham0344.stayfinder.payment.service;
 
+import io.github.hienpham0344.stayfinder.booking.service.ChangeRefundCompleted;
 import io.github.hienpham0344.stayfinder.common.enums.PaymentStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import io.github.hienpham0344.stayfinder.common.validation.Paging;
@@ -30,6 +32,9 @@ public class PaymentExceptionService {
     private final PaymentCaseEventRepository events;
     private final PaymentRepository payments;
     private final Clock clock;
+
+    @Autowired
+    private ApplicationEventPublisher publisher;
 
     public PaymentExceptionService(PaymentAnomalyRepository anomalies, PaymentIncomingTransferRepository transfers,
                                    PaymentTransferReconciliationRepository projections, PaymentRefundRepository refunds,
@@ -99,15 +104,14 @@ public class PaymentExceptionService {
                 throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE);
             }
             Instant now = clock.instant();
-            String previous = a.getCaseStatus();
             a.setCaseStatus(PaymentAnomaly.REFUND_PENDING);
             anomalies.saveAndFlush(a);
             PaymentRefund r = new PaymentRefund();
-            r.setAnomalyId(a.getId()); r.setAmount(a.getRefundDueAmount()); r.setStatus(PaymentRefund.PENDING);
+            r.setAnomalyId(a.getId()); r.setAmount(a.getRefundDueAmount()); r.setStatus(PaymentRefund.REQUESTED);
             r.setRequestedBy(actorId); r.setCreatedAt(now); r.setUpdatedAt(now);
             r = refunds.saveAndFlush(r);
-            event(a, r.getId(), actorId, "REFUND_CREATED", previous, a.getCaseStatus(), cmd.note(), cmd.evidenceReference(),
-                    null, null, cmd.requestId(), hash);
+            event(a, r.getId(), actorId, "REFUND_REQUESTED", null, r.getStatus(), cmd.note(), cmd.evidenceReference(),
+                    null, a.getPaymentId(), cmd.requestId(), hash);
             return view(r);
         } catch (OptimisticLockingFailureException e) {
             throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
@@ -115,42 +119,91 @@ public class PaymentExceptionService {
     }
 
     @Transactional
+    public RefundView approveRefund(UUID refundId, UUID actorId, CreateRefundCommand cmd) {
+        return advanceRefund(refundId, actorId, cmd, null, RefundStep.APPROVE);
+    }
+
+    @Transactional
+    public RefundView recordRefundTransfer(UUID refundId, UUID actorId, CompleteRefundCommand cmd) {
+        return advanceRefund(refundId, actorId, refundNote(cmd), reference(cmd), RefundStep.RECORD);
+    }
+
+    @Transactional
     public RefundView completeRefund(UUID refundId, UUID actorId, CompleteRefundCommand cmd) {
+        return advanceRefund(refundId, actorId, refundNote(cmd), reference(cmd), RefundStep.COMPLETE);
+    }
+
+    private enum RefundStep {
+        APPROVE(PaymentRefund.REQUESTED, PaymentRefund.APPROVED, "REFUND_APPROVED"),
+        RECORD(PaymentRefund.APPROVED, PaymentRefund.TRANSFER_RECORDED, "REFUND_TRANSFER_RECORDED"),
+        COMPLETE(PaymentRefund.TRANSFER_RECORDED, PaymentRefund.SUCCEEDED, "REFUND_COMPLETED");
+
+        final String from, to, action;
+
+        RefundStep(String from, String to, String action) {
+            this.from = from;
+            this.to = to;
+            this.action = action;
+        }
+    }
+
+    private static CreateRefundCommand refundNote(CompleteRefundCommand cmd) {
+        return new CreateRefundCommand(cmd.requestId(), cmd.expectedVersion(), cmd.note(), cmd.evidenceReference());
+    }
+
+    private static String reference(CompleteRefundCommand cmd) {
+        String reference = blankToNull(cmd.refundReference());
+        if (reference == null || reference.length() > 128) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        return reference;
+    }
+
+    private RefundView advanceRefund(UUID refundId, UUID actorId, CreateRefundCommand cmd,
+                                     String reference, RefundStep step) {
+        validateCommand(actorId, cmd.requestId(), cmd.note());
+        String hash = hash(step == RefundStep.COMPLETE ? "COMPLETE_REFUND" : step.action, refundId, actorId, cmd.expectedVersion(), reference, cmd.note(), cmd.evidenceReference());
         try {
-            String reference = cmd.refundReference() == null ? "" : cmd.refundReference().trim();
-            if (reference.isEmpty() || reference.length() > 128) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-            validateCommand(actorId, cmd.requestId(), cmd.note());
-            String hash = hash("COMPLETE_REFUND", refundId, actorId, cmd.expectedVersion(), reference, cmd.note(), cmd.evidenceReference());
-            PaymentRefund r = refunds.findById(refundId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-            PaymentAnomaly a = anomalies.findForUpdate(r.getAnomalyId()).orElseThrow();
-            PaymentCaseEvent replay = replay(cmd.requestId(), hash);
-            if (replay != null) return view(r);
+            PaymentRefund r = refunds.findForUpdate(refundId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+            if (replay(cmd.requestId(), hash) != null) return view(r);
             if (r.getVersion() != cmd.expectedVersion()) throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
-            if (!PaymentRefund.PENDING.equals(r.getStatus()) || !PaymentAnomaly.REFUND_PENDING.equals(a.getCaseStatus())
+            PaymentAnomaly a = anomalies.findForUpdate(r.getAnomalyId()).orElseThrow();
+            if (!step.from.equals(r.getStatus()) || !PaymentAnomaly.REFUND_PENDING.equals(a.getCaseStatus())
                     || hasIdentityConflict(a)) {
                 throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE);
             }
-            if (refunds.existsByRefundReference(reference)) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
             Instant now = clock.instant();
-            r.setStatus(PaymentRefund.SUCCEEDED); r.setRefundReference(reference); r.setSettledAt(now); r.setUpdatedAt(now);
-            String previous = a.getCaseStatus();
-            a.setCaseStatus(PaymentAnomaly.REFUNDED);
-            anomalies.saveAndFlush(a);
+            if (step == RefundStep.RECORD) {
+                if (refunds.existsByRefundReference(reference)) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+                r.setRefundReference(reference);
+            } else if (step == RefundStep.COMPLETE) {
+                if (!reference.equals(r.getRefundReference())) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+                r.setSettledAt(now);
+                a.setCaseStatus(PaymentAnomaly.REFUNDED);
+                anomalies.save(a);
+            }
+            r.setStatus(step.to);
+            r.setUpdatedAt(now);
             r = refunds.saveAndFlush(r);
-            markPaymentRefundedIfComplete(a, r);
-            event(a, r.getId(), actorId, "REFUND_COMPLETED", previous, a.getCaseStatus(), cmd.note(),
-                    cmd.evidenceReference(), null, null, cmd.requestId(), hash);
+            event(a, refundId, actorId, step.action, step.from, step.to, cmd.note(),
+                    cmd.evidenceReference(), null, a.getPaymentId(), cmd.requestId(), hash);
+            if (step == RefundStep.COMPLETE) {
+                // Change listeners take room and booking locks before we lock the payment.
+                if (publisher != null) publisher.publishEvent(new ChangeRefundCompleted(a.getBookingId(), a.getId()));
+                markPaymentRefundedIfComplete(a);
+            }
             return view(r);
         } catch (OptimisticLockingFailureException e) {
             throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
         }
     }
 
-    private void markPaymentRefundedIfComplete(PaymentAnomaly a, PaymentRefund completedRefund) {
-        if (payments == null || a.getPaymentId() == null) return;
+    private void markPaymentRefundedIfComplete(PaymentAnomaly a) {
+        // Returning an unapplied transfer does not reverse the booking's successful payment.
+        if (payments == null || a.getPaymentId() == null
+                || !(PaymentCaseReason.BOOKING_CANCELLED_REFUND.equals(a.getCaseReason())
+                || "BOOKING_STAY_REFUND".equals(a.getCaseReason()))) return;
         payments.findForUpdate(a.getPaymentId()).ifPresent(payment -> {
-            BigDecimal sum = refunds.sumSucceededByPaymentId(a.getPaymentId());
-            BigDecimal totalRefunded = (sum == null || sum.signum() <= 0) ? completedRefund.getAmount() : sum;
+            BigDecimal totalRefunded = refunds.sumSettledBookingRefunds(a.getPaymentId());
             if (payment.getAmount() != null && totalRefunded != null
                     && totalRefunded.compareTo(payment.getAmount()) >= 0
                     && payment.getStatus() == PaymentStatus.SUCCESS) {
@@ -279,7 +332,7 @@ public class PaymentExceptionService {
         e.setAction(action); e.setPreviousStatus(previous); e.setNewStatus(next); e.setResolutionNote(note.trim());
         e.setEvidenceReference(evidence); e.setRelatedTransferId(related); e.setPaymentId(paymentId);
         e.setRequestId(requestId); e.setRequestHash(hash); e.setCreatedAt(clock.instant());
-        if (refundId != null && PaymentAnomaly.REFUNDED.equals(next)) {
+        if (refundId != null && (PaymentRefund.TRANSFER_RECORDED.equals(next) || PaymentRefund.SUCCEEDED.equals(next))) {
             e.setRefundReference(refunds.findById(refundId).map(PaymentRefund::getRefundReference).orElse(null));
         }
         return events.save(e);

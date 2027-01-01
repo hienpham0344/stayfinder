@@ -19,6 +19,21 @@ import java.util.List;
 import java.util.Optional;
 
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
+    @Transactional
+    @Modifying
+    @Query(value = """
+            with due as (
+                select h.id from booking_change_holds h join bookings b on b.id=h.booking_id
+                where h.status='PENDING' and h.expires_at<=:now
+                order by h.expires_at,h.id limit :batch for update of b skip locked
+            ), expired as (
+                update booking_change_holds set status='EXPIRED'
+                where id in (select id from due) and status='PENDING' returning payment_id
+            )
+            update payments set status='failed' where status='pending' and id in (select payment_id from expired)
+            """, nativeQuery = true)
+    int expireChangePayments(@Param("now") Instant now, @Param("batch") int batch);
+
     Page<Booking> findByUserId(UUID userId, Pageable pageable);
     Page<Booking> findByUserIdAndStatus(UUID userId, BookingStatus status, Pageable pageable);
     Optional<Booking> findByIdAndUserId(UUID id, UUID userId);
@@ -60,8 +75,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             + "and (b.lifecycle_claim_until is null or b.lifecycle_claim_until<=:now) "
             + "and (b.completion_deferred_until is null or b.completion_deferred_until<=:now) "
             + "and exists (select 1 from booking_details d where d.booking_id=b.id and d.check_out_date<=:through) "
-            + "and not exists (select 1 from booking_details d where d.booking_id=b.id and d.check_out_date>:through) "
-            + "and b.total_price>0 and (select coalesce(sum(p.amount),0) from payments p where p.booking_id=b.id and p.status='success')=b.total_price "
+            + "and not exists (select 1 from booking_details d where d.booking_id=b.id and (d.check_out_date>:through or d.stay_status in ('EXPECTED','IN'))) "
+            + "and b.total_price>0 "
             + "order by coalesce(b.lifecycle_next_retry_at,b.created_at), b.id limit :batch for update of b skip locked) "
             + "update bookings b set lifecycle_claim_token=:token, lifecycle_claim_until=:until, lifecycle_retry_count=b.lifecycle_retry_count+1 "
             + "from c where b.id=c.id returning b.id as id, b.lifecycle_retry_count as attempt", nativeQuery = true)

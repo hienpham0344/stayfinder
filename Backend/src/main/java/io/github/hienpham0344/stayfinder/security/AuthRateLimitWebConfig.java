@@ -28,13 +28,13 @@ public class AuthRateLimitWebConfig implements WebMvcConfigurer {
                 if ("POST".equals(request.getMethod())) rateLimiter.checkLoginIp(request.getRemoteAddr());
                 return true;
             }
-        }).addPathPatterns("/api/auth/login");
+        }).addPathPatterns("/api/auth/login", "/api/auth/reset-password", "/api/auth/verify-email");
         registry.addInterceptor(new HandlerInterceptor() {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
                 if ("POST".equals(request.getMethod())) rateLimiter.checkRegisterIp(request.getRemoteAddr());
                 return true;
             }
-        }).addPathPatterns("/api/auth/register");
+        }).addPathPatterns("/api/auth/register", "/api/auth/forgot-password", "/api/auth/resend-verification", "/api/intake/**");
     }
 }

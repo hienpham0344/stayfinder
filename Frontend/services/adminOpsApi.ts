@@ -165,6 +165,8 @@ export type DemoAdminOpsAdapter = {
   paymentAnomalyAction: (id: string, command: CaseActionCommand) => Promise<PaymentAnomalyCaseView>;
   createRefund: (anomalyId: string, command: CreateRefundCommand) => Promise<PaymentRefundView>;
   paymentRefunds: (page?: number, status?: string) => Promise<ApiPage<PaymentRefundView>>;
+  approveRefund: (refundId: string, command: CreateRefundCommand) => Promise<PaymentRefundView>;
+  recordRefundTransfer: (refundId: string, command: CompleteRefundCommand) => Promise<PaymentRefundView>;
   completeRefund: (refundId: string, command: CompleteRefundCommand) => Promise<PaymentRefundView>;
   paymentTransfers: (page?: number, disposition?: string, paymentCode?: string) => Promise<ApiPage<PaymentTransferView>>;
   reconciliationState: () => Promise<ReconciliationStateView>;
@@ -218,6 +220,14 @@ export const adminOpsApi = {
     !apiEnabled && demoOpsAdapter
       ? demoOpsAdapter.paymentRefunds(page, status)
       : apiRequest<ApiPage<PaymentRefundView>>(`/api/admin/payment-refunds?${listQuery({ page, status })}`, { token }),
+  approveRefund: (refundId: string, command: CreateRefundCommand, token: string) =>
+    !apiEnabled && demoOpsAdapter
+      ? demoOpsAdapter.approveRefund(refundId, command)
+      : apiRequest<PaymentRefundView>(`/api/admin/payment-refunds/${encodeURIComponent(refundId)}/approve`, { method: 'POST', token, body: command }),
+  recordRefundTransfer: (refundId: string, command: CompleteRefundCommand, token: string) =>
+    !apiEnabled && demoOpsAdapter
+      ? demoOpsAdapter.recordRefundTransfer(refundId, command)
+      : apiRequest<PaymentRefundView>(`/api/admin/payment-refunds/${encodeURIComponent(refundId)}/record-transfer`, { method: 'POST', token, body: command }),
   completeRefund: (refundId: string, command: CompleteRefundCommand, token: string) =>
     !apiEnabled && demoOpsAdapter
       ? demoOpsAdapter.completeRefund(refundId, command)

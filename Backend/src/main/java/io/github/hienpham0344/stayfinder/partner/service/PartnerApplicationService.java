@@ -47,7 +47,10 @@ public class PartnerApplicationService {
         if (!user.isEnabled() || user.getRole() != UserRole.CUSTOMER) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-        PartnerApplication application = applications.lockByUserId(userId).orElseGet(PartnerApplication::new);
+        // New applications require the public intake form and evidence. Only legacy accounts may reapply here.
+        PartnerApplication application = applications.lockByUserId(userId)
+                .filter(existing -> existing.getEmail() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN));
         if (application.getStatus() == PartnerApplication.Status.PENDING) return mapper.toApplication(application);
         application.setUserId(userId);
         application.setBusinessName(request.businessName().trim());

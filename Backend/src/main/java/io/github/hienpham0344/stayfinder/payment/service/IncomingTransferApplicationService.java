@@ -30,14 +30,13 @@ public class IncomingTransferApplicationService {
     private final PaymentIncomingTransferRepository transfers;
     private final PaymentRepository payments;
     private final BookingPaymentOperations bookings;
-    private final PaymentCaseWriter caseWriter;
     private final Clock clock;
 
     public IncomingTransferApplicationService(PaymentTransferReconciliationRepository projections,
                                               PaymentIncomingTransferRepository transfers, PaymentRepository payments,
-                                              BookingPaymentOperations bookings, PaymentCaseWriter caseWriter, Clock clock) {
+                                              BookingPaymentOperations bookings, Clock clock) {
         this.projections = projections; this.transfers = transfers; this.payments = payments;
-        this.bookings = bookings; this.caseWriter = caseWriter; this.clock = clock;
+        this.bookings = bookings; this.clock = clock;
     }
 
     @Transactional
@@ -84,8 +83,10 @@ public class IncomingTransferApplicationService {
         if (required == null || booking.totalPrice() == null || required.compareTo(booking.totalPrice()) != 0) {
             throw new TransferCaseException(PaymentCaseReason.BOOKING_CONFIRMATION_BLOCKED, paymentId, bookingId, amount);
         }
-        if (amount.compareTo(required) < 0) { // each short transfer is refunded individually; payment stays PENDING
-            throw new TransferCaseException(PaymentCaseReason.UNDERPAID, paymentId, bookingId, amount);
+        int comparison = amount.compareTo(required);
+        if (comparison != 0) {
+            String reason = comparison < 0 ? PaymentCaseReason.UNDERPAID : PaymentCaseReason.OVERPAID;
+            throw new TransferCaseException(reason, paymentId, bookingId, amount);
         }
         payment.setTransactionId(scopedKey);
         payment.setStatus(PaymentStatus.SUCCESS);
@@ -104,10 +105,7 @@ public class IncomingTransferApplicationService {
             }
             throw exception;
         }
-        BigDecimal excess = amount.subtract(required);
-        Outcome outcome = markApplied(r, paymentId, required);
-        if (excess.signum() > 0) caseWriter.open(t, PaymentCaseReason.OVERPAID, paymentId, bookingId, excess);
-        return outcome;
+        return markApplied(r, paymentId, required);
     }
 
     private Outcome markApplied(PaymentTransferReconciliation r, UUID paymentId, BigDecimal applied) {

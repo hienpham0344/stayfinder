@@ -74,6 +74,7 @@ export default function PartnerOverviewScreen() {
       action={
         <>
           <PartnerActionButton title="Làm mới" variant="secondary" onPress={refreshAll} />
+          <PartnerActionButton title="Đối soát tháng" variant="secondary" onPress={() => router.push('/partner/settlements')} />
           <PartnerActionButton
             title="Thêm chỗ nghỉ"
             icon={<Plus size={16} color="#FFFFFF" />}

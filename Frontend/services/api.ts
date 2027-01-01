@@ -177,6 +177,7 @@ export type ApiRoom = {
   capacity?: number;
 };
 export type ApiBookingDetail = {
+  stayStatus?: 'EXPECTED' | 'IN' | 'OUT' | 'ABSENT' | 'CANCELLED'; netAmount?: number | null;
   id: string; roomSnapshotId: string; checkInDate: string; checkOutDate: string;
   quantity: number; guests?: number | null; subtotal: number; accommodationId: string | null;
   accommodationName: string | null; roomId: string | null; roomName: string | null;
@@ -207,8 +208,8 @@ export type ApiRewardVoucher = {
   status: string; expiresAt: string; bookingId?: string | null; reservedUntil?: string | null;
 };
 
-export type BookingRequest = {
-  accommodationId: string; roomId: string; checkIn: string; checkOut: string;
+export type BookingRequest = ({ roomId: string; roomIds?: never } | { roomIds: string[]; roomId?: never }) & {
+  accommodationId: string; checkIn: string; checkOut: string;
   quantity: number; guests: number; voucherId?: string; promotionCode?: string;
   expectedTotalPrice?: number;
 };
@@ -244,7 +245,8 @@ export type ManagementAccount = {
   role: 'CUSTOMER' | 'PARTNER' | 'ADMIN'; enabled: boolean; version: number;
 };
 export type ManagementApplication = {
-  id: string; userId: string; businessName: string; description: string;
+  id: string; userId: string | null; businessName: string; description: string;
+  email?: string; representative?: string; phone?: string; address?: string; taxCode?: string; registrationNumber?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string | null;
   reviewedBy: string | null; createdAt: string; reviewedAt: string | null; version: number;
 };
@@ -281,6 +283,8 @@ export type ManagementStatistics = {
 };
 
 export const stayApi = {
+  forgotPassword: (email: string) => apiRequest<boolean>('/api/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (token: string, password: string) => apiRequest<boolean>('/api/auth/reset-password', { method: 'POST', body: { token, password } }),
   catalogMetadata: () => apiRequest<{ types: CatalogOption[]; features: CatalogOption[] }>('/api/accommodations/metadata'),
   accommodationsPage: (page = 0, filters: AccommodationQuery = {}) => apiRequest<ApiPage<ApiAccommodation>>(`/api/accommodations?${pageQuery(page, filters)}`),
   recommendations: (query: RecommendationsQueryInput = {}, token?: string, signal?: AbortSignal) =>
@@ -294,7 +298,9 @@ export const stayApi = {
   redeemReward: (catalogId: string, idempotencyKey: string, token: string) => apiRequest<ApiRewardVoucher>('/api/rewards/redeem', { method: 'POST', token, body: { catalogId, idempotencyKey } }),
   login: (email: string, password: string) => apiRequest<ApiAuth>('/api/auth/login', { method: 'POST', body: { email, password } }),
   register: (fullName: string, email: string, password: string) =>
-    apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
+    apiRequest<boolean>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
+  resendVerification: (email: string) => apiRequest<boolean>('/api/auth/resend-verification', { method: 'POST', body: { email } }),
+  verifyEmail: (token: string, password: string) => apiRequest<boolean>('/api/auth/verify-email', { method: 'POST', body: { token, password } }),
   me: (token: string) => apiRequest<ApiUser>('/api/users/me', { token }),
   updateProfile: (token: string, profile: { fullName: string; phone: string }) =>
     apiRequest<ApiUser>('/api/users/me', { method: 'PATCH', token, body: profile }),
@@ -378,9 +384,10 @@ export const stayApi = {
       ? demoManagementApi.adminPayments(page, status, bookingId)
       : apiRequest<ApiPage<ManagementPayment>>(`/api/admin/payments?${listQuery({ page, status, bookingId })}`, { token }),
 
-  myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
   submitPartnerApplication: (request: { businessName: string; description: string }, token: string) =>
     apiRequest<ManagementApplication>('/api/partner-applications', { method: 'POST', token, body: request }),
+  myPartnerApplication: (token: string) => apiRequest<ManagementApplication | null>('/api/partner-applications/me', { token }),
+
 
   // Partner APIs
   partnerReviews: (token: string, page = 0, filters: { accommodationId?: string; rating?: number; replied?: boolean } = {}) =>

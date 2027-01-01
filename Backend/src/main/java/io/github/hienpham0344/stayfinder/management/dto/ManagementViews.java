@@ -13,6 +13,7 @@ public final class ManagementViews {
     private ManagementViews() { }
 
     public record Application(UUID id, UUID userId, String businessName, String description,
+                               String email, String representative, String phone, String taxCode, String registrationNumber, String address,
                                PartnerApplication.Status status, String reason, UUID reviewedBy,
                                Instant createdAt, Instant reviewedAt, long version) { }
     public record Account(UUID id, String fullName, String email, String phone, UserRole role,

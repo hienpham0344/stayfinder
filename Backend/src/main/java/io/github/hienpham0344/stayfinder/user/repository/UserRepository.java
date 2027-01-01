@@ -15,6 +15,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = "select * from users where lower(btrim(email)) = lower(btrim(:email))", nativeQuery = true)
     Optional<User> findByEmailIgnoreCase(@Param("email") String email);
 
+    @Query(value = "select id from users where lower(btrim(email)) = lower(btrim(:email))", nativeQuery = true)
+    Optional<UUID> findResetOwner(@Param("email") String email);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> lockById(@Param("id") UUID id);

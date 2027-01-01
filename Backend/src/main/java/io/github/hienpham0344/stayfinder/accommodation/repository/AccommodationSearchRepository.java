@@ -23,17 +23,24 @@ public class AccommodationSearchRepository {
     public Page<AccommodationResponse> search(AccommodationSearch request, Pageable page, Instant now) {
         MapSqlParameterSource params = new MapSqlParameterSource("guests", request.guests())
                 .addValue("now", Timestamp.from(now));
-        StringBuilder room = new StringBuilder("r.accommodation_id=a.id and r.status='available' and r.capacity>=:guests and r.price>0");
+        StringBuilder room = new StringBuilder("r.accommodation_id=a.id and r.status='available' and r.capacity>0 and r.price>0");
+        if (request.checkIn() == null) room.append(" and r.capacity>=:guests");
         if (request.minPrice() != null) { room.append(" and r.price>=:minPrice"); params.addValue("minPrice", request.minPrice()); }
         if (request.maxPrice() != null) { room.append(" and r.price<=:maxPrice"); params.addValue("maxPrice", request.maxPrice()); }
         if (request.checkIn() != null) {
             room.append(" and not exists (select 1 from booking_details d join room_snapshot s on s.id=d.room_snapshot_id "
-                    + "join bookings b on b.id=d.booking_id where s.room_id=r.id and d.check_in_date<:checkOut "
-                    + "and d.check_out_date>:checkIn and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))");
+                    + "join bookings b on b.id=d.booking_id where s.room_id=r.id and d.stay_status <> 'CANCELLED' and d.check_in_date<:checkOut "
+                    + "and d.check_out_date>:checkIn and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))"
+                    + " and not exists (select 1 from booking_change_holds h where h.room_id=r.id "
+                    + "and h.status in ('PENDING','REFUND_PENDING') and h.expires_at>:now "
+                    + "and h.check_in<:checkOut and h.check_out>:checkIn)");
             params.addValue("checkIn", request.checkIn()).addValue("checkOut", request.checkOut());
         }
-        StringBuilder from = new StringBuilder(" from accommodations a join lateral (select r.id,r.price from room r where ")
-                .append(room).append(" order by r.price,r.id limit 1) matched on true where a.status='active' "
+        // Prefer a single suitable room. With dates, allow the party to split across free rooms.
+        StringBuilder from = new StringBuilder(" from accommodations a join lateral (select candidates.id,candidates.price "
+                + "from (select r.id,r.price,r.capacity,sum(r.capacity) over () as available_capacity from room r where ")
+                .append(room).append(") candidates where available_capacity>=:guests "
+                        + "order by (capacity>=:guests) desc,price,id limit 1) matched on true where a.status='active' "
                         + "and (a.partner_id is null or exists (select 1 from users u where u.id=a.partner_id and u.enabled=true))");
         if (request.q() != null && !request.q().isBlank()) {
             from.append(" and (a.name ilike :q escape '!' or a.address ilike :q escape '!')");

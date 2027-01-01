@@ -177,6 +177,18 @@ public class AdminController {
         return ApiResponse.success(paymentCases.refunds(status, page, size));
     }
 
+    @PostMapping("/payment-refunds/{id}/approve")
+    public ApiResponse<RefundView> approveRefund(@PathVariable UUID id,
+            @Valid @RequestBody CreateRefundCommand request) {
+        return ApiResponse.success(paymentCases.approveRefund(id, CurrentUser.require().id(), request));
+    }
+
+    @PostMapping("/payment-refunds/{id}/record-transfer")
+    public ApiResponse<RefundView> recordRefundTransfer(@PathVariable UUID id,
+            @Valid @RequestBody CompleteRefundCommand request) {
+        return ApiResponse.success(paymentCases.recordRefundTransfer(id, CurrentUser.require().id(), request));
+    }
+
     @PostMapping("/payment-refunds/{id}/complete")
     public ApiResponse<RefundView> completeRefund(@PathVariable UUID id,
             @Valid @RequestBody CompleteRefundCommand request) {

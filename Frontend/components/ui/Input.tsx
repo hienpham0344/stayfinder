@@ -40,7 +40,7 @@ export const Input = forwardRef<React.ElementRef<typeof NativeTextInput>, InputP
           accessibilityLabelledBy={label ? labelId : undefined}
           aria-describedby={hint ? hintId : undefined}
           aria-invalid={!!error}
-          placeholderTextColor={light ? '#6B7280' : COLORS.textPlaceholder}
+          placeholderTextColor={light ? '#8B9299' : COLORS.textPlaceholder}
           style={[styles.input, light && styles.lightText, props.multiline && styles.multilineInput, style]}
           {...props}
         />
@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   },
   helperText: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 },
   lightText: { color: '#111827' },
-  lightContainer: { backgroundColor: '#FFFFFF', borderColor: '#9CA3AF' },
+  lightContainer: { backgroundColor: '#FFFEFC', borderColor: '#DEDAD4', minHeight: 56, borderRadius: 12 },
   lightError: { color: '#B91C1C' },
   lightErrorBorder: { borderColor: '#B91C1C' },
   lightHelper: { color: '#4B5563' },

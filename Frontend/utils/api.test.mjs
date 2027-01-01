@@ -76,6 +76,12 @@ try {
     { path: '/api/bookings/quote', method: 'POST', body: draft },
     { path: '/api/bookings', method: 'POST', body: draft },
   ], 'Preview and hold submit the same room, dates and both discounts');
+  const multi = { ...draft, roomId: undefined, roomIds: ['first', 'second'] };
+  await stayApi.quoteBooking(multi, 't');
+  await stayApi.createBooking({ ...multi, expectedTotalPrice: 1200000 }, 't');
+  assert.deepEqual(requests.at(-2).body.roomIds, multi.roomIds);
+  assert.equal('roomId' in requests.at(-2).body, false);
+  assert.deepEqual(requests.at(-1).body, { ...requests.at(-2).body, expectedTotalPrice: 1200000 });
   await stayApi.partnerReviews('t', 2, { replied: false, rating: 4, accommodationId: 'stay & 1' });
   const reviewQuery = new URL(urls.at(-1)).searchParams;
   assert.equal(reviewQuery.get('replied'), 'false');

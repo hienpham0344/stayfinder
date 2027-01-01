@@ -1,4 +1,6 @@
 const messages: Record<string, string> = {
+  MAIL_UNAVAILABLE: 'Dịch vụ email chưa sẵn sàng. Vui lòng thử lại sau.',
+  RESET_LINK_INVALID: 'Liên kết đã hết hạn, đã dùng hoặc được thay thế. Hãy yêu cầu liên kết mới.',
   VALIDATION_ERROR: 'Thông tin chưa hợp lệ. Vui lòng kiểm tra các trường đã nhập.',
   UNAUTHORIZED: 'Vui lòng đăng nhập lại để tiếp tục.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',

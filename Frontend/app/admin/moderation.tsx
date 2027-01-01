@@ -2,11 +2,12 @@ import { useScreenLayout } from '../../components/ui/useScreenLayout';
 import { AppText as Text } from '../../components/ui/AppText';
 import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Building2, MessageSquare, Users } from '../../constants/icons';
 import { useSessionPage } from '../../components/dashboard/useSessionResource';
 import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
 import { formatVnd } from '../../components/live/LiveUi';
+import { intakeApi, Proof } from '../../services/intake';
 import { ApiError, stayApi } from '../../services/api';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
@@ -28,6 +29,7 @@ type ModerationItem = {
   createdAt: string;
   version: number;
   hidden?: boolean;
+  intake?: boolean;
 };
 
 export default function ModerationQueueScreen() {
@@ -36,6 +38,7 @@ export default function ModerationQueueScreen() {
   const { token } = useLiveState();
   const [tab, setTab] = useState<ModerationTab>('PROPERTIES');
   const [page, setPage] = useState(0);
+  const [proof, setProof] = useState<{ id: string; version: number; data: Proof }>();
   const [saving, setSaving] = useState(false);
   const [reasonsById, setReasonsById] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
@@ -57,7 +60,9 @@ export default function ModerationQueueScreen() {
           ...result, content: result.content.map((item): ModerationItem => ({
             id: item.id,
             title: item.businessName,
-            detail: `Mã tài khoản ${item.userId}`,
+            intake: !!item.email,
+            detail: item.email ? [item.representative, item.email, item.phone, 'MST ' + item.taxCode,
+              'Đăng ký kinh doanh ' + item.registrationNumber, item.address].join('\n') : 'Hồ sơ cũ · ' + item.userId,
             description: item.description,
             createdAt: item.createdAt,
             version: item.version,
@@ -80,13 +85,29 @@ export default function ModerationQueueScreen() {
   const loading = resource.loading || resource.refreshing;
   const error = actionError || resource.error;
 
+  const selectPage = (next: number) => {
+    setProof(undefined);
+    setPage(next);
+  };
   const selectTab = (next: ModerationTab) => {
     setActionError('');
     setPage(0);
+    setProof(undefined);
     setTab(next);
   };
 
-  const decide = async (item: ModerationItem, approve: boolean) => {
+  const viewProof = async (item: ModerationItem) => {
+    if (!token || saving) return;
+    setActionError('');
+    setSaving(true);
+    setProof(undefined);
+    try {
+      setProof({ id: item.id, version: item.version, data: await intakeApi.proof(item.id, token) });
+    } catch { setActionError('Không thể mở ảnh hồ sơ. Vui lòng thử lại.'); }
+    finally { setSaving(false); }
+  };
+
+  const decide = async (item: ModerationItem, approve: boolean, changes = false) => {
     const decisionReason = (reasonsById[item.id] ?? '').trim();
     if (!token || saving || loading || resource.error || !decisionReason) return;
     setSaving(true);
@@ -96,7 +117,10 @@ export default function ModerationQueueScreen() {
       if (tab === 'PROPERTIES') {
         await stayApi.adminModerateAccommodation(item.id, { ...request, status: approve ? 'ACTIVE' : 'INACTIVE' }, token);
       } else if (tab === 'APPLICATIONS') {
-        await stayApi.adminDecideApplication(item.id, { ...request, approved: approve }, token);
+        if (item.intake) {
+          await intakeApi.decide(item.id, token, item.version, changes ? 'CHANGES' : approve ? 'APPROVED' : 'REJECTED', decisionReason);
+          setProof(undefined);
+        } else await stayApi.adminDecideApplication(item.id, { ...request, approved: approve }, token);
       } else {
         await stayApi.adminModerateReview(item.id, { ...request, hidden: !approve }, token);
       }
@@ -117,7 +141,7 @@ export default function ModerationQueueScreen() {
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>Hàng đợi kiểm duyệt</Text>
           {!!token && (
-            <Pressable accessibilityRole="button" style={styles.refreshBtn} disabled={loading || saving} onPress={() => { setActionError(''); resource.refresh(); }}>
+            <Pressable accessibilityRole="button" style={styles.refreshBtn} disabled={loading || saving} onPress={() => { setActionError(''); setProof(undefined); resource.refresh(); }}>
               <Text style={styles.link}>{resource.error ? 'Thử lại' : 'Làm mới'}</Text>
             </Pressable>
           )}
@@ -149,7 +173,8 @@ export default function ModerationQueueScreen() {
 
             {items.map((item) => {
               const rowReason = reasonsById[item.id] ?? '';
-              const canDecide = !loading && !resource.error && !saving && rowReason.trim().length > 0;
+              const viewing = proof?.id === item.id && proof.version === item.version;
+              const canDecide = (!item.intake || viewing) && !loading && !resource.error && !saving && rowReason.trim().length > 0;
               return (
                 <View key={item.id} style={[styles.card, stacked && { flexBasis: 'auto', width: '100%' }]}>
                   <Text style={styles.itemTitle}>{item.title}</Text>
@@ -158,6 +183,15 @@ export default function ModerationQueueScreen() {
                   {!!item.description && <Text style={styles.description}>{item.description}</Text>}
                   {tab === 'REVIEWS' && <Text style={styles.detail}>{item.hidden ? 'Đang ẩn' : 'Đang hiển thị'}</Text>}
 
+                {item.intake && <>
+                  <Pressable disabled={saving} onPress={() => viewing ? setProof(undefined) : void viewProof(item)}>
+                    <Text style={styles.link}>{viewing ? 'Đóng ảnh' : 'Xem giấy phép và ảnh cơ sở'}</Text>
+                  </Pressable>
+                  {viewing && proof && <>
+                    {[proof.data.certificate, proof.data.photo].map((uri, i) =>
+                      <Image key={i} accessibilityLabel={i ? 'Ảnh cơ sở' : 'Giấy phép'} source={{ uri }} resizeMode="contain" style={{ height: 360, width: '100%' }} />)}
+                  </>}
+                </>}
                   {tab === 'PROPERTIES' && <AdminPropertyInspection propertyId={item.id} token={token} />}
 
                   <TextInput
@@ -179,9 +213,13 @@ export default function ModerationQueueScreen() {
                         style={[styles.button, !canDecide && styles.disabled]}
                         onPress={() => void decide(item, true)}
                       >
-                        <Text style={styles.buttonText}>{tab === 'REVIEWS' ? 'Hiện đánh giá' : 'Phê duyệt'}</Text>
+                        <Text style={styles.buttonText}>{tab === 'REVIEWS' ? 'Hiện đánh giá' : item.intake ? 'Duyệt và cấp tài khoản' : 'Phê duyệt'}</Text>
                       </Pressable>
                     )}
+                  {item.intake && <Pressable accessibilityRole="button" disabled={!canDecide}
+                    style={[styles.button, !canDecide && styles.disabled]} onPress={() => void decide(item, false, true)}>
+                    <Text style={styles.buttonText}>Yêu cầu bổ sung</Text>
+                  </Pressable>}
                     {(tab !== 'REVIEWS' || !item.hidden) && (
                       <Pressable
                         accessibilityRole="button"
@@ -196,7 +234,7 @@ export default function ModerationQueueScreen() {
                 </View>
               );
             })}
-            <AdminPagination page={page} totalPages={totalPages} pageSize={20} disabled={loading || saving} onPage={setPage} />
+            <AdminPagination page={page} totalPages={totalPages} pageSize={20} disabled={loading || saving} onPage={selectPage} />
           </>
         )}
       </ScrollView>

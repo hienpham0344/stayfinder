@@ -24,11 +24,11 @@ export function useRoomRoute() {
   };
 }
 
-export function useAvailableRooms(id: string, party: TravelParty, preferredId?: string) {
+export function useAvailableRooms(id: string, party: TravelParty, preferredId?: string, splitParty = false) {
   const { checkIn, checkOut, guests } = party;
   const valid = validTravelDates(checkIn, checkOut) && travelNights(checkIn, checkOut) <= 365
     && Number.isInteger(guests) && guests >= 1 && guests <= 100;
-  const load = useCallback((page: number) => stayApi.rooms(id, checkIn, checkOut, guests, { page }), [id, checkIn, checkOut, guests]);
+  const load = useCallback((page: number) => stayApi.rooms(id, checkIn, checkOut, splitParty ? 1 : guests, { page }), [id, checkIn, checkOut, guests, splitParty]);
   const inventory = useCatalogPages(valid && id ? tripQuery(id, party, preferredId) : '', load, preferredId);
   const room = roomForTrip(inventory.items, id, guests, preferredId);
   return { ...inventory, valid, room };
@@ -36,8 +36,8 @@ export function useAvailableRooms(id: string, party: TravelParty, preferredId?: 
 
 export function useRoomCheckout(party: TravelParty) {
   const { token, setTrip } = useLiveState();
-  return (room: PricedRoom) => {
-    setTrip({ ...party, accommodationId: room.accommodationId, roomId: room.id });
+  return (room: PricedRoom, roomIds?: string[]) => {
+    setTrip({ ...party, accommodationId: room.accommodationId, roomId: room.id, roomIds });
     router.push(token ? '/booking/checkout' : '/auth/demo?mode=login&returnTo=%2Fbooking%2Fcheckout');
   };
 }

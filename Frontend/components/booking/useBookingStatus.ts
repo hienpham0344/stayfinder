@@ -118,9 +118,15 @@ export function useBookingStatus(id: string, token: string, withPayment: boolean
 
   useEffect(() => {
     if (booking?.status !== 'PENDING' || !booking.expiresAt) return;
-    const remaining = Date.parse(booking.expiresAt) - Date.now();
-    if (!Number.isFinite(remaining)) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, remaining));
+    const deadline = Date.parse(booking.expiresAt);
+    if (!Number.isFinite(deadline)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      if (deadline > current) timer = setTimeout(tick, Math.min(1000, deadline - current));
+    };
+    tick();
     return () => clearTimeout(timer);
   }, [booking?.status, booking?.expiresAt]);
 

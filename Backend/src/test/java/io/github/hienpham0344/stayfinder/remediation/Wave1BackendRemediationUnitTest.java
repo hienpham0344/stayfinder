@@ -24,7 +24,6 @@ import io.github.hienpham0344.stayfinder.payment.repository.PaymentMethodReposit
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentRepository;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentTransferReconciliationRepository;
 import io.github.hienpham0344.stayfinder.payment.service.IncomingTransferApplicationService;
-import io.github.hienpham0344.stayfinder.payment.service.PaymentCaseWriter;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentCode;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentServiceImpl;
 import io.github.hienpham0344.stayfinder.payment.service.SepayWebhookProcessor;
@@ -211,9 +210,8 @@ class Wave1BackendRemediationUnitTest {
         PaymentIncomingTransferRepository transfers = mock(PaymentIncomingTransferRepository.class);
         PaymentRepository payments = mock(PaymentRepository.class);
         BookingPaymentOperations bookings = mock(BookingPaymentOperations.class);
-        PaymentCaseWriter caseWriter = mock(PaymentCaseWriter.class);
         IncomingTransferApplicationService service = new IncomingTransferApplicationService(
-                projections, transfers, payments, bookings, caseWriter, clock);
+                projections, transfers, payments, bookings, clock);
 
         UUID transferId = UUID.randomUUID();
         UUID paymentId = UUID.randomUUID();

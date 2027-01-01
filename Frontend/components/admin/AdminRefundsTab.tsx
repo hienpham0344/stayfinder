@@ -11,7 +11,9 @@ import { AdminPagination, adminStyles as s, clearReasonById, formatAdminTimestam
 
 const REFUND_STATUSES = [
   ['ALL', 'Tất cả'],
-  ['PENDING', 'Chờ hoàn tất'],
+  ['REQUESTED', 'Chờ duyệt'],
+  ['APPROVED', 'Đã duyệt'],
+  ['TRANSFER_RECORDED', 'Đã ghi nhận chuyển khoản'],
   ['SUCCEEDED', 'Đã hoàn tiền'],
   ['FAILED', 'Thất bại'],
 ] as const;
@@ -33,27 +35,26 @@ export function AdminRefundsTab({ token }: { token: string | null }) {
   const resource = useSessionPage(token, page, load, setPage);
   const items: PaymentRefundView[] = resource.data?.content ?? [];
 
-  const confirmComplete = async (item: PaymentRefundView) => {
-    const refundReference = (refsById[item.id] ?? '').trim();
+  const advanceRefund = async (item: PaymentRefundView) => {
+    const refundReference = item.refundReference ?? (refsById[item.id] ?? '').trim();
     const note = (notesById[item.id] ?? '').trim();
-    if (!token || busyId || !refundReference || !note) return;
+    if (!token || busyId || !note || (item.status !== 'REQUESTED' && !refundReference)) return;
     setBusyId(item.id);
     setActionError('');
     try {
-      await adminOpsApi.completeRefund(
-        item.id,
-        {
-          requestId: createAdminRequestId(),
-          expectedVersion: item.version,
-          refundReference: refundReference.slice(0, 255),
-          note: note.slice(0, 255),
-          evidenceReference: refundReference.slice(0, 255),
-        },
-        token,
-      );
+      const command = { requestId: createAdminRequestId(), expectedVersion: item.version, note };
+      if (item.status === 'REQUESTED') {
+        await adminOpsApi.approveRefund(item.id, command, token);
+        notify('Đã duyệt yêu cầu hoàn tiền.');
+      } else if (item.status === 'APPROVED') {
+        await adminOpsApi.recordRefundTransfer(item.id, { ...command, refundReference }, token);
+        notify('Đã ghi nhận chuyển khoản. Hãy đối chiếu trước khi hoàn tất.');
+      } else if (item.status === 'TRANSFER_RECORDED') {
+        await adminOpsApi.completeRefund(item.id, { ...command, refundReference }, token);
+        notify('Đã hoàn tất yêu cầu hoàn tiền.');
+      }
       setRefsById((prev) => clearReasonById(prev, item.id));
       setNotesById((prev) => clearReasonById(prev, item.id));
-      notify('Đã xác nhận hoàn tất hoàn tiền và cập nhật trạng thái REFUNDED.');
       resource.refresh();
     } catch (failure) {
       setActionError(failure instanceof Error ? failure.message : 'Không thể xác nhận hoàn tiền.');
@@ -106,7 +107,13 @@ export function AdminRefundsTab({ token }: { token: string | null }) {
             const isCompleted = refund.status === 'SUCCEEDED' || refund.status === 'COMPLETED';
             const isFailed = refund.status === 'FAILED';
             const busy = busyId === refund.id;
-            const canSubmit = !isCompleted && !busy && refCode.trim().length > 0 && note.trim().length > 0;
+            const recording = refund.status === 'APPROVED';
+            const action = refund.status === 'REQUESTED' ? 'Duyệt yêu cầu hoàn tiền'
+              : recording ? 'Ghi nhận chuyển khoản'
+              : refund.status === 'TRANSFER_RECORDED' ? 'Xác nhận đã đối chiếu và hoàn tất' : null;
+            const canSubmit = !busyId && !resource.refreshing && !!note.trim()
+              && (!recording || !!refCode.trim())
+              && (refund.status !== 'TRANSFER_RECORDED' || !!refund.refundReference);
             return (
               <View key={refund.id} style={s.itemCard}>
                 <View style={s.itemHeader}>
@@ -125,7 +132,7 @@ export function AdminRefundsTab({ token }: { token: string | null }) {
                     ]}
                   >
                     <Text style={[s.badgeText, { color: isCompleted ? '#047857' : isFailed ? '#B91C1C' : '#B45309' }]}>
-                      {isCompleted ? 'Đã hoàn tất' : isFailed ? 'Thất bại' : 'Chờ chuyển hoàn'}
+                      {REFUND_STATUSES.find(([status]) => status === refund.status)?.[1] ?? refund.status}
                     </Text>
                   </View>
                 </View>
@@ -137,21 +144,27 @@ export function AdminRefundsTab({ token }: { token: string | null }) {
                   <View style={s.metricBlock}><Text style={s.metricLabel}>Hoàn tất lúc</Text><Text style={s.metricValue}>{formatAdminTimestamp(refund.settledAt)}</Text></View>
                 </View>
 
-                {!isCompleted && (
+                {action && (
                   <View style={{ gap: 8 }}>
-                    <TextInput
-                      value={refCode}
-                      onChangeText={(val) => setRefsById((prev) => updateReasonsById(prev, refund.id, val))}
-                      placeholder="Mã giao dịch chuyển khoản hoàn tiền ngân hàng (bắt buộc)…"
-                      placeholderTextColor="#6B7280"
-                      maxLength={255}
-                      editable={!busy}
-                      style={s.input}
-                    />
+                    {recording && (
+                      <>
+                        <Text style={s.noteText}>Chỉ ghi nhận sau khi đã chuyển tiền qua ngân hàng. Thao tác này không chuyển tiền.</Text>
+                        <TextInput
+                          value={refCode}
+                          onChangeText={(val) => setRefsById((prev) => updateReasonsById(prev, refund.id, val))}
+                          placeholder="Mã giao dịch ngân hàng (bắt buộc)"
+                          placeholderTextColor="#6B7280"
+                          maxLength={128}
+                          autoCapitalize="none"
+                          editable={!busy}
+                          style={s.input}
+                        />
+                      </>
+                    )}
                     <TextInput
                       value={note}
                       onChangeText={(val) => setNotesById((prev) => updateReasonsById(prev, refund.id, val))}
-                      placeholder="Ghi chú xác nhận hoàn tất hoàn tiền (bắt buộc, tối đa 255 ký tự)…"
+                      placeholder="Ghi chú xử lý (bắt buộc, tối đa 255 ký tự)…"
                       placeholderTextColor="#6B7280"
                       maxLength={255}
                       editable={!busy}
@@ -160,10 +173,10 @@ export function AdminRefundsTab({ token }: { token: string | null }) {
                     <Pressable
                       accessibilityRole="button"
                       disabled={!canSubmit}
-                      onPress={() => void confirmComplete(refund)}
+                      onPress={() => void advanceRefund(refund)}
                       style={[s.primaryBtn, { alignSelf: 'flex-start' }, !canSubmit && s.btnDisabled]}
                     >
-                      <Text style={s.primaryBtnText}>{busy ? 'Đang xác nhận…' : 'Xác nhận hoàn tất hoàn tiền'}</Text>
+                      <Text style={s.primaryBtnText}>{busy ? 'Đang cập nhật…' : action}</Text>
                     </Pressable>
                   </View>
                 )}

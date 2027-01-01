@@ -7,7 +7,9 @@ import { CalendarDays, Check, Home, Wallet, X } from '../../constants/icons';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { apiBaseUrl, stayApi, type ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
-import { bookingPath, isSimulatorLoopbackOnNative, reservationStatus, resolveSepaySimulatorUrl, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
+import { ReceiptButton } from './ReceiptButton';
+import { StayActions } from './StayActions';
+import { holdCountdown, bookingPath, isSimulatorLoopbackOnNative, reservationStatus, resolveSepaySimulatorUrl, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
 import { SepayQrCard } from './SepayQrCard';
 import { formatVnd } from '../live/LiveUi';
 import { MotionScreen } from '../ui/MotionScreen';
@@ -27,7 +29,7 @@ const descriptions = {
   PENDING: 'Đơn sẽ được xác nhận sau khi SePay ghi nhận khoản thanh toán.',
 };
 
-function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: number; refresh: () => void }) {
+function BookingReceipt({ booking, now, refresh, token }: { token: string; booking: ApiBooking; now: number; refresh: () => void }) {
   const { catalog } = useLiveState();
   const { insets, gutter } = useScreenLayout();
   const status = reservationStatus(booking, now);
@@ -43,7 +45,7 @@ function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: n
       <View style={receipt.card}>
         {first && <View style={[receipt.heroImage, !property?.thumbnailUrl && { height: 'auto', minHeight: 100 }]}>
           {!!property?.thumbnailUrl && <><Image style={receipt.heroPhoto} source={{ uri: property.thumbnailUrl }} /><View style={receipt.heroShade} /></>}
-          <View style={receipt.heroCopy}>{!!first.roomName && <Text style={receipt.roomBadge}>{first.roomName}</Text>}
+          <View style={receipt.heroCopy}>{booking.details.length === 1 && !!first.roomName && <Text style={receipt.roomBadge}>{first.roomName}</Text>}
             <Text style={receipt.heroTitle}>{first.accommodationName || property?.name || 'Chỗ ở đã đặt'}</Text></View>
         </View>}
         <View style={receipt.cardDetails}>
@@ -51,14 +53,19 @@ function BookingReceipt({ booking, now, refresh }: { booking: ApiBooking; now: n
             {booking.details.length > 1 && <Text style={receipt.dateText}>{detail.roomName}</Text>}
             <ReceiptDates checkIn={detail.checkInDate} checkOut={detail.checkOutDate} />
             <Text style={receipt.detailMeta}>{detail.quantity} phòng{detail.guests ? ' · ' + detail.guests + ' khách' : ''}</Text>
+            {detail.netAmount != null && <Text style={receipt.detailMeta}>{formatVnd(detail.netAmount)}</Text>}
+            {detail.stayStatus === 'CANCELLED' && <Text style={receipt.detailMeta}>Đã hủy phòng</Text>}
             <View style={receipt.separator} />
           </View>)}
           <Text style={receipt.detailLabel}>Mã đặt phòng</Text><Text selectable style={receipt.demoCode}>{booking.id}</Text>
           <View style={receipt.separator} /><View style={receipt.totalRow}>
-            <Text style={receipt.totalTitle}>Tổng tiền</Text><Text style={receipt.total}>{formatVnd(booking.totalPrice)}</Text>
+            <Text style={receipt.totalTitle}>{booking.details.some(d => d.stayStatus === 'CANCELLED') ? 'Tổng trước hoàn tiền' : 'Tổng tiền'}</Text><Text style={receipt.total}>{formatVnd(booking.totalPrice)}</Text>
           </View>
         </View>
       </View>
+      {(success || status === 'CANCELLED') && <ReceiptButton bookingId={booking.id} token={token} />}
+      {status === 'CONFIRMED' && <StayActions bookingId={booking.id} token={token} onChanged={refresh} />}
+      {status === 'PENDING' && booking.expiresAt && <Text style={receipt.detailMeta}>Còn {holdCountdown(booking.expiresAt, now)} để thanh toán</Text>}
       {status === 'PENDING' && <Pressable style={receipt.primaryButton} accessibilityRole="button" onPress={() => router.replace(bookingPath('checkout', booking.id) as never)}>
         <Text style={receipt.primaryText}>Xem hướng dẫn thanh toán</Text></Pressable>}
       {booking.status === 'PENDING' && <Pressable style={receipt.secondaryButton} accessibilityRole="button" onPress={refresh}>
@@ -111,7 +118,7 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
     }
   }
 
-  if (confirmation && booking && !error) return <BookingReceipt booking={booking} now={now} refresh={refresh} />;
+  if (confirmation && booking && !error) return <BookingReceipt token={token} booking={booking} now={now} refresh={refresh} />;
   const transfer = booking && payment && checkedPayment && transferForBooking(booking, payment, now) ? payment : null;
   const simulatorUrl = resolveSepaySimulatorUrl(apiBaseUrl);
   const nativeLoopbackBlocked = isSimulatorLoopbackOnNative(simulatorUrl, Platform.OS);
@@ -165,7 +172,7 @@ export function LiveReservationExperience({ bookingId, token, confirmation = fal
         <View style={[styles.method, styles.methodSelected]}><Wallet size={24} color={COLORS.primary} /><View style={styles.methodCopy}>
           <Text style={styles.methodTitle}>{titles[status]}</Text>
           <Text style={styles.methodSubtitle}>{descriptions[status]}</Text>
-          {status === 'PENDING' && booking.expiresAt && <Text style={styles.methodSubtitle}>Giữ phòng đến {new Date(booking.expiresAt).toLocaleString('vi-VN')}</Text>}
+          {status === 'PENDING' && booking.expiresAt && <Text style={styles.methodSubtitle}>Còn {holdCountdown(booking.expiresAt, now)} · Giữ phòng đến {new Date(booking.expiresAt).toLocaleString('vi-VN')}</Text>}
         </View></View>
         {transfer && <SepayQrCard payment={transfer} />}
         {transfer && showSandboxHelper && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 12, borderColor: COLORS.primary, gap: 10 }]}>

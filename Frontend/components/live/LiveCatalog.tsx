@@ -19,7 +19,7 @@ import { PriceFooter } from '../room/PriceFooter';
 import { detailStyles as detailUi } from '../room/RoomDetailExperience';
 import { CompareSelectedRoom, selectionStyles as selectUi } from '../room/RoomSelectionExperience';
 import { LiveRoomComparison, useAvailableRooms, useRoomCheckout, useRoomRoute } from '../room/LiveRoomFlow';
-import { isBookableRoom, roomForTrip, type TravelParty } from '../room/liveRoomChoice';
+import { isBookableRoom, selectedRooms, type TravelParty } from '../room/liveRoomChoice';
 import { useCatalogPages } from '../room/useCatalogPages';
 import { MissingStay } from '../ui/MissingStay';
 import { useUserWindowDimensions } from '../ui/useUserWindowDimensions';
@@ -89,7 +89,7 @@ function StayDetail({ id, party, preferredId }: StayProps) {
   const saveSession = useRef(0);
   const [gallery, setGallery] = useState(false);
   const [comparing, setComparing] = useState(false);
-  const rooms = useAvailableRooms(id, party, preferredId);
+  const rooms = useAvailableRooms(id, party, preferredId, !!preferredId);
   const book = useRoomCheckout(party);
   useFocusEffect(useCallback(() => {
     let current = true;
@@ -126,8 +126,10 @@ function StayDetail({ id, party, preferredId }: StayProps) {
   if (!images.length && stay?.thumbnailUrl) images.push(stay.thumbnailUrl);
   const saved = favoriteIds.includes(id);
   const room = rooms.room;
-  const unavailable = !rooms.valid ? 'Chọn lại ngày ở hoặc số khách.' : rooms.error || (rooms.loading ? 'Đang kiểm tra phòng…' : preferredId ? 'Phòng đã chọn không còn trống cho chuyến đi này.' : 'Không có phòng trống cho chuyến đi này.');
-  const selectRooms = () => router.push(`/room/select?${tripQuery(id, party, room?.id)}` as never);
+  const split = !room && preferredId && rooms.items.some((item) =>
+    item.id === preferredId && isBookableRoom(item, id, 1));
+  const unavailable = !rooms.valid ? 'Chọn lại ngày ở hoặc số khách.' : rooms.error || (split ? 'Chọn nhiều phòng để đủ chỗ cho cả nhóm.' : rooms.loading ? 'Đang kiểm tra phòng…' : preferredId ? 'Phòng đã chọn không còn trống cho chuyến đi này.' : 'Không có phòng trống cho chuyến đi này.');
+  const selectRooms = () => router.push(`/room/select?${tripQuery(id, party, split ? preferredId : room?.id)}` as never);
   return <MotionScreen style={detailUi.screen}>
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
       <View>
@@ -196,16 +198,18 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
   const stackedFooter = width <= 340 || fontScale > 1.2;
   const [party, setParty] = useState(initialParty);
   const [editing, setEditing] = useState(false);
-  const [selectedId, setSelectedId] = useState(preferredId);
+  const [ids, setIds] = useState<string[]>(preferredId ? [preferredId] : []);
   const [comparing, setComparing] = useState(false);
   const matchingTrip = initialParty.checkIn === party.checkIn && initialParty.checkOut === party.checkOut && initialParty.guests === party.guests;
-  const rooms = useAvailableRooms(id, party, matchingTrip ? preferredId : undefined);
-  const selected = roomForTrip(rooms.items, id, party.guests, selectedId);
+  const rooms = useAvailableRooms(id, party, matchingTrip ? preferredId : undefined, true);
+  const selected = selectedRooms(rooms.items, id, ids, party.guests);
+  const ready = rooms.verified && selected.ready;
+  const single = ids.length === 1 && ready ? selected.rooms[0] : undefined;
   const book = useRoomCheckout(party);
   const nights = travelNights(party.checkIn, party.checkOut);
   function updateParty(next: Partial<TravelParty>) {
     setParty((old) => ({ ...old, ...next }));
-    setSelectedId(undefined);
+    setIds([]);
   }
 
   return <MotionScreen style={[selectUi.screen, { paddingTop: insets.top }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
@@ -227,12 +231,16 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
       {rooms.valid && rooms.loading && (rooms.items.length ? <RefreshStatus label="Đang cập nhật phòng trống…" /> : <LoadingSkeleton label="Đang kiểm tra phòng trống…" />)}
       {!!rooms.error && <><LiveMessage text={rooms.error} /><LiveButton secondary title="Thử tải lại phòng" onPress={rooms.loadMore} /></>}
       {rooms.valid && !rooms.loading && !rooms.error && !rooms.items.length && <LiveMessage text="Không có phòng trống cho ngày đã chọn." />}
+      {rooms.valid && <Text style={selectUi.specText}>Chọn một hoặc nhiều phòng cho {party.guests} khách. Mỗi phòng cần ít nhất một khách.</Text>}
+      {rooms.valid && ids.length > 0 && rooms.verified && selected.rooms.length !== ids.length &&
+        <LiveButton secondary title="Phòng đã chọn không còn trống · Chọn lại" onPress={() => setIds([])} />}
       {rooms.items.map((room) => {
-        const checked = room.id === selected?.id;
-        const canBook = isBookableRoom(room, id, party.guests);
+        const checked = ids.includes(room.id);
+        const canBook = isBookableRoom(room, id, 1) && (checked || party.guests === 1 || ids.length < party.guests);
         return <React.Fragment key={room.id}><Pressable style={[selectUi.card, sectionStyles.roomCard, checked && selectUi.selectedCard]}
-          disabled={!canBook} accessibilityRole="radio" aria-checked={checked} accessibilityState={{ checked, disabled: !canBook }}
-          accessibilityLabel={`${room.name}, ${formatVnd(room.price)} mỗi đêm`} onPress={() => setSelectedId(room.id)}>
+          disabled={!canBook} accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked, disabled: !canBook }}
+          accessibilityLabel={`${room.name}, ${formatVnd(room.price)} mỗi đêm`} onPress={() => setIds((current) => current.includes(room.id)
+            ? current.filter((value) => value !== room.id) : party.guests === 1 ? [room.id] : [...current, room.id])}>
           <View style={sectionStyles.roomCardBody}>
             <View style={selectUi.titleRow}><Text style={selectUi.roomTitle}>{room.name}</Text>
               <View style={selectUi.priceColumn}><Text style={selectUi.cardPrice}>{formatVnd(room.price)}</Text><Text style={selectUi.night}>/ đêm</Text></View>
@@ -245,19 +253,21 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
             </View>
           </View>
         </Pressable>
-          {checked && <CompareSelectedRoom roomName={room.name} onPress={() => setComparing(true)} />}
+          {checked && single && <CompareSelectedRoom roomName={room.name} onPress={() => setComparing(true)} />}
         </React.Fragment>;
       })}
       {rooms.more && !rooms.error && <LiveButton secondary title="Xem thêm phòng" onPress={rooms.loadMore} disabled={rooms.loading} />}
     </ScrollView>
     <View style={[selectUi.footer, stackedFooter && selectUi.stackedFooter, { paddingBottom: Math.max(16, insets.bottom), paddingHorizontal: gutter }]}>
-      <View style={[selectUi.footerPriceWrap, stackedFooter && selectUi.stackedFooterPrice]}><Text style={selectUi.footerLabel}>Tổng cho {nights > 0 ? nights : '—'} đêm · 1 phòng</Text>
-        <Text style={selectUi.footerPrice}>{selected ? formatVnd(selected.price * nights) : 'Chưa chọn'}</Text></View>
-      <Pressable style={[selectUi.continueButton, stackedFooter && selectUi.stackedContinue, (!selected || !rooms.verified) && sectionStyles.disabled]} accessibilityRole="button" disabled={!selected || !rooms.verified}
-        accessibilityState={{ disabled: !selected || !rooms.verified }} onPress={() => selected && rooms.verified && book(selected)}>
+      <View style={[selectUi.footerPriceWrap, stackedFooter && selectUi.stackedFooterPrice]}><Text style={selectUi.footerLabel}>Tổng cho {nights > 0 ? nights : '—'} đêm · {ids.length} phòng</Text>
+        <Text style={selectUi.footerPrice}>{selected.rooms.length ? formatVnd(selected.nightly * nights) : 'Chưa chọn'}</Text>
+        {ids.length > 0 && selected.capacity < party.guests && <Text style={selectUi.footerLabel}>Còn thiếu {party.guests - selected.capacity} chỗ</Text>}
+      </View>
+      <Pressable style={[selectUi.continueButton, stackedFooter && selectUi.stackedContinue, !ready && sectionStyles.disabled]} accessibilityRole="button" disabled={!ready}
+        accessibilityState={{ disabled: !ready }} onPress={() => ready && book(selected.rooms[0], ids)}>
         <Text style={selectUi.continueText}>Tiếp tục</Text><ArrowRight size={16} color={COLORS.onPrimary} /></Pressable>
     </View>
-    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} room={rooms.verified ? selected : undefined} party={party} onBook={book} />
+    <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} room={single} party={party} onBook={book} />
   </KeyboardAvoidingView></MotionScreen>;
 }
 

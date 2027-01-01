@@ -164,16 +164,33 @@ test('Demo statistics match 1x actual rows (no 3x multiplier), per-row moderatio
   const exceptionTransfers = await adminOpsApi.paymentTransfers('demo-admin-token', 0, { disposition: 'EXCEPTION' });
   assert.equal(exceptionTransfers.content.length, 1);
 
-  const refunds = await adminOpsApi.paymentRefunds('demo-admin-token', 0);
-  assert.ok(refunds.content.length >= 1);
-  const settledRefund = await adminOpsApi.completeRefund(refunds.content[0].id, {
-    requestId: '00000000-0000-4000-8000-000000000101',
-    expectedVersion: refunds.content[0].version,
-    refundReference: 'REF-BANK-1001',
-    note: 'Hoàn tiền qua chuyển khoản ngân hàng',
-    evidenceReference: 'REF-BANK-1001',
-  }, 'demo-admin-token');
+  const token = 'demo-admin-token';
+  const cancellation = anomalies.content.find((item) => item.caseReason === 'BOOKING_CANCELLED_REFUND');
+  const command = (n, expectedVersion) => ({
+    requestId: `00000000-0000-4000-8000-00000000010${n}`, expectedVersion, note: 'Đối chiếu hoàn tiền',
+  });
+  const requested = await adminOpsApi.createRefund(cancellation.id, command(1, cancellation.version), token);
+  assert.equal(requested.status, 'REQUESTED');
+  const refundReference = 'REF-BANK-1001';
+  await assert.rejects(adminOpsApi.completeRefund(requested.id, { ...command(2, requested.version), refundReference }, token));
+  const approved = await adminOpsApi.approveRefund(requested.id, command(3, requested.version), token);
+  assert.equal(approved.status, 'APPROVED');
+  const record = { ...command(4, approved.version), refundReference };
+  const recorded = await adminOpsApi.recordRefundTransfer(requested.id, record, token);
+  assert.equal(recorded.status, 'TRANSFER_RECORDED');
+  assert.equal(recorded.settledAt, null);
+  assert.deepEqual(await adminOpsApi.recordRefundTransfer(requested.id, record, token), recorded);
+  await assert.rejects(adminOpsApi.recordRefundTransfer(requested.id, { ...record, refundReference: 'other' }, token));
+  assert.equal((await adminOpsApi.paymentRefunds(token, 0, 'TRANSFER_RECORDED')).content[0].id, requested.id);
+  const complete = { ...command(5, recorded.version), refundReference };
+  const settledRefund = await adminOpsApi.completeRefund(requested.id, complete, token);
   assert.equal(settledRefund.status, 'SUCCEEDED');
+  assert.deepEqual(await adminOpsApi.completeRefund(requested.id, complete, token), settledRefund);
+  const detail = await adminOpsApi.paymentAnomalyDetail(cancellation.id, token);
+  assert.equal(detail.caseView.caseStatus, 'REFUNDED');
+  assert.deepEqual(detail.events.map((event) => event.action), [
+    'REFUND_COMPLETED', 'REFUND_TRANSFER_RECORDED', 'REFUND_APPROVED', 'REFUND_REQUESTED', 'CASE_OPENED',
+  ]);
 });
 
 test('BookingConfirmationExperience status derivation rejects missing or cancelled bookings and expectedTotalPrice 409 conflicts surface cleanly', async () => {

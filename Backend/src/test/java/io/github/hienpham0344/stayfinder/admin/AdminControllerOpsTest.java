@@ -5,6 +5,7 @@ import io.github.hienpham0344.stayfinder.admin.service.AdminJobService;
 import io.github.hienpham0344.stayfinder.common.enums.UserRole;
 import io.github.hienpham0344.stayfinder.management.dto.ManagementJobDtos.RequeueResult;
 import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseCommands.CompleteRefundCommand;
+import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseCommands.CreateRefundCommand;
 import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseViews.CaseView;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentExceptionService;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentReconciliationService;
@@ -45,12 +46,17 @@ class AdminControllerOpsTest {
     }
 
     @Test
-    void completeRefundUsesAuthenticatedActor() {
+    void refundStagesUseAuthenticatedActor() {
         UUID actor = UUID.randomUUID();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new CurrentUser(actor, "a@x.io", UserRole.ADMIN), null, List.of()));
         UUID id = UUID.randomUUID();
         var cmd = new CompleteRefundCommand(UUID.randomUUID(), 0, "ref", "note", null);
+        var approval = new CreateRefundCommand(UUID.randomUUID(), 0, "reviewed", null);
+        controller.approveRefund(id, approval);
+        verify(cases).approveRefund(id, actor, approval);
+        controller.recordRefundTransfer(id, cmd);
+        verify(cases).recordRefundTransfer(id, actor, cmd);
         controller.completeRefund(id, cmd);
         verify(cases).completeRefund(id, actor, cmd);
     }

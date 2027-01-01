@@ -41,9 +41,8 @@ class IncomingTransferApplicationTest {
     private final PaymentIncomingTransferRepository transfers = mock(PaymentIncomingTransferRepository.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
     private final BookingPaymentOperations bookings = mock(BookingPaymentOperations.class);
-    private final PaymentCaseWriter caseWriter = mock(PaymentCaseWriter.class);
     private final IncomingTransferApplicationService tx = new IncomingTransferApplicationService(
-            projections, transfers, payments, bookings, caseWriter, clock);
+            projections, transfers, payments, bookings, clock);
 
     private final UUID transferId = UUID.randomUUID();
     private final UUID bookingId = UUID.randomUUID();
@@ -94,18 +93,20 @@ class IncomingTransferApplicationTest {
         assertEquals(PaymentStatus.SUCCESS, payment.getStatus());
         assertEquals(PaymentTransferReconciliation.APPLIED, projection.getDisposition());
         assertEquals(0, projection.getAppliedAmount().compareTo(BigDecimal.valueOf(500000)));
-        verifyNoInteractions(caseWriter);
     }
 
     @Test
-    void overpaymentConfirmsAndOpensExcessRefundCase() {
+    void overpaymentLeavesHoldPendingAndRequiresFullTransferRefund() {
         arrange(620000, BookingStatus.PENDING, now.plusSeconds(60));
 
-        tx.apply(transferId);
+        TransferCaseException e = caseOf(() -> tx.apply(transferId));
 
-        verify(bookings).confirm(bookingId);
-        assertEquals(0, projection.getAppliedAmount().compareTo(BigDecimal.valueOf(500000)));
-        verify(caseWriter).open(any(), eq(PaymentCaseReason.OVERPAID), eq(payment.getId()), eq(bookingId), eq(BigDecimal.valueOf(120000)));
+        assertEquals(PaymentCaseReason.OVERPAID, e.reason());
+        assertEquals(BigDecimal.valueOf(620000), e.refundDue());
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        assertNull(payment.getTransactionId());
+        verify(bookings, never()).confirm(any());
+        verify(payments, never()).saveAndFlush(any());
     }
 
     @Test
@@ -152,7 +153,6 @@ class IncomingTransferApplicationTest {
         assertEquals(IncomingTransferApplicationService.Outcome.APPLIED, tx.apply(transferId));
 
         verify(bookings, never()).confirm(any());
-        verifyNoInteractions(caseWriter);
         assertEquals(payment.getId(), projection.getMatchedPaymentId());
     }
 

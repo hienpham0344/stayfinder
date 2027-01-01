@@ -28,6 +28,7 @@ public class BookingLifecycleScheduler {
     @Scheduled(fixedDelayString="${stayfinder.booking.lifecycle-delay-ms:60000}")
     public void tick() {
         Instant now=policy.now();
+        bookings.expireChangePayments(now, JobRetryPolicy.BATCH_SIZE);
         int quarantined=bookings.quarantineExhaustedLeases(now,JobRetryPolicy.MAX_ATTEMPTS);
         if (quarantined>0) log.error("Booking lifecycle quarantined rows with expired final lease: count={}",quarantined);
         UUID token=UUID.randomUUID();

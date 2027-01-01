@@ -3,6 +3,8 @@ package io.github.hienpham0344.stayfinder.security;
 import com.github.benmanes.caffeine.cache.Ticker;
 import io.github.hienpham0344.stayfinder.common.exception.GlobalExceptionHandler;
 import io.github.hienpham0344.stayfinder.user.service.UserService;
+import io.github.hienpham0344.stayfinder.security.signup.SignupController;
+import io.github.hienpham0344.stayfinder.security.signup.SignupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -32,7 +34,8 @@ class AuthControllerRateLimitTest {
                 new io.github.hienpham0344.stayfinder.common.exception.BusinessException(
                         io.github.hienpham0344.stayfinder.common.exception.ErrorCode.UNAUTHORIZED));
         AuthController controller = new AuthController(authService, limiter, mock(UserService.class));
-        mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler())
+        mvc = MockMvcBuilders.standaloneSetup(controller, new SignupController(mock(SignupService.class)))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .addMappedInterceptors(new String[]{"/api/auth/login"}, mockInterceptor(limiter, true))
                 .addMappedInterceptors(new String[]{"/api/auth/register"}, mockInterceptor(limiter, false))
                 .build();

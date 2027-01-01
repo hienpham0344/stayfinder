@@ -38,8 +38,14 @@ class BackendIntegrationTest {
     static final UUID ADMIN = id(1), USER = id(2), OTHER = id(3), PARTNER = id(4), OTHER_PARTNER = id(5);
     static final UUID STAY = id(10), OTHER_STAY = id(11), ROOM = id(20), OTHER_ROOM = id(21), TYPE = id(30), FEATURE = id(31);
     static final UUID CATALOG = id(101);
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    io.github.hienpham0344.stayfinder.common.mail.AccountMail mail;
+    @Autowired io.github.hienpham0344.stayfinder.security.reset.PasswordResetService resets;
+    @Autowired io.github.hienpham0344.stayfinder.security.signup.SignupService signups;
+    private final AtomicReference<String> letter = new AtomicReference<>();
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired io.github.hienpham0344.stayfinder.booking.repository.BookingRepository bookingJobs;
     @Autowired JsonMapper json;
     @Autowired JwtService jwt;
     @Autowired PasswordEncoder passwords;
@@ -111,7 +117,13 @@ class BackendIntegrationTest {
     void fixture() {
         String database = jdbc.queryForObject("select current_database()", String.class);
         if (!"stayfinder_test".equals(database)) throw new IllegalStateException("Refusing fixture outside stayfinder_test");
-        jdbc.execute("truncate payment_incoming_transfers,payment_transfer_observations,payment_transfer_reconciliation,payment_refunds,payment_case_events,payment_reconciliation_state,payment_reconciliation_runs,booking_reward_outbox,payment_anomalies,reward_ledger,reward_vouchers,reward_catalog,audit_logs,partner_applications,"
+        org.mockito.Mockito.when(mail.configured()).thenReturn(true);
+        org.mockito.Mockito.when(mail.authUrl()).thenReturn("http://localhost:8081/auth/demo");
+        org.mockito.Mockito.doAnswer(call -> {
+            letter.set(call.getArgument(2, String.class));
+            return null;
+        }).when(mail).send(org.mockito.Mockito.anyString(), org.mockito.Mockito.anyString(), org.mockito.Mockito.anyString());
+        jdbc.execute("truncate pending_signups,payment_incoming_transfers,payment_transfer_observations,payment_transfer_reconciliation,payment_refunds,payment_case_events,payment_reconciliation_state,payment_reconciliation_runs,booking_reward_outbox,payment_anomalies,reward_ledger,reward_vouchers,reward_catalog,audit_logs,partner_applications,"
                 + "reviews,favorites,payments,booking_details,bookings,room_snapshot,accommodation_snapshot,"
                 + "accommodation_features,images,room,accommodations,room_type,accommodation_type,features,payments_method,users cascade");
         clock.set(Instant.parse("2027-01-01T00:00:00Z"));
@@ -255,7 +267,10 @@ class BackendIntegrationTest {
         // Once check-in date arrives (today >= checkIn), cancelling a CONFIRMED booking is rejected 409.
         clock.set(Instant.parse("2027-01-02T05:00:00Z"));
         result(post("/api/bookings/" + booking + "/cancel"), USER, 409);
+        clock.set(Instant.parse("2027-01-02T07:00:00Z"));
+        recordVisit(booking,PARTNER,"IN");
         clock.set(Instant.parse("2027-01-04T05:00:00Z"));
+        recordVisit(booking,PARTNER,"OUT");
         concurrent(3, () -> { lifecycle.complete(booking); return true; });
         assertEquals("completed", jdbc.queryForObject("select status from bookings where id=?", String.class, booking));
         assertEquals(1000, jdbc.queryForObject("select loyalty_points from users where id=?", Integer.class, USER), "points are credited only by the outbox worker");
@@ -561,9 +576,11 @@ class BackendIntegrationTest {
 
     @Test
     void partnerApplicationApprovalIsIdempotentAndInvalidatesOldToken() throws Exception {
-        JsonNode application = result(post("/api/partner-applications").contentType("application/json")
-                .content("{\"businessName\":\"Test partner\",\"description\":\"Small hotel\"}"), USER, 200);
-        String path = "/api/admin/partner-applications/" + application.path("id").asText() + "/decision";
+        // Existing customers may still have pending records from before migration 012.
+        UUID legacy = UUID.randomUUID();
+        jdbc.update("insert into partner_applications(id,user_id,business_name,status,created_at) values(?,?,?,'PENDING',now())",
+                legacy, USER, "Test partner");
+        String path = "/api/admin/partner-applications/" + legacy + "/decision";
         String body = "{\"approved\":true,\"reason\":\"verified\",\"version\":0}";
         var replies = concurrent(3, () -> mvc.perform(post(path).header("Authorization", bearer(ADMIN))
                 .contentType("application/json").content(body)).andReturn());
@@ -601,8 +618,13 @@ class BackendIntegrationTest {
 
     @Test
     void localCredentialsAndPasswordRevocationWorkAgainstPersistedAccount() throws Exception {
-        JsonNode account = result(post("/api/auth/register").contentType("application/json")
-                .content("{\"fullName\":\"New Customer\",\"email\":\"new@example.test\",\"password\":\"test-password\"}"), null, 201);
+        String email = "new@example.test";
+        accountPost("register", Map.of("email", email, "password", "test-password", "fullName", "New Customer"), 200);
+        assertEquals(0, jdbc.queryForObject("select count(*) from users where email=?", Integer.class, email));
+        String token = delivered(true);
+        accountPost("verify-email", Map.of("token", token, "password", "test-password"), 200);
+        accountPost("verify-email", Map.of("token", token, "password", "test-password"), 400);
+        JsonNode account = accountPost("login", Map.of("email", email, "password", "test-password"), 200);
         UUID userId = UUID.fromString(account.path("user").path("id").asText());
         assertEquals("CUSTOMER", account.path("user").path("role").asText());
         result(patch("/api/users/me").contentType("application/json").content("{\"fullName\":\"Updated Customer\",\"phone\":\"0900000000\"}"), userId, 200);
@@ -889,6 +911,181 @@ class BackendIntegrationTest {
         return UUID.fromString(result(post("/api/rewards/redeem").contentType("application/json")
                 .content("{\"catalogId\":\"" + CATALOG + "\",\"idempotencyKey\":\"" + UUID.randomUUID() + "\"}"), USER, 200).path("id").asText());
     }
+    private JsonNode accountPost(String path, Map<String,String> body, int expected) throws Exception {
+        return result(post("/api/auth/" + path).contentType("application/json").content(json.writeValueAsString(body)), null, expected);
+    }
+
+    private String delivered(boolean signup) {
+        clock.set(clock.instant().plusSeconds(1));
+        if (signup) signups.deliver(); else resets.deliver();
+        String body = letter.getAndSet(null);
+        assertNotNull(body);
+        assertTrue(body.contains(signup ? "recovery=verify#" : "recovery=reset#"));
+        return body.substring(body.indexOf('#') + 1).lines().findFirst().orElseThrow();
+    }
+
+    @Test
+    void accountResetRotatesLinksRevokesSessionsAndExpires() throws Exception {
+        var address = Map.of("email", USER + "@example.test");
+        var unknown = accountPost("forgot-password", Map.of("email", "absent@example.test"), 200);
+        assertEquals(unknown, accountPost("forgot-password", address, 200));
+        String old = delivered(false);
+        accountPost("forgot-password", address, 200);
+        resets.deliver();
+        assertNull(letter.get());
+        clock.set(clock.instant().plusSeconds(60));
+        accountPost("forgot-password", address, 200);
+        String current = delivered(false);
+        accountPost("reset-password", Map.of("token", old, "password", "replacement-password"), 400);
+        var change = Map.of("token", current, "password", "replacement-password");
+        accountPost("reset-password", change, 200);
+        accountPost("reset-password", change, 400);
+        result(get("/api/users/me"), USER, 401);
+        accountPost("login", Map.of("email", address.get("email"), "password", "test-password"), 401);
+        accountPost("login", Map.of("email", address.get("email"), "password", "replacement-password"), 200);
+        accountPost("forgot-password", address, 200);
+        String expired = delivered(false);
+        clock.set(clock.instant().plusSeconds(900));
+        accountPost("reset-password", Map.of("token", expired, "password", "another-password"), 400);
+    }
+
+    @Test
+    void accountSignupExpiryResendAndOwnership() throws Exception {
+        String email = "unverified@example.test";
+        accountPost("register", Map.of("email", email, "password", "test-password", "fullName", "Tester"), 200);
+        String old = delivered(true);
+        clock.set(clock.instant().plusSeconds(1800));
+        accountPost("verify-email", Map.of("token", old, "password", "test-password"), 400);
+        accountPost("resend-verification", Map.of("email", email), 200);
+        String current = delivered(true);
+        accountPost("reset-password", Map.of("token", current, "password", "test-password"), 400);
+        accountPost("verify-email", Map.of("token", current, "password", "wrong-password"), 401);
+        accountPost("verify-email", Map.of("token", current, "password", "test-password"), 200);
+    }
+
+    @Test
+    void accountResumeRefreshesQuoteAndProtectsBookingOwner() throws Exception {
+        String body = bookingBody(ROOM, 2, null);
+        String quote = "/api/bookings/quote";
+        assertEquals(200000, result(post(quote).contentType("application/json").content(body), USER, 200).path("totalPrice").asInt());
+        result(post("/api/auth/logout"), USER, 200);
+        result(post(quote).contentType("application/json").content(body), USER, 401);
+        jdbc.update("update room set price=140000 where id=?", ROOM);
+        String jwt = "Bearer " + accountPost("login", Map.of("email", USER + "@example.test", "password", "test-password"), 200).path("token").asText();
+        assertEquals(280000, result(post(quote).header("Authorization", jwt).contentType("application/json").content(body), null, 200).path("totalPrice").asInt());
+        String id = result(post("/api/bookings").header("Authorization", jwt).contentType("application/json").content(body), null, 200).path("id").asText();
+        result(get("/api/bookings/" + id), OTHER, 404);
+        result(get("/api/bookings/" + id).header("Authorization", jwt), null, 200);
+    }
+
+    @Test
+    void accountResetWorksForPartnerAndAdmin() throws Exception {
+        for (UUID id : List.of(PARTNER, ADMIN)) {
+            String email = id + "@example.test";
+            accountPost("forgot-password", Map.of("email", email), 200);
+            String token = delivered(false);
+            accountPost("reset-password", Map.of("token", token, "password", "changed-password"), 200);
+            result(get("/api/users/me"), id, 401);
+            var user = accountPost("login", Map.of("email", email, "password", "changed-password"), 200).path("user");
+            assertEquals(id.equals(ADMIN) ? "ADMIN" : "PARTNER", user.path("role").asText());
+        }
+    }
+
+    @Test
+    void multiRoomShorteningIsAppliedOnlyAfterAdminCompletesRefund() throws Exception {
+        var request = json.createObjectNode().put("accommodationId", STAY.toString())
+                .put("checkIn","2027-01-02").put("checkOut","2027-01-04").put("quantity",1).put("guests",2);
+        request.putArray("roomIds").add(ROOM.toString()).add(id(22).toString());
+        var booking = result(post("/api/bookings").contentType("application/json").content(request.toString()), USER, 200);
+        assertEquals(2,booking.path("details").size());
+        String path = "/api/bookings/" + booking.path("id").asText();
+        var payment = result(post(path+"/payments"),USER,200);
+        signedWebhook(webhook(payment.path("paymentCode").asText(),300000,84114));
+        var body = json.createObjectNode().put("detailId",booking.path("details").get(0).path("id").asText())
+                .put("roomId",booking.path("details").get(0).path("roomId").asText())
+                .put("checkIn","2027-01-02").put("checkOut","2027-01-03");
+        var quote = result(post(path+"/changes/quote").contentType("application/json").content(body.toString()), USER, 200);
+        int delta = quote.path("delta").asInt();
+        assertTrue(delta < 0);
+        body.put("expectedSnapshotId",quote.path("snapshotId").asText()).put("expectedDelta",delta);
+        result(post(path+"/changes").contentType("application/json").content(body.toString()), USER, 200);
+        assertEquals(300000,result(get(path),USER,200).path("totalPrice").asInt());
+        UUID anomaly = jdbc.queryForObject("select anomaly_id from stay_refund_allocations where booking_id=?",UUID.class,
+                UUID.fromString(booking.path("id").asText()));
+        var evidence = json.createObjectNode().put("note","Shorter stay").put("evidenceReference","BANK-84114")
+                .put("expectedVersion",0).put("requestId",UUID.randomUUID().toString());
+        var refund = result(post("/api/admin/payment-anomalies/"+anomaly+"/refunds").contentType("application/json")
+                .content(evidence.toString()),ADMIN,200);
+        int version=0;
+        for (String action : new String[]{"approve","record-transfer","complete"}) {
+            if (version>0) evidence.put("refundReference","REF-84114");
+            evidence.put("expectedVersion",version++).put("requestId",UUID.randomUUID().toString());
+            result(post("/api/admin/payment-refunds/"+refund.path("id").asText()+"/"+action)
+                    .contentType("application/json").content(evidence.toString()),ADMIN,200);
+        }
+        assertEquals(300000+delta,result(get(path),USER,200).path("totalPrice").asInt());
+    }
+
+    @Test
+    void expiredChangeLeavesOriginalPaidRoomAndRejectsLateTransfer() throws Exception {
+        JsonNode booking = result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, null)), USER, 200);
+        String path = "/api/bookings/" + booking.path("id").asText();
+        JsonNode payment = result(post(path+"/payments"), USER, 200);
+        signedWebhook(webhook(payment.path("paymentCode").asText(), 200000, 84111));
+        JsonNode line = booking.path("details").get(0);
+        var body = json.createObjectNode().put("detailId",line.path("id").asText()).put("roomId",ROOM.toString())
+                .put("checkIn","2027-01-02").put("checkOut","2027-01-05");
+        result(post(path+"/changes/quote").contentType("application/json").content(body.toString()), OTHER, 404);
+        var quote = result(post(path+"/changes/quote").contentType("application/json").content(body.toString()), USER, 200);
+        assertEquals(100000,quote.path("delta").asInt());
+        body.put("expectedSnapshotId",quote.path("snapshotId").asText()).put("expectedDelta",1);
+        result(post(path+"/changes").contentType("application/json").content(body.toString()), USER, 409);
+        body.put("expectedDelta",100000);
+        var hold = result(post(path+"/changes").contentType("application/json").content(body.toString()), USER, 200);
+        assertEquals(200000,result(get(path),USER,200).path("totalPrice").asInt());
+        String code=hold.path("payment").path("paymentCode").asText();
+        assertFalse(code.isBlank());
+        clock.set(Instant.parse("2027-01-01T01:00:00Z"));
+        assertEquals(1, bookingJobs.expireChangePayments(clock.instant(),20));
+        assertEquals(0, bookingJobs.expireChangePayments(clock.instant(),20));
+        signedWebhook(webhook(code,100000,84117));
+        assertEquals(200000,result(get(path),USER,200).path("totalPrice").asInt());
+    }
+
+    @Test
+    void changeRequiresExactPaymentAndKeepsOriginalUntilConfirmed() throws Exception {
+        JsonNode booking = result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, null)), USER, 200);
+        String path = "/api/bookings/" + booking.path("id").asText();
+        JsonNode payment = result(post(path+"/payments"), USER, 200);
+        signedWebhook(webhook(payment.path("paymentCode").asText(), 200000, 84111));
+        JsonNode line = booking.path("details").get(0);
+        var body = json.createObjectNode().put("detailId",line.path("id").asText()).put("roomId",ROOM.toString())
+                .put("checkIn","2027-01-02").put("checkOut","2027-01-05");
+        result(post(path+"/changes/quote").contentType("application/json").content(body.toString()), OTHER, 404);
+        var quote = result(post(path+"/changes/quote").contentType("application/json").content(body.toString()), USER, 200);
+        assertEquals(100000,quote.path("delta").asInt());
+        body.put("expectedSnapshotId",quote.path("snapshotId").asText()).put("expectedDelta",1);
+        result(post(path+"/changes").contentType("application/json").content(body.toString()), USER, 409);
+        body.put("expectedDelta",100000);
+        var hold = result(post(path+"/changes").contentType("application/json").content(body.toString()), USER, 200);
+        assertEquals(200000,result(get(path),USER,200).path("totalPrice").asInt());
+        String code=hold.path("payment").path("paymentCode").asText();
+        assertFalse(code.isBlank());
+        signedWebhook(webhook(code,100001,84112));
+        assertEquals(200000,result(get(path),USER,200).path("totalPrice").asInt());
+        signedWebhook(webhook(code,100000,84113));
+        signedWebhook(webhook(code,100000,84113));
+        var updated=result(get(path),USER,200);
+        assertEquals(300000,updated.path("totalPrice").asInt());
+        assertEquals("2027-01-05",updated.path("details").get(0).path("checkOutDate").asText());
+    }
+
+    private void recordVisit(UUID booking, UUID partner, String action) throws Exception {
+        var id=jdbc.queryForObject("select id from booking_details where booking_id=?", UUID.class, booking);
+        String body=json.writeValueAsString(Map.of("detailId",id,"action",action));
+        result(post("/api/partner/bookings/"+booking+"/stay").contentType("application/json").content(body),partner,200);
+    }
+
     private String bookingBody(UUID room, int guests, UUID voucher) {
         return "{\"accommodationId\":\"" + STAY + "\",\"roomId\":\"" + room
                 + "\",\"checkIn\":\"2027-01-02\",\"checkOut\":\"2027-01-04\",\"quantity\":1,\"guests\":" + guests
@@ -1005,8 +1202,16 @@ class BackendIntegrationTest {
                 .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":" + caseVersion
                         + ",\"note\":\"Pre-checkin cancellation refund\",\"evidenceReference\":\"REQ-1\"}"), ADMIN, 200);
         UUID refundId = UUID.fromString(createdRefund.path("id").asText());
-        result(post("/api/admin/payment-refunds/" + refundId + "/complete").contentType("application/json")
+        result(post("/api/admin/payment-refunds/" + refundId + "/approve").contentType("application/json")
                 .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":0,"
+                        + "\"note\":\"Approved refund\",\"evidenceReference\":\"BANK-8801\"}"), ADMIN, 200);
+
+        result(post("/api/admin/payment-refunds/" + refundId + "/record-transfer").contentType("application/json")
+                .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":1,"
+                        + "\"refundReference\":\"SEPAY-REF-8801\",\"note\":\"Transferred back\",\"evidenceReference\":\"BANK-8801\"}"), ADMIN, 200);
+
+        result(post("/api/admin/payment-refunds/" + refundId + "/complete").contentType("application/json")
+                .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":2,"
                         + "\"refundReference\":\"SEPAY-REF-8801\",\"note\":\"Transferred back\",\"evidenceReference\":\"BANK-8801\"}"), ADMIN, 200);
 
         JsonNode refundedPayments = result(get("/api/admin/payments").param("status", "REFUNDED")
@@ -1054,8 +1259,11 @@ class BackendIntegrationTest {
                 .content(otherStayBody), USER, 200).path("id").asText());
         String completedPayCode = result(post("/api/bookings/" + completedBooking + "/payments"), USER, 200).path("paymentCode").asText();
         assertEquals(200, signedWebhook(webhook(completedPayCode, 100000, 8803)).getResponse().getStatus());
-        clock.set(Instant.parse("2027-01-02T06:00:00Z"));
-        assertTrue(lifecycle.complete(completedBooking));
+        clock.set(Instant.parse("2027-01-01T07:00:00Z"));
+        recordVisit(completedBooking,OTHER_PARTNER,"IN");
+        clock.set(Instant.parse("2027-01-02T05:00:00Z"));
+        recordVisit(completedBooking,OTHER_PARTNER,"OUT");
+        assertFalse(lifecycle.complete(completedBooking));
 
         JsonNode review = result(post("/api/accommodations/" + OTHER_STAY + "/reviews").contentType("application/json")
                 .content("{\"bookingId\":\"" + completedBooking + "\",\"rating\":5,\"comment\":\"Nice stay\"}"), USER, 200);
@@ -1067,6 +1275,9 @@ class BackendIntegrationTest {
         jdbc.update("update reviews set hidden=true where id=?", reviewId);
         result(delete("/api/reviews/" + reviewId), USER, 403);
 
+        // A first-time customer cannot bypass intake by calling the legacy endpoint.
+        result(post("/api/partner-applications").contentType("application/json")
+                .content("{\"businessName\":\"Fresh Co\",\"description\":\"No proof\"}"), OTHER, 403);
         // 5) Demoted Partner (role == CUSTOMER with historical APPROVED partner_application) can submit a fresh application
         jdbc.update("insert into partner_applications(id,user_id,business_name,description,status,created_at,version) values(?,?,'Old Co','Old','APPROVED',?,0)",
                 UUID.randomUUID(), OTHER, java.sql.Timestamp.from(clock.instant()));

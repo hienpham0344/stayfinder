@@ -12,7 +12,6 @@ import io.github.hienpham0344.stayfinder.payment.repository.PaymentRepository;
 import io.github.hienpham0344.stayfinder.payment.repository.PaymentTransferReconciliationRepository;
 import io.github.hienpham0344.stayfinder.payment.service.PaymentCaseWriter;
 import io.github.hienpham0344.stayfinder.rewards.service.BookingRewards;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,20 +35,16 @@ public class BookingLifecycleService {
     private final BookingRewards rewards;
     private final BookingPolicy policy;
     private final io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions;
+    private final StayRepository stays;
     private final PaymentCaseWriter caseWriter;
     private final PaymentTransferReconciliationRepository reconciliations;
 
     public BookingLifecycleService(BookingRepository bookings, BookingDetailRepository details, PaymentRepository payments,
-                                   BookingRewards rewards, BookingPolicy policy, io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions) {
-        this(bookings, details, payments, rewards, policy, promotions, null, null);
-    }
-
-    @Autowired
-    public BookingLifecycleService(BookingRepository bookings, BookingDetailRepository details, PaymentRepository payments,
                                    BookingRewards rewards, BookingPolicy policy,
                                    io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions promotions,
                                    PaymentCaseWriter caseWriter,
-                                   PaymentTransferReconciliationRepository reconciliations) {
+                                   PaymentTransferReconciliationRepository reconciliations, StayRepository stays) {
+        this.stays = stays;
         this.bookings=bookings; this.details=details; this.payments=payments; this.rewards=rewards;
         this.policy=policy; this.promotions=promotions; this.caseWriter=caseWriter; this.reconciliations=reconciliations;
     }
@@ -94,14 +89,24 @@ public class BookingLifecycleService {
             throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
         }
         List<BookingDetail> stayDetails = details.findByBookingId(booking.getId());
-        LocalDate today = policy.today();
-        if (stayDetails.isEmpty() || stayDetails.stream().anyMatch(
-                d -> d.getCheckInDate() == null || !today.isBefore(d.getCheckInDate()))) {
-            throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE,
-                    "Confirmed bookings can only be cancelled before the check-in date");
+        var active = stayDetails.stream().filter(d -> !"CANCELLED".equals(d.getStayStatus())).toList();
+        if (active.isEmpty() || stays.changing(booking.getId(), policy.now()) ||
+                active.stream().anyMatch(d -> !"EXPECTED".equals(d.getStayStatus())
+                        || !policy.today().isBefore(d.getCheckInDate()))) {
+            throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
         }
+        var amounts = StayAmounts.net(booking, stayDetails);
+        for (var d : active) {
+            d.setStayStatus("CANCELLED");
+            stays.record(booking.getId(), d.getId(), booking.getUserId(), "CANCEL", null, amounts.get(d.getId()), policy.now());
+        }
+        finishCancellation(booking, "USER_CANCELLED", true);
+    }
+
+    void finishCancellation(Booking booking, String reason, boolean refundBalance) {
+        details.flush();
         booking.setStatus(BookingStatus.CANCELLED);
-        booking.setCancellationReason("USER_CANCELLED");
+        booking.setCancellationReason(reason);
         List<Payment> bookingPayments = payments.findByBookingId(booking.getId());
         List<Payment> pending = bookingPayments.stream()
                 .filter(p -> p.getStatus() == PaymentStatus.PENDING)
@@ -114,17 +119,18 @@ public class BookingLifecycleService {
         rewards.releaseConfirmed(booking.getId());
         bookings.saveAndFlush(booking);
 
-        if (caseWriter != null) {
+        if (refundBalance) {
             List<Payment> succeeded = bookingPayments.stream()
                     .filter(p -> p.getStatus() == PaymentStatus.SUCCESS && p.getAmount() != null && p.getAmount().signum() > 0)
                     .sorted(Comparator.comparing(Payment::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                     .toList();
             for (Payment paid : succeeded) {
-                UUID transferId = reconciliations == null ? null
-                        : reconciliations.findAppliedByMatchedPaymentId(paid.getId())
+                BigDecimal remaining = paid.getAmount().subtract(stays.reserved(paid.getId()));
+                if (remaining.signum() <= 0) continue;
+                UUID transferId = reconciliations.findAppliedByMatchedPaymentId(paid.getId())
                                 .map(PaymentTransferReconciliation::getTransferId).orElse(null);
                 caseWriter.openBookingCancelledRefund(booking.getId(), paid.getId(), transferId,
-                        paid.getTransactionId(), paid.getAmount());
+                        paid.getTransactionId(), remaining);
             }
         }
     }
@@ -144,11 +150,24 @@ public class BookingLifecycleService {
         Booking booking = bookings.findForPaymentUpdate(id).orElse(null);
         if (booking==null || !matchesLease(booking, claimToken) || booking.getStatus()!=BookingStatus.CONFIRMED || policy.completionDeferred(booking)) return false;
         var stays = details.findByBookingId(id);
-        if (stays.isEmpty() || stays.stream().anyMatch(d -> d.getCheckOutDate()==null || d.getCheckOutDate().isAfter(policy.completedThrough()))) return false;
-        BigDecimal paid = payments.findByBookingId(id).stream().filter(p -> p.getStatus()==PaymentStatus.SUCCESS)
-                .map(p -> p.getAmount()==null?BigDecimal.ZERO:p.getAmount()).reduce(BigDecimal.ZERO,BigDecimal::add);
-        if (booking.getTotalPrice()==null || booking.getTotalPrice().signum()<=0 || paid.compareTo(booking.getTotalPrice())!=0) return false;
-        rewards.enqueueCompleted(booking.getUserId(),id,paid);
+        if (stays.isEmpty() || stays.stream().anyMatch(d -> !List.of("OUT","ABSENT","CANCELLED").contains(d.getStayStatus()))) return false;
+        var amounts = StayAmounts.net(booking, stays);
+        BigDecimal active = BigDecimal.ZERO;
+        BigDecimal earned = BigDecimal.ZERO;
+        for (var detail : stays) {
+            if ("CANCELLED".equals(detail.getStayStatus())) continue;
+            BigDecimal net = amounts.get(detail.getId());
+            active = active.add(net);
+            if ("OUT".equals(detail.getStayStatus())) earned = earned.add(net);
+        }
+        BigDecimal paid = BigDecimal.ZERO;
+        for (Payment payment : payments.findByBookingId(id)) {
+            if (payment.getStatus() == PaymentStatus.SUCCESS && payment.getAmount() != null) {
+                paid = paid.add(payment.getAmount().subtract(this.stays.reserved(payment.getId())));
+            }
+        }
+        if (paid.compareTo(active) != 0) return false;
+        if (earned.signum() > 0) rewards.enqueueCompleted(booking.getUserId(), id, earned);
         booking.setStatus(BookingStatus.COMPLETED); bookings.save(booking);
         return true;
     }

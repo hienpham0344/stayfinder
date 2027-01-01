@@ -4,7 +4,6 @@ import io.github.hienpham0344.stayfinder.common.response.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import io.github.hienpham0344.stayfinder.user.service.UserService;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,12 +21,6 @@ public class AuthController {
         this.authService = authService;
         this.rateLimiter = rateLimiter;
         this.userService = userService;
-    }
-
-    @PostMapping("/register")
-    public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
-                authService.register(request.fullName(), request.email(), request.password())));
     }
 
     @PostMapping("/login")

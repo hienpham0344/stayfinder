@@ -16,8 +16,8 @@ import { ProfilePanel } from '../profile/ProfileExperience';
 import { afterSignIn } from '../auth/accountRoute';
 
 export function LiveAuthScreen() {
-  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
-  const { login, register } = useLiveState();
+  const { returnTo, resume } = useLocalSearchParams<{ returnTo?: string; resume?: string }>();
+  const { login, resumeBooking } = useLiveState();
   const pending = useRef<AbortController | null>(null);
   useFocusEffect(useCallback(() => {
     return () => { pending.current?.abort(); };
@@ -27,14 +27,21 @@ export function LiveAuthScreen() {
     const request = new AbortController();
     pending.current = request;
     try {
-      const account = mode === 'create' ? await register(name, email, password, request.signal) : await login(email, password, request.signal);
-      if (!request.signal.aborted) router.replace(afterSignIn(returnTo, account.role) as never);
+      if (mode === 'create') {
+        await stayApi.register(name, email, password);
+        return;
+      }
+      const account = await login(email, password, request.signal);
+      if (!request.signal.aborted) {
+        const destination = resume === '1' ? resumeBooking(account) : returnTo;
+        router.replace(destination === '/search' ? '/search' : afterSignIn(destination, account.role) as never);
+      }
     } catch (failure) {
       if (!request.signal.aborted) throw failure;
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [login, register, returnTo]);
+  }, [login, returnTo, resume, resumeBooking]);
   return <AuthExperience authenticate={authenticate} />;
 }
 
@@ -101,6 +108,7 @@ function PartnerApplicationForm({ token, userRole, onRefreshRole }: { token: str
     }
   };
 
+  if (!application || application.email) return null;
   const isDemotedOrAwaitingRefresh = userRole === 'CUSTOMER' && application?.status === 'APPROVED';
   const isPendingReview = application?.status === 'PENDING';
 

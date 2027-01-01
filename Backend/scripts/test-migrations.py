@@ -167,7 +167,7 @@ class MigrationTests(unittest.TestCase):
             "SELECT subtotal,discount_amount,total_price,promotion_discount_amount,reward_discount_amount FROM bookings WHERE id='" + BOOKING + "';"))
 
     # --- full chain, runner, checksum tamper detection, audit ---
-    def test_runner_applies_000_to_010_and_is_idempotent(self):
+    def test_runner_applies_all_migrations_and_is_idempotent(self):
         self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         expected_migrations = str(len([p for p in (ROOT / "db" / "migrations").glob("*.sql") if p.name[:3].isdigit()]))
         first = run_runner(self.pg)
@@ -198,6 +198,44 @@ class MigrationTests(unittest.TestCase):
         recorded = run_runner(self.pg, None, "--record-only", "--baseline-up-to", "003")
         self.assertEqual(0, recorded.returncode, recorded.stderr)
         self.assertEqual("4", self.pg.scalar("SELECT count(*) FROM stayfinder_meta.schema_migrations;"))
+
+    def test_duplicate_version_rejected_before_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "migrations"
+            shutil.copytree(ROOT / "db" / "migrations", folder)
+            shutil.copy(folder / "012_partner_intake.sql", folder / "011_partner_intake.sql")
+            result = run_runner(self.pg, {"MIGRATIONS_DIR": str(folder)}, "--dry-run")
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Duplicate migration version", result.stderr)
+
+    def test_pr17_upgrade_preserves_legacy_intake_and_applies_audit(self):
+        self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "migrations"
+            folder.mkdir()
+            manifest = Path(tmp) / "migrations.sha256"
+            rows = []
+            for line in (ROOT / "src/main/resources/db/migrations.sha256").read_text().splitlines():
+                digest, name = line.split()
+                version = int(name[:3])
+                if version == 11 or version > 14:
+                    continue
+                old = name if version < 11 else f"{version-1:03d}{name[3:]}"
+                shutil.copy(ROOT / "db/migrations" / name, folder / old)
+                rows.append(f"{digest}  {old}")
+            manifest.write_text("\n".join(rows) + "\n")
+            first = run_runner(self.pg, {"MIGRATIONS_DIR": str(folder), "MIGRATIONS_MANIFEST": str(manifest)})
+            self.assertEqual(0, first.returncode, first.stderr)
+        self.pg.sql("INSERT INTO partner_applications(id,email,status,business_name,created_at) "
+                    "VALUES (gen_random_uuid(),'fixture@example.test','PENDING','Example',now());")
+        self.assertNotEqual(0, run_runner(self.pg).returncode)
+        repair = (ROOT / "scripts/upgrade-pr17-ledger.sql").read_text()
+        self.pg.sql(repair)
+        upgraded = run_runner(self.pg)
+        self.assertEqual(0, upgraded.returncode, upgraded.stderr)
+        self.assertEqual("1", self.pg.scalar("SELECT count(*) FROM partner_applications WHERE email='fixture@example.test'"))
+        self.assertEqual("booking_partner_owners", self.pg.scalar("SELECT to_regclass('public.booking_partner_owners')"))
+        self.assertNotEqual(0, self.pg.sql(repair, expect_success=False).returncode)
 
     def test_runner_detects_tampered_migration(self):
         self.pg.sql("DROP SCHEMA IF EXISTS stayfinder_meta CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
