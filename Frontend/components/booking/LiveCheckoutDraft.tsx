@@ -12,7 +12,7 @@ import { travelNights, validTravelDates } from '../../utils/frontendState';
 import { bookingPath } from '../../utils/liveCheckout';
 import { reconcileSelectedVoucher, toggleVoucherSelection, visibleCheckoutVouchers } from '../../utils/voucherSelection';
 import { formatVnd } from '../live/LiveUi';
-import { isBookableRoom, type PricedRoom } from '../room/liveRoomChoice';
+import { selectedRooms, type PricedRoom } from '../room/liveRoomChoice';
 import { MotionScreen } from '../ui/MotionScreen';
 import { RefreshStatus } from '../ui/AsyncFeedback';
 import { useAppNotice } from '../ui/AppNotice';
@@ -22,9 +22,10 @@ import { CheckoutFooter, CheckoutHeader, paymentStyles as styles } from './Payme
 export function LiveCheckoutDraft({ token }: { token: string }) {
   const { user, trip, catalog, refreshBookings } = useLiveState();
   const { accommodationId, roomId, checkIn, checkOut, guests } = trip;
+  const ids = useMemo(() => trip.roomIds ?? [roomId], [trip.roomIds, roomId]);
   const property = catalog.find((item) => item.id === accommodationId);
   const { insets, gutter } = useScreenLayout();
-  const [room, setRoom] = useState<PricedRoom | null>(null);
+  const [rooms, setRooms] = useState<PricedRoom[] | null>(null);
   const notify = useAppNotice();
   const loadVouchers = useCallback((page: number) => stayApi.rewardVouchers(token, page), [token]);
   const wallet = useCatalogPages(token, loadVouchers);
@@ -46,11 +47,12 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   const locked = useRef(false);
   const focused = useRef(false);
   const heldBookingId = useRef('');
-  const valid = !!accommodationId && !!roomId && Number.isInteger(guests) && guests > 0 && validTravelDates(checkIn, checkOut);
+  const valid = !!accommodationId && !!roomId && ids[0] === roomId && ids.length <= guests && new Set(ids).size === ids.length
+    && Number.isInteger(guests) && guests > 0 && guests <= 100 && validTravelDates(checkIn, checkOut);
   const nights = travelNights(checkIn, checkOut);
-  const request = useMemo<BookingRequest>(() => ({ accommodationId, roomId, checkIn, checkOut, guests,
+  const request = useMemo<BookingRequest>(() => ({ accommodationId, ...(ids.length > 1 ? { roomIds: ids } : { roomId }), checkIn, checkOut, guests,
     quantity: 1, voucherId: voucherId || undefined, promotionCode: promotionCode.trim().toUpperCase() || undefined,
-  }), [accommodationId, roomId, checkIn, checkOut, guests, voucherId, promotionCode]);
+  }), [accommodationId, roomId, ids, checkIn, checkOut, guests, voucherId, promotionCode]);
   const requestKey = JSON.stringify(request);
   const quote = quoteState?.key === requestKey ? quoteState.value : null;
   useFocusEffect(useCallback(() => {
@@ -68,19 +70,20 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   useEffect(() => {
     if (!valid) return;
     let active = true;
-    setRoom(null);
+    setRooms(null);
     setError('');
-    void stayApi.getRoom(accommodationId, roomId).then((found) => {
+    void Promise.all(ids.map((id) => stayApi.getRoom(accommodationId, id))).then((found) => {
       if (!active) return;
-      if (found.id !== roomId || !isBookableRoom(found, accommodationId, guests)) {
+      const selection = selectedRooms(found, accommodationId, ids, guests);
+      if (found.some((item, index) => item.id !== ids[index]) || !selection.ready) {
         throw new Error('Phòng đã chọn không còn phù hợp với chuyến đi.');
       }
-      setRoom(found);
+      setRooms(selection.rooms);
     }).catch((failure) => {
       if (active) setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra phòng.');
     });
     return () => { active = false; };
-  }, [accommodationId, roomId, guests, valid, revision]);
+  }, [accommodationId, ids, guests, valid, revision]);
 
   useEffect(() => {
     setQuoteState(null);
@@ -106,7 +109,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   }, [request, requestKey, token, valid, revision]);
 
   async function hold() {
-    if (!focused.current || locked.current || !room || !quote || !valid || uncertain) return;
+    if (!focused.current || locked.current || !rooms || !quote || !valid || uncertain) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -119,7 +122,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
       void refreshBookings().catch(() => {});
       router.replace(bookingPath('checkout', created.id) as never);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409) {
+      if (failure instanceof ApiError && failure.status === 409 && failure.code !== 'ROOM_NOT_AVAILABLE') {
         locked.current = false;
         setBusy(false);
         setPriceChangedNotice(
@@ -151,13 +154,13 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
             {property?.thumbnailUrl ? <Image source={{ uri: property.thumbnailUrl }} style={styles.stayImageWrap} />
               : <View style={[styles.stayImageWrap, { alignItems: 'center', justifyContent: 'center' }]}><BedDouble size={32} color={COLORS.textMuted} /></View>}
             <View style={styles.stayInfo}>
-              <Text style={styles.stayName}>{property?.name || room?.name || 'Phòng đã chọn'}</Text>
-              {property && room && <Text style={styles.stayMeta}>{room.name}</Text>}
-              <Text style={styles.stayMeta}>{guests} khách · 1 phòng · {nights} đêm</Text>
+              <Text style={styles.stayName}>{property?.name || 'Phòng đã chọn'}</Text>
+              {rooms?.map((room) => <Text key={room.id} style={styles.stayMeta}>{room.name} · {formatVnd(room.price)} / đêm</Text>)}
+              <Text style={styles.stayMeta}>{guests} khách · {ids.length} phòng · {nights} đêm</Text>
               <Text style={styles.stayDateText}>{checkIn} → {checkOut}</Text>
             </View>
           </View>
-          {room ? <View style={styles.line}><Text style={styles.lineLabel}>Giá mỗi đêm</Text><Text style={styles.lineValue}>{quote ? formatVnd(quote.subtotal / nights) : '—'}</Text></View>
+          {rooms ? <View style={styles.line}><Text style={styles.lineLabel}>Giá mỗi đêm</Text><Text style={styles.lineValue}>{quote ? formatVnd(quote.subtotal / nights) : '—'}</Text></View>
             : !error && <ActivityIndicator accessibilityLabel="Đang kiểm tra phòng" color={COLORS.primary} />}
           {quote && <>
             <View style={styles.line}><Text style={styles.lineLabel}>Tiền phòng</Text><Text style={styles.lineValue}>{formatVnd(quote.subtotal)}</Text></View>
@@ -169,7 +172,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
         </> : <Text style={styles.methodSubtitle}>Chọn phòng và ngày ở trước khi thanh toán.</Text>}
         {!!priceChangedNotice && <Text accessibilityRole="alert" style={[styles.failedText, { color: COLORS.accentOrange }]}>{priceChangedNotice}</Text>}
         {!!error && <Text accessibilityRole="alert" style={styles.failedText}>{error}</Text>}
-        {!!error && !room && !uncertain && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
+        {!!error && !rooms && !uncertain && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
           <Text style={styles.chooseMethodText}>Kiểm tra lại phòng</Text></Pressable>}
       </View>
       {user && <View style={[styles.summaryCard, { minHeight: 0, marginTop: 16 }]}>
@@ -227,7 +230,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
     </ScrollView>
     <CheckoutFooter label="Báo giá sau ưu đãi" amount={amount}
       action={uncertain ? 'Xem đơn của tôi' : !valid ? 'Tìm phòng' : busy ? 'Đang giữ phòng…' : 'Giữ phòng và xem tổng tiền'}
-      loading={busy} disabled={valid && !uncertain && (busy || !room || !quote)}
+      loading={busy} disabled={valid && !uncertain && (busy || !rooms || !quote)}
       onPress={() => uncertain ? router.replace('/(tabs)/bookings') : !valid ? router.replace('/(tabs)/search') : void hold()} />
     </KeyboardAvoidingView>
   </MotionScreen>;

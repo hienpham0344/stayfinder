@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -34,16 +35,21 @@ public class BookingDomainQueryService implements RoomBookingAvailability, Booki
     @Override
     @Transactional(readOnly = true)
     public boolean hasOverlap(UUID roomId, LocalDate checkIn, LocalDate checkOut) {
+        var now = policy.now();
         return bookingDetailRepository.hasActiveOverlap(roomId, checkIn, checkOut,
-                BookingStatus.CONFIRMED, BookingStatus.PENDING, policy.now(), policy.legacyActiveSince());
+                BookingStatus.CONFIRMED, BookingStatus.PENDING, now, policy.legacyActiveSince())
+                || !bookingDetailRepository.findHeldRoomIds(List.of(roomId), checkIn, checkOut, now).isEmpty();
     }
 
     @Override
     @Transactional(readOnly = true)
     public Set<UUID> overlappingRoomIds(Collection<UUID> roomIds, LocalDate checkIn, LocalDate checkOut) {
         if (roomIds.isEmpty()) return Set.of();
-        return Set.copyOf(bookingDetailRepository.findActiveOverlappingRoomIds(
-                roomIds, checkIn, checkOut, BookingStatus.CONFIRMED, BookingStatus.PENDING, policy.now(), policy.legacyActiveSince()));
+        var now = policy.now();
+        Set<UUID> occupied = new HashSet<>(bookingDetailRepository.findActiveOverlappingRoomIds(
+                roomIds, checkIn, checkOut, BookingStatus.CONFIRMED, BookingStatus.PENDING, now, policy.legacyActiveSince()));
+        occupied.addAll(bookingDetailRepository.findHeldRoomIds(roomIds, checkIn, checkOut, now));
+        return Set.copyOf(occupied);
     }
 
     @Override

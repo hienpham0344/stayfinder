@@ -26,8 +26,11 @@ public class RoomSearchRepository {
             "name", "r.name", "id", "r.id");
     private static final String OVERLAP = " and not exists (select 1 from booking_details d "
             + "join room_snapshot s on s.id=d.room_snapshot_id join bookings b on b.id=d.booking_id "
-            + "where s.room_id=r.id and d.check_in_date<:checkOut and d.check_out_date>:checkIn "
-            + "and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))";
+            + "where s.room_id=r.id and d.stay_status <> 'CANCELLED' and d.check_in_date<:checkOut and d.check_out_date>:checkIn "
+            + "and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))"
+                    + " and not exists (select 1 from booking_change_holds h where h.room_id=r.id "
+                    + "and h.status in ('PENDING','REFUND_PENDING') and h.expires_at>:now "
+                    + "and h.check_in<:checkOut and h.check_out>:checkIn)";
     private static final String PUBLIC_ACCOMMODATION = " and exists (select 1 from accommodations a "
             + "where a.id=r.accommodation_id and a.status='active' "
             + "and (a.partner_id is null or exists (select 1 from users u where u.id=a.partner_id and u.enabled=true)))";

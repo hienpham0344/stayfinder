@@ -33,6 +33,8 @@ import io.github.hienpham0344.stayfinder.rewards.dto.RewardDtos;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -102,7 +104,6 @@ public class BookingServiceImpl implements BookingService {
         if (accommodation.partnerId() != null && accommodation.partnerId().equals(userId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Partners cannot book their own accommodation");
         }
-        RoomBookingView room = context.room();
         BigDecimal subtotal = context.subtotal();
 
         AccommodationSnapshot accommodationSnapshot = new AccommodationSnapshot();
@@ -110,13 +111,6 @@ public class BookingServiceImpl implements BookingService {
         accommodationSnapshot.setName(accommodation.name());
         accommodationSnapshot.setAddress(accommodation.address());
         accommodationSnapshot = accommodationSnapshotRepository.save(accommodationSnapshot);
-
-        RoomSnapshot roomSnapshot = new RoomSnapshot();
-        roomSnapshot.setRoomId(room.id());
-        roomSnapshot.setName(room.name());
-        roomSnapshot.setPrice(room.price());
-        roomSnapshot.setDescription(room.description());
-        roomSnapshot = roomSnapshotRepository.save(roomSnapshot);
 
         java.time.Instant now = policy.now();
         java.time.Instant expiresAt = policy.newExpiry();
@@ -148,16 +142,38 @@ public class BookingServiceImpl implements BookingService {
         booking.setRewardDiscountAmount(reward.amount()); booking.setDiscountAmount(price.discountAmount());
         booking.setTotalPrice(price.totalPrice());
 
-        BookingDetail detail = new BookingDetail();
-        detail.setBookingId(booking.getId());
-        detail.setAccommodationSnapshotId(accommodationSnapshot.getId());
-        detail.setRoomSnapshotId(roomSnapshot.getId());
-        detail.setCheckInDate(request.checkIn());
-        detail.setCheckOutDate(request.checkOut());
-        detail.setQuantity(request.quantity());
-        detail.setGuests(request.guests());
-        detail.setSubtotal(subtotal);
-        bookingDetailRepository.save(detail);
+        // Round cumulative shares so the final unit absorbs only the remaining whole VND.
+        BigDecimal gross = BigDecimal.ZERO;
+        BigDecimal allocated = BigDecimal.ZERO;
+        int remainingGuests = request.guests();
+        int remainingRooms = context.rooms().size();
+        for (RoomBookingView room : context.rooms()) {
+            RoomSnapshot snapshot = new RoomSnapshot();
+            snapshot.setRoomId(room.id());
+            snapshot.setName(room.name());
+            snapshot.setPrice(room.price());
+            snapshot.setDescription(room.description());
+            snapshot = roomSnapshotRepository.save(snapshot);
+
+            BigDecimal unitPrice = room.price().multiply(context.nights());
+            gross = gross.add(unitPrice);
+            BigDecimal cumulative = gross.multiply(price.totalPrice()).divide(subtotal, 0, RoundingMode.HALF_UP);
+            remainingRooms--;
+            int guests = Math.min(room.capacity(), remainingGuests - remainingRooms);
+            BookingDetail detail = new BookingDetail();
+            detail.setBookingId(booking.getId());
+            detail.setAccommodationSnapshotId(accommodationSnapshot.getId());
+            detail.setRoomSnapshotId(snapshot.getId());
+            detail.setCheckInDate(request.checkIn());
+            detail.setCheckOutDate(request.checkOut());
+            detail.setQuantity(1);
+            detail.setGuests(guests);
+            detail.setSubtotal(unitPrice);
+            detail.setNetAmount(cumulative.subtract(allocated));
+            bookingDetailRepository.save(detail);
+            allocated = cumulative;
+            remainingGuests -= guests;
+        }
         return toResponse(booking);
     }
 
@@ -211,7 +227,8 @@ public class BookingServiceImpl implements BookingService {
                             accommodation == null ? null : accommodation.getAccommodationId(),
                             accommodation == null ? null : accommodation.getName(),
                             room == null ? null : room.getRoomId(),
-                            room == null ? null : room.getName(), detail.getGuests());
+                            room == null ? null : room.getName(), detail.getGuests(),
+                            detail.getStayStatus(), detail.getNetAmount());
                 }, Collectors.toList())));
     }
 
@@ -237,27 +254,45 @@ public class BookingServiceImpl implements BookingService {
         return BookingPricing.calculate(context.subtotal(), promotion, reward);
     }
 
-    private record BookingContext(AccommodationBookingView accommodation, RoomBookingView room, BigDecimal subtotal) {}
+    private record BookingContext(AccommodationBookingView accommodation, List<RoomBookingView> rooms,
+                                  BigDecimal nights, BigDecimal subtotal) {}
     private BookingContext context(CreateBookingRequest request, boolean lock) {
         validateDates(request.checkIn(), request.checkOut(), request.quantity(), request.guests());
+        if ((request.roomIds() == null) == (request.roomId() == null)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        List<UUID> ids = request.roomIds() == null ? List.of(request.roomId()) : request.roomIds();
+        if (ids.isEmpty() || ids.size() > request.guests() || ids.stream().anyMatch(java.util.Objects::isNull)
+                || ids.stream().distinct().count() != ids.size()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
         // Match partner's lock order: property before physical room. Approval and room data stay atomic.
         AccommodationBookingView accommodation = (lock ? accommodationLookup.findBookingViewForUpdate(request.accommodationId())
                 : accommodationLookup.findBookingView(request.accommodationId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
-        RoomBookingView room = (lock ? roomLookup.findBookingViewForUpdate(request.roomId()) : roomLookup.findBookingView(request.roomId()))
-                .filter(item -> request.accommodationId().equals(item.accommodationId()))
-                .filter(item -> item.status() == RoomStatus.AVAILABLE)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE));
-        if (room.capacity() == null || room.capacity() < request.guests()) {
+        BigDecimal nights = BigDecimal.valueOf(ChronoUnit.DAYS.between(request.checkIn(), request.checkOut()));
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<RoomBookingView> rooms = new ArrayList<>();
+        long capacity = 0;
+        for (UUID id : ids.stream().sorted().toList()) {
+            RoomBookingView room = (lock ? roomLookup.findBookingViewForUpdate(id) : roomLookup.findBookingView(id))
+                    .filter(item -> request.accommodationId().equals(item.accommodationId()))
+                    .filter(item -> item.status() == RoomStatus.AVAILABLE)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE));
+            if (room.capacity() == null || room.capacity() < 1 || room.price() == null || room.price().signum() <= 0
+                    || room.price().stripTrailingZeros().scale() > 0) {
+                throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
+            }
+            rooms.add(room);
+            capacity += room.capacity();
+            subtotal = subtotal.add(room.price().multiply(nights));
+        }
+        boolean occupied = ids.size() == 1
+                ? roomBookingAvailability.hasOverlap(ids.getFirst(), request.checkIn(), request.checkOut())
+                : !roomBookingAvailability.overlappingRoomIds(ids, request.checkIn(), request.checkOut()).isEmpty();
+        if (capacity < request.guests() || occupied) {
             throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
         }
-        if (room.price() == null || room.price().signum() <= 0
-                || room.price().stripTrailingZeros().scale() > 0
-                || roomBookingAvailability.hasOverlap(room.id(), request.checkIn(), request.checkOut())) {
-            throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
-        }
-        long nights = ChronoUnit.DAYS.between(request.checkIn(), request.checkOut());
-        BigDecimal subtotal = room.price().multiply(BigDecimal.valueOf(nights * (long) request.quantity()));
         if (subtotal.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
@@ -265,7 +300,7 @@ public class BookingServiceImpl implements BookingService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
 
-        return new BookingContext(accommodation, room, subtotal);
+        return new BookingContext(accommodation, rooms, nights, subtotal);
     }
 
     private void validateDates(LocalDate checkIn, LocalDate checkOut, int quantity, int guests) {

@@ -1,5 +1,11 @@
 import type { ApiBooking, ApiPayment } from '../services/api';
 
+export function holdCountdown(expiresAt: string, now: number) {
+  const seconds = Math.ceil((Date.parse(expiresAt) - now) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return [Math.floor(seconds / 60), seconds % 60].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
 export function reservationStatus(booking: Pick<ApiBooking, 'status' | 'expiresAt' | 'cancellationReason'>, now: number) {
   if (booking.status === 'CANCELLED') return booking.cancellationReason === 'EXPIRED' ? 'EXPIRED' : 'CANCELLED';
   if (booking.status !== 'PENDING') return booking.status;

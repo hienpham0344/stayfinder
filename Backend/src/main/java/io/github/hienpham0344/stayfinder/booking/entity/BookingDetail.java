@@ -24,5 +24,7 @@ public class BookingDetail {
     @Column(name = "check_out_date", nullable = false) private LocalDate checkOutDate;
     @Column(nullable = false) private Integer quantity;
     @Column(nullable = false) private Integer guests;
+    @Column(name = "stay_status", nullable = false) private String stayStatus = "EXPECTED";
+    @Column(name = "net_amount", precision = 19, scale = 0) private BigDecimal netAmount;
     @Column(nullable = false, precision = 19, scale = 0) private BigDecimal subtotal;
 }

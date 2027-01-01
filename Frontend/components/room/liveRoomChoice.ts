@@ -13,3 +13,13 @@ export function roomForTrip(rows: ApiRoom[], accommodationId: string, guests: nu
   return rows.filter((room): room is PricedRoom => isBookableRoom(room, accommodationId, guests))
     .find((room) => !preferredId || room.id === preferredId);
 }
+
+export function selectedRooms(rows: ApiRoom[], accommodationId: string, ids: string[], guests: number) {
+  const rooms = rows.filter((room): room is PricedRoom =>
+    ids.includes(room.id) && isBookableRoom(room, accommodationId, 1));
+  const capacity = rooms.reduce((total, room) => total + room.capacity, 0);
+  const nightly = rooms.reduce((total, room) => total + room.price, 0);
+  const ready = ids.length > 0 && ids.length <= guests && new Set(ids).size === ids.length
+    && rooms.length === ids.length && capacity >= guests && Number.isSafeInteger(nightly);
+  return { rooms, capacity, nightly, ready };
+}
