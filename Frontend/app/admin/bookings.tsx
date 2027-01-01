@@ -1,3 +1,4 @@
+import { StayEvents } from '../../components/booking/StayEvents';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/ui/AppText';
@@ -12,6 +13,7 @@ import { AdminTransfersReconTab } from '../../components/admin/AdminTransfersRec
 import { AdminAuditJobsTab } from '../../components/admin/AdminAuditJobsTab';
 
 type AdminOpsSection =
+  | 'STAYS'
   | 'BOOKINGS'
   | 'PAYMENTS'
   | 'ANOMALIES'
@@ -21,6 +23,7 @@ type AdminOpsSection =
 
 const SECTIONS: { id: AdminOpsSection; label: string; icon: typeof CalendarCheck }[] = [
   { id: 'BOOKINGS', label: 'Đơn đặt phòng', icon: CalendarCheck },
+  { id: 'STAYS', label: 'Thông báo lưu trú', icon: CalendarCheck },
   { id: 'PAYMENTS', label: 'Sổ cái thanh toán', icon: CreditCard },
   { id: 'ANOMALIES', label: 'Đối soát & Bất thường', icon: ShieldAlert },
   { id: 'REFUNDS', label: 'Hoàn tiền', icon: Wallet },
@@ -79,6 +82,7 @@ export default function AdminBookingsAndPaymentsScreen() {
           })}
         </View>
 
+        {section === 'STAYS' && token && <StayEvents key={reloadNonce} token={token} admin />}
         {section === 'BOOKINGS' && <AdminBookingsTab key={`bookings-${reloadNonce}`} token={token} />}
         {section === 'PAYMENTS' && <AdminPaymentsTab key={`payments-${reloadNonce}`} token={token} />}
         {section === 'ANOMALIES' && <AdminAnomaliesTab key={`anomalies-${reloadNonce}`} token={token} />}

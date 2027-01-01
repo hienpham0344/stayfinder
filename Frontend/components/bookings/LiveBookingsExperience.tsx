@@ -5,6 +5,8 @@ import { AppText as Text } from '../ui/AppText';
 import { useScreenLayout } from '../ui/useScreenLayout';
 import { BedDouble, CalendarDays } from '../../constants/icons';
 import { COLORS } from '../../constants/tokens';
+import { StayActions, stayLabels } from '../booking/StayActions';
+import { StayEvents } from '../booking/StayEvents';
 import type { ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { canPayBooking, travelNights } from '../../utils/frontendState';
@@ -29,11 +31,11 @@ function displayDate(value: string) {
 }
 
 function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiBooking; now: number; coverUrl?: string | null; openAction: (action: BookingAction) => void }) {
+  const { token } = useLiveState();
   const group = bookingTab(booking, now);
   const status = bookingStatusText(booking, now);
   const payable = canPayBooking(booking.status, booking.expiresAt, now);
-  const cancellable = canCancelLiveBooking(booking, now);
-  const isConfirmedCancel = cancellable && booking.status === 'CONFIRMED';
+  const cancellable = booking.status === 'PENDING' && canCancelLiveBooking(booking, now);
   const query = `bookingId=${encodeURIComponent(booking.id)}`;
   const cancelled = group === 'cancelled';
   const completed = group === 'completed';
@@ -55,17 +57,18 @@ function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiB
         return <View key={detail.id} style={local.detail}>
           <View style={styles.dates}><View style={styles.dateCell}><Text style={styles.dateLabel}>Nhận phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkInDate)}</Text></View>
             <View style={styles.dateCell}><Text style={styles.dateLabel}>Trả phòng</Text><Text style={styles.dateValue}>{displayDate(detail.checkOutDate)}</Text></View></View>
-          <Text style={styles.roomName}>{[detail.roomName, detail.quantity > 0 ? `${detail.quantity} phòng` : null, nights > 0 ? `${nights} đêm` : null].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.roomName}>{[detail.roomName, detail.stayStatus && booking.status !== 'PENDING' && !cancelled ? stayLabels[detail.stayStatus] : null, detail.quantity > 0 ? `${detail.quantity} phòng` : null, nights > 0 ? `${nights} đêm` : null].filter(Boolean).join(' · ')}</Text>
         </View>;
       })}
       <View style={styles.reservationSummary}><Text style={styles.roomName}>Tổng tiền</Text><Text style={styles.bookingTotal}>{formatVnd(booking.totalPrice)}</Text></View>
+      {booking.status === 'CONFIRMED' && token && <StayActions bookingId={booking.id} token={token} />}
       <View style={[styles.cardFooter, local.actions]}>
         <Pressable accessibilityRole="button" style={styles.reviewAction} onPress={() => router.push(`/booking/confirmation?${query}` as never)}>
           <Text style={styles.reviewActionText}>Xem chi tiết</Text></Pressable>
         {payable && <Pressable accessibilityRole="button" style={styles.action} onPress={() => router.push(`/booking/checkout?${query}` as never)}>
           <Text style={styles.actionText}>Tiếp tục thanh toán</Text></Pressable>}
         {cancellable && <Pressable accessibilityRole="button" style={styles.rebookAction} onPress={() => openAction({ type: 'cancel', booking })}>
-          <Text style={styles.rebookActionText}>{isConfirmedCancel ? 'Hủy & hoàn tiền' : 'Hủy đơn'}</Text></Pressable>}
+          <Text style={styles.rebookActionText}>Hủy đơn</Text></Pressable>}
         {completed && <Pressable accessibilityRole="button" style={styles.action} onPress={() => openAction({ type: 'review', booking })}>
           <Text style={styles.actionText}>Viết / sửa đánh giá</Text></Pressable>}
       </View>
@@ -126,6 +129,7 @@ function BookingsList() {
         <Pressable style={styles.emptyAction} accessibilityRole="button" onPress={() => router.push('/auth/demo?mode=login&returnTo=%2Fbookings')}>
           <Text style={styles.emptyActionText}>Đăng nhập</Text></Pressable>
       </View> : <>
+        {token && <StayEvents token={token} />}
         {!bookingsReady && !privateError && <LoadingSkeleton label="Đang tải đơn đặt phòng…" />}
         {bookingsReady && privateLoading && <RefreshStatus label="Đang cập nhật đơn đặt phòng…" />}
         {!!privateError && <><LiveMessage text={privateError} /><LiveButton secondary title="Thử tải lại" onPress={() => void refreshPrivate()} /></>}
