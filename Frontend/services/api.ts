@@ -275,6 +275,8 @@ export type ManagementStatistics = {
 };
 
 export const stayApi = {
+  forgotPassword: (email: string) => apiRequest<boolean>('/api/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (token: string, password: string) => apiRequest<boolean>('/api/auth/reset-password', { method: 'POST', body: { token, password } }),
   catalogMetadata: () => apiRequest<{ types: CatalogOption[]; features: CatalogOption[] }>('/api/accommodations/metadata'),
   accommodationsPage: (page = 0, filters: AccommodationQuery = {}) => apiRequest<ApiPage<ApiAccommodation>>(`/api/accommodations?${pageQuery(page, filters)}`),
   recommendations: (query: RecommendationsQueryInput = {}, token?: string, signal?: AbortSignal) =>
@@ -288,7 +290,9 @@ export const stayApi = {
   redeemReward: (catalogId: string, idempotencyKey: string, token: string) => apiRequest<ApiRewardVoucher>('/api/rewards/redeem', { method: 'POST', token, body: { catalogId, idempotencyKey } }),
   login: (email: string, password: string) => apiRequest<ApiAuth>('/api/auth/login', { method: 'POST', body: { email, password } }),
   register: (fullName: string, email: string, password: string) =>
-    apiRequest<ApiAuth>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
+    apiRequest<boolean>('/api/auth/register', { method: 'POST', body: { fullName, email, password } }),
+  resendVerification: (email: string) => apiRequest<boolean>('/api/auth/resend-verification', { method: 'POST', body: { email } }),
+  verifyEmail: (token: string, password: string) => apiRequest<boolean>('/api/auth/verify-email', { method: 'POST', body: { token, password } }),
   me: (token: string) => apiRequest<ApiUser>('/api/users/me', { token }),
   updateProfile: (token: string, profile: { fullName: string; phone: string }) =>
     apiRequest<ApiUser>('/api/users/me', { method: 'PATCH', token, body: profile }),
