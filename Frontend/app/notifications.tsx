@@ -29,6 +29,7 @@ function LiveInbox() {
         if (!await inbox.read(token,item.id)) throw Error();
         list.refresh();
       }
+      if (item.caseId) router.push({pathname:'/support',params:{caseId:item.caseId}});
     } catch { setError('Chưa cập nhật được thông báo. Vui lòng thử lại.'); }
     finally { setBusy(false); }
   }
@@ -48,6 +49,7 @@ function LiveInbox() {
     <View style={{gap:10}}>
       {page>0 && <LiveButton secondary title="Mới hơn" onPress={()=>setPage(page-1)} />}
       {list.data?.length===20 && <LiveButton secondary title="Cũ hơn" onPress={()=>setPage(page+1)} />}
+      {!!token && <LiveButton title="Trung tâm hỗ trợ" onPress={()=>router.push('/support')} />}
     </View>
   </LiveScreen>;
 }

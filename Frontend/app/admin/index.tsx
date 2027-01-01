@@ -28,6 +28,7 @@ export default function AdminOverviewScreen() {
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Tổng quan hệ thống</Text>
         {!!token && <Link href="/notifications" style={styles.link}>Thông báo</Link>}
+        {!!token && <Link href="/support" style={styles.link}>Hỗ trợ và kiểm duyệt</Link>}
         <Link href="/admin/settlements" style={styles.link}>Đối soát đối tác</Link>
         {!!token && (
           <Pressable accessibilityRole="button" disabled={loading || refreshing} onPress={refresh}>
