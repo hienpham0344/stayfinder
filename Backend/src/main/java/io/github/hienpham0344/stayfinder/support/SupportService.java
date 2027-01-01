@@ -62,7 +62,7 @@ public class SupportService {
         }
         boolean valid = switch (request.kind()) {
             case HELP -> target == null;
-            case DISPUTE -> false;
+            case DISPUTE -> booking != null && target == null;
             case PROPERTY -> false;
             case REVIEW -> false;
         };
