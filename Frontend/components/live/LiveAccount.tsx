@@ -8,16 +8,16 @@ import { useAppNotice } from '../ui/AppNotice';
 import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
 import { useSessionResource } from '../dashboard/useSessionResource';
 import { useCatalogPages } from '../room/useCatalogPages';
-import { LiveButton, LiveField, LiveMessage, LiveScreen } from './LiveUi';
-import { accessDenied, ApiError, ApiRewardCatalog, ManagementApplication, stayApi } from '../../services/api';
+import { LiveButton, LiveMessage, LiveScreen } from './LiveUi';
+import { ApiRewardCatalog, stayApi } from '../../services/api';
 
 import { AuthExperience } from '../auth/AuthDemoExperience';
 import { ProfilePanel } from '../profile/ProfileExperience';
 import { afterSignIn } from '../auth/accountRoute';
 
 export function LiveAuthScreen() {
-  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
-  const { login, register } = useLiveState();
+  const { returnTo, resume } = useLocalSearchParams<{ returnTo?: string; resume?: string }>();
+  const { login, resumeBooking } = useLiveState();
   const pending = useRef<AbortController | null>(null);
   useFocusEffect(useCallback(() => {
     return () => { pending.current?.abort(); };
@@ -27,95 +27,22 @@ export function LiveAuthScreen() {
     const request = new AbortController();
     pending.current = request;
     try {
-      const account = mode === 'create' ? await register(name, email, password, request.signal) : await login(email, password, request.signal);
-      if (!request.signal.aborted) router.replace(afterSignIn(returnTo, account.role) as never);
+      if (mode === 'create') {
+        await stayApi.register(name, email, password);
+        return;
+      }
+      const account = await login(email, password, request.signal);
+      if (!request.signal.aborted) {
+        const destination = resume === '1' ? resumeBooking(account) : returnTo;
+        router.replace(destination === '/search' ? '/search' : afterSignIn(destination, account.role) as never);
+      }
     } catch (failure) {
       if (!request.signal.aborted) throw failure;
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [login, register, returnTo]);
+  }, [login, returnTo, resume, resumeBooking]);
   return <AuthExperience authenticate={authenticate} />;
-}
-
-function PartnerApplicationForm({ token }: { token: string }) {
-  const notify = useAppNotice();
-  const [application, setApplication] = useState<ManagementApplication | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [businessName, setBusinessName] = useState('');
-  const [description, setDescription] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [readError, setReadError] = useState('');
-  const [submitError, setSubmitError] = useState('');
-  const readVersion = useRef(0);
-  const submitSession = useRef(0);
-  const submitting = useRef(false);
-
-  useFocusEffect(useCallback(() => {
-    submitSession.current += 1;
-    submitting.current = false;
-    setBusy(false);
-    return () => { submitSession.current += 1; };
-  }, [token]));
-
-  useFocusEffect(useCallback(() => {
-    const revision = ++readVersion.current;
-    setLoading(true);
-    setReadError('');
-    void stayApi.myPartnerApplication(token).then((current) => {
-      if (revision === readVersion.current) { setApplication(current); setLoaded(true); }
-    }).catch((failure) => {
-      if (revision !== readVersion.current) return;
-      if (accessDenied(failure) || (failure instanceof ApiError && failure.status === 404)) {
-        setApplication(null);
-        setLoaded(false);
-      }
-      setReadError(failure instanceof Error ? failure.message : 'Không thể tải hồ sơ.');
-    }).finally(() => { if (revision === readVersion.current) setLoading(false); });
-    return () => { readVersion.current += 1; };
-  }, [token, retry]));
-
-  const submit = async () => {
-    if (submitting.current || busy || loading || readError || !businessName.trim() || !description.trim()) return;
-    submitting.current = true;
-    const session = submitSession.current;
-    setBusy(true);
-    setSubmitError('');
-    try {
-      const submitted = await stayApi.submitPartnerApplication({ businessName: businessName.trim(), description: description.trim() }, token);
-      if (session !== submitSession.current) return;
-      readVersion.current += 1;
-      setApplication(submitted);
-      setLoading(false);
-      setReadError('');
-      notify('Đã gửi hồ sơ đối tác.');
-    } catch (failure) {
-      if (session === submitSession.current) setSubmitError(failure instanceof Error ? failure.message : 'Không thể gửi hồ sơ.');
-    } finally {
-      if (session === submitSession.current) {
-        submitting.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  return <View style={styles.profile}>
-    <Text style={styles.name}>Hồ sơ đối tác</Text>
-    {loading && (loaded ? <RefreshStatus label="Đang cập nhật hồ sơ đối tác…" /> : <LoadingSkeleton label="Đang tải hồ sơ đối tác…" variant="compact" />)}
-    {!!readError && <><LiveMessage text={readError} /><LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></>}
-    {!!submitError && <LiveMessage text={submitError} />}
-    {loaded && (application && application.status !== 'REJECTED' ? <Text style={styles.meta}>
-        {application.status === 'APPROVED' ? 'Hồ sơ đã được duyệt. Đăng nhập lại để vào trang đối tác.' : 'Hồ sơ đang chờ quản trị viên xét duyệt.'}
-      </Text> : <>
-        {application?.reason && <Text style={styles.meta}>Lý do từ chối: {application.reason}</Text>}
-        <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} editable={!busy} />
-        <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} editable={!busy} />
-        <LiveButton title={busy ? 'Đang gửi…' : 'Gửi hồ sơ đối tác'}
-          disabled={busy || loading || !!readError || !businessName.trim() || !description.trim()} onPress={() => void submit()} />
-      </>)}
-  </View>;
 }
 
 export function LiveProfileScreen() {
@@ -136,7 +63,6 @@ export function LiveProfileScreen() {
   if (!user || !token) return <AuthExperience guestProfile />;
   return <ProfilePanel key={user.id} account={{ user, updateProfile, changePassword, logout }} points={user.loyaltyPoints}
     feedback={refreshing ? <RefreshStatus label="Đang cập nhật hồ sơ…" /> : error ? <View><LiveMessage text={error} /><LiveButton title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
-    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} />}
   </ProfilePanel>;
 }
 

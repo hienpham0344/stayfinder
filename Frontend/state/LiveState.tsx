@@ -1,8 +1,10 @@
+import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { accessDenied, ApiAccommodation, ApiAuth, ApiBooking, ApiError, ApiUser, onUnauthorizedResponse, registerDemoManagementApi, stayApi } from '../services/api';
 import { demoManagementApi } from '../services/demoManagementApi';
 import { createCatalogCache } from './catalogCache';
 import { createDraft } from '../utils/frontendState';
+import { resumeInterruptedBooking } from '../components/auth/accountRoute';
 
 registerDemoManagementApi(demoManagementApi);
 
@@ -13,10 +15,11 @@ type LiveStateValue = {
   favoriteIds: string[]; checkFavoriteStatus: (ids: string[]) => Promise<void>; bookings: ApiBooking[]; bookingsReady: boolean; privateLoading: boolean; privateError: string;
   trip: TripDraft; setTrip: React.Dispatch<React.SetStateAction<TripDraft>>;
   login: (email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
-  register: (name: string, email: string, password: string, signal?: AbortSignal) => Promise<ApiUser>;
   refreshProfile: () => Promise<void>;
   updateProfile: (profile: { fullName: string; phone: string }) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  clearClosedSession: (token: string) => void;
+  resumeBooking: (user: ApiUser) => string | undefined;
   logout: () => Promise<void>; refreshBookings: () => Promise<void>;
   bookingsHasMore: boolean;
   loadMoreBookings: () => Promise<void>;
@@ -32,6 +35,16 @@ const LiveStateContext = createContext<LiveStateValue | null>(null);
 export function LiveStateProvider({ children }: { children: React.ReactNode }) {
   const initial = useMemo(() => createDraft(), []);
   const [trip, setTrip] = useState<TripDraft>({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
+  const pathname = usePathname();
+  const { bookingId } = useGlobalSearchParams<{ bookingId?: string }>();
+  const interrupted = useRef<{ owner: string; path: string; trip: TripDraft; at: number } | null>(null);
+  const resumeBooking = useCallback((user: ApiUser) => {
+    const saved = interrupted.current;
+    interrupted.current = null;
+    const next = resumeInterruptedBooking(saved, user);
+    if (next?.trip) setTrip(next.trip);
+    return next?.path;
+  }, []);
   const [auth, setAuth] = useState<ApiAuth | null>(null);
   const token = auth?.token;
   const activeTokenRef = useRef<string | undefined>(undefined);
@@ -96,29 +109,44 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => onUnauthorizedResponse((expiredToken) => {
     if (expiredToken && activeTokenRef.current === expiredToken) {
+      const inBooking = ['/booking/checkout', '/booking/confirmation', '/booking/guest-info'].includes(pathname);
+      const canResume = inBooking && auth?.user.role === 'CUSTOMER';
+      if (canResume) {
+        const path = typeof bookingId === 'string' && /^[0-9a-f-]{36}$/i.test(bookingId)
+          ? pathname + '?bookingId=' + bookingId : pathname;
+        interrupted.current = { owner: auth.user.id, path, trip, at: Date.now() };
+      }
       replaceSession(null);
+      setTrip({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
+      if (canResume) router.replace('/auth/demo?mode=login&resume=1' as never);
     }
-  }), [replaceSession]);
+  }), [replaceSession, pathname, bookingId, auth, trip, initial]);
 
   const startSession = useCallback(async (request: Promise<ApiAuth>, signal?: AbortSignal) => {
     const attempt = ++authAttempt.current;
     const result = await request;
     if (signal?.aborted || attempt !== authAttempt.current) throw new Error('Yêu cầu đăng nhập đã hết hiệu lực.');
+    if (interrupted.current?.owner !== result.user.id) interrupted.current = null;
     replaceSession(result);
     return result.user;
   }, [replaceSession]);
   const login = useCallback((email: string, password: string, signal?: AbortSignal) =>
     startSession(stayApi.login(email, password), signal), [startSession]);
-  const register = useCallback((name: string, email: string, password: string, signal?: AbortSignal) =>
-    startSession(stayApi.register(name, email, password), signal), [startSession]);
+  const clearClosedSession = useCallback((closedToken: string) => {
+    if (activeTokenRef.current !== closedToken) return;
+    interrupted.current = null;
+    replaceSession(null);
+    setTrip({ accommodationId: '', roomId: '', checkIn: initial.checkIn, checkOut: initial.checkOut, guests: 2 });
+  }, [initial, replaceSession]);
   const logout = useCallback(async () => {
+    interrupted.current = null;
     const currentSession = session.current;
     if (token) {
       try { await stayApi.logout(token); }
       catch (error) { if (!(error instanceof ApiError) || error.status !== 401) throw error; }
     }
-    if (session.current === currentSession) replaceSession(null);
-  }, [token, replaceSession]);
+    if (session.current === currentSession && token) clearClosedSession(token);
+  }, [token, clearClosedSession]);
   const refreshProfile = useCallback(async () => {
     if (!token) return;
     const generation = ++profileGeneration.current;
@@ -211,9 +239,9 @@ export function LiveStateProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<LiveStateValue>(() => ({
     user: auth?.user ?? null, token: auth?.token ?? null, catalog, catalogCache,
-    favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, setTrip, login, register, logout, refreshBookings, refreshPrivate, checkFavoriteStatus,
+    favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, setTrip, login, resumeBooking, clearClosedSession, logout, refreshBookings, refreshPrivate, checkFavoriteStatus,
     refreshProfile, updateProfile, changePassword, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings,
-  }), [auth, catalog, catalogCache, favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, login, register,
+  }), [auth, catalog, catalogCache, favoriteIds, bookings, bookingsReady, privateLoading, privateError, trip, login, resumeBooking, clearClosedSession,
     logout, refreshBookings, refreshPrivate, refreshProfile, updateProfile, changePassword, checkFavoriteStatus, toggleFavorite, addFavorite, removeFavorite, cancelBooking, bookingsHasMore, loadMoreBookings]);
   return <LiveStateContext.Provider value={value}>{children}</LiveStateContext.Provider>;
 }
@@ -240,7 +268,8 @@ export function DemoLiveStateProvider({ role, children }: { role: 'PARTNER' | 'A
       trip,
       setTrip,
       login: async () => user,
-      register: async () => user,
+      resumeBooking: () => undefined,
+      clearClosedSession: () => undefined,
       logout: noop,
       refreshProfile: noop, updateProfile: noop, changePassword: noop,
       refreshBookings: noop,

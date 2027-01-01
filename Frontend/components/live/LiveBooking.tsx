@@ -34,7 +34,7 @@ export function LiveGuestInfoScreen() {
   const { user } = useLiveState();
   return <BookingPrompt step={2} title="Thông tin khách" text={user
     ? 'Đơn đặt phòng sẽ gắn với tài khoản ' + user.email + '.' : 'Đăng nhập để đặt phòng bằng tài khoản của bạn.'}
-    action={user ? 'Tiếp tục thanh toán' : 'Đăng nhập'} onPress={() => user ? router.push('/booking/checkout') : loginFor('checkout')} />;
+    action={user ? 'Tiếp tục thanh toán' : 'Đăng nhập'} onPress={() => user ? router.push('/booking/checkout') : router.push('/auth/demo?mode=login&returnTo=%2Fbooking%2Fguest-info' as never)} />;
 }
 
 export function LiveCheckoutScreen() {
