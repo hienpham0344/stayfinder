@@ -28,4 +28,7 @@ public interface PaymentTransferReconciliationRepository extends JpaRepository<P
 
     @Query("select r.transferId from PaymentTransferReconciliation r where r.disposition='RECORDED' and r.nextAttemptAt<=:now order by r.nextAttemptAt asc, r.transferId asc")
     List<UUID> findDueIds(@Param("now") Instant now,Pageable pageable);
+
+    @Query("select r from PaymentTransferReconciliation r where r.matchedPaymentId=:paymentId and r.disposition='APPLIED'")
+    Optional<PaymentTransferReconciliation> findAppliedByMatchedPaymentId(@Param("paymentId") UUID paymentId);
 }

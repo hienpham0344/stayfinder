@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../ui/AppText';
 import { COLORS, TYPOGRAPHY } from '../../constants/tokens';
 import { useLiveState } from '../../state/LiveState';
@@ -8,8 +8,8 @@ import { useAppNotice } from '../ui/AppNotice';
 import { LoadingSkeleton, RefreshStatus } from '../ui/AsyncFeedback';
 import { useSessionResource } from '../dashboard/useSessionResource';
 import { useCatalogPages } from '../room/useCatalogPages';
-import { LiveButton, LiveMessage, LiveScreen } from './LiveUi';
-import { ApiRewardCatalog, stayApi } from '../../services/api';
+import { LiveButton, LiveField, LiveMessage, LiveScreen } from './LiveUi';
+import { accessDenied, ApiError, ApiRewardCatalog, ManagementApplication, stayApi } from '../../services/api';
 
 import { AuthExperience } from '../auth/AuthDemoExperience';
 import { ProfilePanel } from '../profile/ProfileExperience';
@@ -45,8 +45,109 @@ export function LiveAuthScreen() {
   return <AuthExperience authenticate={authenticate} />;
 }
 
+function PartnerApplicationForm({ token, userRole, onRefreshRole }: { token: string; userRole: string; onRefreshRole: () => Promise<void> }) {
+  const notify = useAppNotice();
+  const [application, setApplication] = useState<ManagementApplication | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [businessName, setBusinessName] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [readError, setReadError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const readVersion = useRef(0);
+  const submitSession = useRef(0);
+  const submitting = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    submitSession.current += 1;
+    submitting.current = false;
+    setBusy(false);
+    return () => { submitSession.current += 1; };
+  }, [token]));
+
+  useFocusEffect(useCallback(() => {
+    const revision = ++readVersion.current;
+    setLoading(true);
+    setReadError('');
+    void stayApi.myPartnerApplication(token).then((current) => {
+      if (revision === readVersion.current) { setApplication(current); setLoaded(true); }
+    }).catch((failure) => {
+      if (revision !== readVersion.current) return;
+      if (accessDenied(failure) || (failure instanceof ApiError && failure.status === 404)) {
+        setApplication(null);
+        setLoaded(false);
+      }
+      setReadError(failure instanceof Error ? failure.message : 'Không thể tải hồ sơ.');
+    }).finally(() => { if (revision === readVersion.current) setLoading(false); });
+    return () => { readVersion.current += 1; };
+  }, [token, retry]));
+
+  const submit = async () => {
+    if (submitting.current || busy || loading || readError || !businessName.trim() || !description.trim()) return;
+    submitting.current = true;
+    const session = submitSession.current;
+    setBusy(true);
+    setSubmitError('');
+    try {
+      const submitted = await stayApi.submitPartnerApplication({ businessName: businessName.trim(), description: description.trim() }, token);
+      if (session !== submitSession.current) return;
+      readVersion.current += 1;
+      setApplication(submitted);
+      setLoading(false);
+      setReadError('');
+      notify('Đã gửi hồ sơ đối tác.');
+    } catch (failure) {
+      if (session === submitSession.current) setSubmitError(failure instanceof Error ? failure.message : 'Không thể gửi hồ sơ.');
+    } finally {
+      if (session === submitSession.current) {
+        submitting.current = false;
+        setBusy(false);
+      }
+    }
+  };
+
+  if (!application || application.email) return null;
+  const isDemotedOrAwaitingRefresh = userRole === 'CUSTOMER' && application?.status === 'APPROVED';
+  const isPendingReview = application?.status === 'PENDING';
+
+  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.profile}>
+      <Text style={styles.name}>Hồ sơ đối tác</Text>
+      {loading && (loaded ? <RefreshStatus label="Đang cập nhật hồ sơ đối tác…" /> : <LoadingSkeleton label="Đang tải hồ sơ đối tác…" variant="compact" />)}
+      {!!readError && <><LiveMessage text={readError} /><LiveButton secondary title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></>}
+      {!!submitError && <LiveMessage text={submitError} />}
+      {loaded && (isPendingReview ? (
+        <Text style={styles.meta}>Hồ sơ đang chờ quản trị viên xét duyệt.</Text>
+      ) : (
+        <>
+          {isDemotedOrAwaitingRefresh && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.meta}>
+                Hồ sơ trước đây đã được duyệt. Nếu bạn vừa được duyệt, hãy bấm làm mới trạng thái tài khoản; nếu tài khoản đã được chuyển về Khách hàng, bạn có thể gửi hồ sơ đăng ký lại bên dưới.
+              </Text>
+              <LiveButton secondary title="Làm mới trạng thái tài khoản" onPress={() => void onRefreshRole().catch(() => {})} />
+            </View>
+          )}
+          {application?.status === 'REJECTED' && application.reason && (
+            <Text style={styles.meta}>Lý do từ chối lần trước: {application.reason}</Text>
+          )}
+          <LiveField label="Tên cơ sở kinh doanh" value={businessName} onChangeText={setBusinessName} maxLength={200} editable={!busy} />
+          <LiveField label="Mô tả hoạt động lưu trú" value={description} onChangeText={setDescription} maxLength={2000} editable={!busy} />
+          <LiveButton
+            title={busy ? 'Đang gửi…' : (isDemotedOrAwaitingRefresh ? 'Gửi lại hồ sơ đối tác' : 'Gửi hồ sơ đối tác')}
+            disabled={busy || loading || !!readError || !businessName.trim() || !description.trim()}
+            onPress={() => void submit()}
+          />
+        </>
+      ))}
+    </View>
+  </KeyboardAvoidingView>;
+}
+
 export function LiveProfileScreen() {
-  const { token, user, logout, updateProfile, changePassword, refreshProfile } = useLiveState();
+  const { token, user, isHydrating, logout, updateProfile, changePassword, refreshProfile } = useLiveState();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,16 +161,21 @@ export function LiveProfileScreen() {
     return () => { current = false; };
   }, [token, refreshProfile, retry]));
 
+  if (isHydrating) return <LiveScreen title="Tài khoản"><LoadingSkeleton label="Đang khôi phục phiên đăng nhập…" /></LiveScreen>;
   if (!user || !token) return <AuthExperience guestProfile />;
   return <ProfilePanel key={user.id} account={{ user, updateProfile, changePassword, logout }} points={user.loyaltyPoints}
     feedback={refreshing ? <RefreshStatus label="Đang cập nhật hồ sơ…" /> : error ? <View><LiveMessage text={error} /><LiveButton title="Tải lại hồ sơ" onPress={() => setRetry((value) => value + 1)} /></View> : undefined}>
+    {user.role === 'CUSTOMER' && <PartnerApplicationForm key={token} token={token} userRole={user.role} onRefreshRole={refreshProfile} />}
   </ProfilePanel>;
 }
 
 export function LiveRewardsScreen() {
-  const { user, token } = useLiveState();
+  const { user, token, isHydrating } = useLiveState();
   return <LiveScreen title="Điểm thưởng" back>
-    {token && user ? <AccountRewards key={token} token={token} /> : <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />}
+    {isHydrating ? <LoadingSkeleton label="Đang khôi phục phiên đăng nhập…" />
+      : !token || !user ? <LiveMessage text="Đăng nhập để xem và đổi điểm thưởng." />
+      : user.role !== 'CUSTOMER' ? <LiveMessage text={`Tính năng tích điểm và đổi voucher dành cho tài khoản Khách hàng (hiện tại: ${user.role}).`} />
+      : <AccountRewards key={token} token={token} />}
   </LiveScreen>;
 }
 

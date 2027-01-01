@@ -69,6 +69,7 @@ class PaymentExceptionServiceTest {
 
     @Test
     void dismissWritesAppendOnlyEventWithActorAndRequestHash() {
+        anomaly.setRefundDueAmount(null);
         CaseActionCommand cmd = dismiss(3);
         var view = service.act(anomaly.getId(), admin, cmd);
 
@@ -84,13 +85,23 @@ class PaymentExceptionServiceTest {
     }
 
     @Test
+    void dismissIsBlockedWhenUnresolvedRefundObligationExists() {
+        assertEquals(ErrorCode.PAYMENT_CASE_INVALID_STATE,
+                assertThrows(BusinessException.class, () -> service.act(anomaly.getId(), admin, dismiss(3))).getErrorCode());
+        assertEquals(PaymentAnomaly.OPEN, anomaly.getCaseStatus());
+        verify(events, never()).save(any());
+    }
+
+    @Test
     void sameRequestIdReplaysButDifferentPayloadConflicts() {
+        anomaly.setRefundDueAmount(null);
         CaseActionCommand cmd = dismiss(3);
         service.act(anomaly.getId(), admin, cmd);
+        anomaly.setVersion(4L); // simulate JPA @Version increment after first commit
         PaymentCaseEvent saved = captureEvent();
         when(events.findByRequestId(cmd.requestId())).thenReturn(Optional.of(saved));
 
-        service.act(anomaly.getId(), admin, cmd); // replay: no second event
+        service.act(anomaly.getId(), admin, cmd); // replay under row lock even after version bumped: no second event
         verify(events, times(1)).save(any());
         CaseActionCommand changed = new CaseActionCommand(cmd.requestId(), 3, CaseAction.DISMISS, "other note", null, null);
         assertEquals(ErrorCode.RESOURCE_CONFLICT,
@@ -138,6 +149,42 @@ class PaymentExceptionServiceTest {
         assertEquals("BANK-2", done.refundReference());
         assertEquals(PaymentAnomaly.REFUNDED, anomaly.getCaseStatus());
         assertNotNull(done.settledAt());
+    }
+
+    @Test
+    void identityConflictBlocksRefundAndFullRefundTransitionsPaymentToRefunded() {
+        PaymentRepository paymentRepo = mock(PaymentRepository.class);
+        PaymentExceptionService withPayments = new PaymentExceptionService(
+                anomalies, transfers, projections, refunds, events, paymentRepo, Clock.fixed(now, ZoneOffset.UTC));
+        PaymentTransferReconciliation conflictProj = proj(transferId, PaymentTransferReconciliation.EXCEPTION);
+        conflictProj.setIdentityConflict(true);
+        when(projections.findById(transferId)).thenReturn(Optional.of(conflictProj));
+        assertEquals(ErrorCode.PAYMENT_CASE_INVALID_STATE,
+                assertThrows(BusinessException.class, () -> withPayments.createRefund(
+                        anomaly.getId(), admin, new CreateRefundCommand(UUID.randomUUID(), 3, "blocked", null))).getErrorCode());
+
+        conflictProj.setIdentityConflict(false);
+        UUID paymentId = UUID.randomUUID();
+        anomaly.setPaymentId(paymentId);
+        Payment payment = new Payment();
+        payment.setId(paymentId);
+        payment.setAmount(BigDecimal.valueOf(400000));
+        payment.setStatus(io.github.hienpham0344.stayfinder.common.enums.PaymentStatus.SUCCESS);
+        when(paymentRepo.findForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentRepo.saveAndFlush(any())).then(returnsFirstArg());
+        when(refunds.sumSucceededByPaymentId(paymentId)).thenReturn(BigDecimal.valueOf(400000));
+
+        var created = withPayments.createRefund(anomaly.getId(), admin,
+                new CreateRefundCommand(UUID.randomUUID(), 3, "approved refund", "EV-1"));
+        PaymentRefund stored = new PaymentRefund();
+        stored.setId(UUID.randomUUID()); stored.setAnomalyId(anomaly.getId()); stored.setAmount(created.amount());
+        stored.setStatus(PaymentRefund.PENDING); stored.setVersion(0L); stored.setRequestedBy(admin);
+        when(refunds.findById(stored.getId())).thenReturn(Optional.of(stored));
+
+        withPayments.completeRefund(stored.getId(), admin,
+                new CompleteRefundCommand(UUID.randomUUID(), 0, "REF-TX-99", "refund settled", "EV-2"));
+        assertEquals(io.github.hienpham0344.stayfinder.common.enums.PaymentStatus.REFUNDED, payment.getStatus());
+        verify(paymentRepo).saveAndFlush(payment);
     }
 
     @Test

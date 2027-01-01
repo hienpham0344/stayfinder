@@ -59,12 +59,50 @@ class BackendIntegrationTest {
     @Autowired io.github.hienpham0344.stayfinder.accommodation.repository.AccommodationRepository accommodations;
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
     org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping routes;
+    @Autowired SqlStatementCounter sqlCounter;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     io.github.hienpham0344.stayfinder.accommodation.repository.ImageRepository images;
+
+    static class SqlStatementCounter {
+        private final java.util.concurrent.atomic.AtomicLong count = new java.util.concurrent.atomic.AtomicLong();
+        void reset() { count.set(0); }
+        long count() { return count.get(); }
+        void increment() { count.incrementAndGet(); }
+    }
 
     @TestConfiguration
     static class TimeFixture {
         @Bean @Primary MutableClock testClock() { return new MutableClock(); }
+        @Bean SqlStatementCounter sqlStatementCounter() { return new SqlStatementCounter(); }
+        @Bean static org.springframework.beans.factory.config.BeanPostProcessor countingDataSourcePostProcessor(SqlStatementCounter counter) {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (!(bean instanceof javax.sql.DataSource ds) || java.lang.reflect.Proxy.isProxyClass(bean.getClass())) {
+                        return bean;
+                    }
+                    return java.lang.reflect.Proxy.newProxyInstance(
+                            javax.sql.DataSource.class.getClassLoader(),
+                            new Class<?>[]{javax.sql.DataSource.class},
+                            (proxy, method, args) -> {
+                                Object result = method.invoke(ds, args);
+                                if ("getConnection".equals(method.getName()) && result instanceof java.sql.Connection conn) {
+                                    return java.lang.reflect.Proxy.newProxyInstance(
+                                            java.sql.Connection.class.getClassLoader(),
+                                            new Class<?>[]{java.sql.Connection.class},
+                                            (cProxy, cMethod, cArgs) -> {
+                                                String name = cMethod.getName();
+                                                if ("prepareStatement".equals(name) || "createStatement".equals(name) || "prepareCall".equals(name)) {
+                                                    counter.increment();
+                                                }
+                                                return cMethod.invoke(conn, cArgs);
+                                            });
+                                }
+                                return result;
+                            });
+                }
+            };
+        }
     }
     static class MutableClock extends Clock {
         private final AtomicReference<Instant> value = new AtomicReference<>(Instant.parse("2027-01-01T00:00:00Z"));
@@ -225,6 +263,8 @@ class BackendIntegrationTest {
         assertTrue(replies.stream().allMatch(r -> r.getResponse().getStatus() == 200));
         assertEquals("confirmed", jdbc.queryForObject("select status from bookings where id=?", String.class, booking));
         assertEquals("USED", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucher));
+        // Once check-in date arrives (today >= checkIn), cancelling a CONFIRMED booking is rejected 409.
+        clock.set(Instant.parse("2027-01-02T05:00:00Z"));
         result(post("/api/bookings/" + booking + "/cancel"), USER, 409);
         clock.set(Instant.parse("2027-01-04T05:00:00Z"));
         concurrent(3, () -> { lifecycle.complete(booking); return true; });
@@ -532,7 +572,7 @@ class BackendIntegrationTest {
 
     @Test
     void partnerApplicationApprovalIsIdempotentAndInvalidatesOldToken() throws Exception {
-        // Existing customers may still have pending records from before migration 011.
+        // Existing customers may still have pending records from before migration 012.
         UUID legacy = UUID.randomUUID();
         jdbc.update("insert into partner_applications(id,user_id,business_name,status,created_at) values(?,?,?,'PENDING',now())",
                 legacy, USER, "Test partner");
@@ -612,18 +652,20 @@ class BackendIntegrationTest {
         assertEquals(first, result(get("/api/recommendations").param("guests", "4"), USER, 200));
         jdbc.update("update accommodations set status='inactive' where id=?", OTHER_STAY);
         assertEquals(1, result(get("/api/recommendations").param("guests", "4"), null, 200).size());
-        stats.clear();
+        sqlCounter.reset();
         result(get("/api/accommodations/" + STAY + "/rooms").param("checkIn", "2027-02-02").param("checkOut", "2027-02-04").param("guests", "4"), null, 200);
-        assertTrue(stats.getPrepareStatementCount() <= 3, "Availability SQL count=" + stats.getPrepareStatementCount());
-        long smallAvailabilityCount = stats.getPrepareStatementCount();
+        long smallAvailabilityCount = sqlCounter.count();
+        assertTrue(smallAvailabilityCount >= 2 && smallAvailabilityCount <= 3,
+                "Real JDBC availability SQL count=" + smallAvailabilityCount);
         for (int i = 0; i < 20; i++) {
             jdbc.update("insert into room(id,accommodation_id,room_type_id,name,price,status,capacity,created_at) "
                     + "values(?,?,?,'Extra',100000,'available',4,?)", UUID.randomUUID(), STAY, TYPE, java.sql.Timestamp.from(clock.instant()));
         }
-        stats.clear();
+        sqlCounter.reset();
         assertTrue(result(get("/api/accommodations/" + STAY + "/rooms").param("checkIn", "2027-02-02")
                 .param("checkOut", "2027-02-04").param("guests", "4"), null, 200).path("content").size() >= 20);
-        assertTrue(stats.getPrepareStatementCount() <= smallAvailabilityCount, "Availability SQL count must not grow with rooms");
+        assertEquals(smallAvailabilityCount, sqlCounter.count(),
+                "Real JDBC availability SQL count must not grow with rooms");
     }
 
     @Test
@@ -988,5 +1030,162 @@ class BackendIntegrationTest {
     /** Scheduling is disabled in tests; drive the (production) outbox worker explicitly. */
     private io.github.hienpham0344.stayfinder.rewards.service.BookingRewardOutboxScheduler outboxWorker() {
         return new io.github.hienpham0344.stayfinder.rewards.service.BookingRewardOutboxScheduler(outboxRepository, rewardsService, clock);
+    }
+
+    @Test
+    void expectedTotalPriceLockPreCheckInConfirmedCancelAndAdminRefundTransitionToRefunded() throws Exception {
+        // 1) expectedTotalPrice mismatch -> 409 CONCURRENT_UPDATE; matching expectedTotalPrice -> 200
+        String mismatchBody = "{\"accommodationId\":\"" + STAY + "\",\"roomId\":\"" + ROOM
+                + "\",\"checkIn\":\"2027-01-05\",\"checkOut\":\"2027-01-07\",\"quantity\":1,\"guests\":2,\"expectedTotalPrice\":150000}";
+        result(post("/api/bookings").contentType("application/json").content(mismatchBody), USER, 409);
+
+        // Redeem a voucher (10,000 VND off) + create a partner promo (10% off = 20,000 VND off on 200,000 subtotal -> 170,000 total)
+        JsonNode voucher = result(post("/api/rewards/redeem").contentType("application/json")
+                .content("{\"catalogId\":\"" + CATALOG + "\",\"idempotencyKey\":\"" + UUID.randomUUID() + "\"}"), USER, 200);
+        UUID voucherId = UUID.fromString(voucher.path("id").asText());
+        result(post("/api/partner/promotions").contentType("application/json")
+                .content("{\"accommodationId\":\"" + STAY + "\",\"code\":\"WAVE10\",\"title\":\"Wave 10%\",\"discountPercent\":10,"
+                        + "\"minSpend\":100000,\"usageLimit\":5,\"validUntil\":\"2027-12-31\"}"), PARTNER, 200);
+
+        String matchBody = "{\"accommodationId\":\"" + STAY + "\",\"roomId\":\"" + ROOM
+                + "\",\"checkIn\":\"2027-01-05\",\"checkOut\":\"2027-01-07\",\"quantity\":1,\"guests\":2,"
+                + "\"voucherId\":\"" + voucherId + "\",\"promotionCode\":\"WAVE10\",\"expectedTotalPrice\":170000}";
+        UUID bookingId = UUID.fromString(result(post("/api/bookings").contentType("application/json").content(matchBody), USER, 200)
+                .path("id").asText());
+
+        // Per-user promo usage cap: second active booking by same user with WAVE10 on non-overlapping dates -> 409
+        String duplicatePromoBody = "{\"accommodationId\":\"" + STAY + "\",\"roomId\":\"" + ROOM
+                + "\",\"checkIn\":\"2027-01-10\",\"checkOut\":\"2027-01-12\",\"quantity\":1,\"guests\":2,\"promotionCode\":\"WAVE10\"}";
+        result(post("/api/bookings").contentType("application/json").content(duplicatePromoBody), USER, 409);
+
+        // Pay via memo-only SePay webhook (blank code, SF code inside content!)
+        JsonNode payment = result(post("/api/bookings/" + bookingId + "/payments"), USER, 200);
+        String payCode = payment.path("paymentCode").asText();
+        String memoOnlyPayload = "{\"id\":8801,\"code\":\"\",\"content\":\"Chuyen khoan " + payCode + " dat phong\","
+                + "\"transferAmount\":170000,\"accountNumber\":\"00000000\",\"transferType\":\"in\"}";
+        assertEquals(200, signedWebhook(memoOnlyPayload).getResponse().getStatus());
+        assertEquals("CONFIRMED", result(get("/api/bookings/" + bookingId), USER, 200).path("status").asText());
+
+        // Insert a pending reward outbox row to verify cancellation voids unprocessed outbox obligations
+        outboxRepository.insertIfAbsent(bookingId, USER, new java.math.BigDecimal("170000"), 1000L, clock.instant());
+        assertEquals(1, jdbc.queryForObject("select count(*) from booking_reward_outbox where booking_id=?", Integer.class, bookingId));
+
+        // If today >= checkIn (advance clock to 2027-01-05), cancelling CONFIRMED booking is rejected 409
+        clock.set(Instant.parse("2027-01-05T02:00:00Z"));
+        result(post("/api/bookings/" + bookingId + "/cancel"), USER, 409);
+
+        // Before checkIn (2027-01-03 < 2027-01-05), cancelling CONFIRMED booking succeeds -> CANCELLED + refund anomaly + voucher/promo released + outbox voided
+        clock.set(Instant.parse("2027-01-03T02:00:00Z"));
+        JsonNode cancelled = result(post("/api/bookings/" + bookingId + "/cancel"), USER, 200);
+        assertEquals("CANCELLED", cancelled.path("status").asText());
+        assertEquals("AVAILABLE", jdbc.queryForObject("select status from reward_vouchers where id=?", String.class, voucherId));
+        assertEquals("RELEASED", jdbc.queryForObject("select status from promotion_usage where booking_id=?", String.class, bookingId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from booking_reward_outbox where booking_id=?", Integer.class, bookingId));
+
+        // User can now reuse WAVE10 and the restored voucher!
+        result(post("/api/bookings").contentType("application/json").content(duplicatePromoBody), USER, 200);
+
+        // Admin sees BOOKING_CANCELLED_REFUND case, creates & completes refund -> Payment transitions to REFUNDED!
+        JsonNode cases = result(get("/api/admin/payment-anomalies").param("reason", "BOOKING_CANCELLED_REFUND")
+                .param("bookingId", bookingId.toString()), ADMIN, 200);
+        assertEquals(1, cases.path("content").size());
+        JsonNode refundCase = cases.path("content").get(0);
+        UUID anomalyId = UUID.fromString(refundCase.path("id").asText());
+        long caseVersion = refundCase.path("version").asLong();
+        assertEquals(170000L, refundCase.path("refundDueAmount").asLong());
+
+        // Cannot DISMISS a case with refundDueAmount > 0
+        result(post("/api/admin/payment-anomalies/" + anomalyId + "/actions").contentType("application/json")
+                .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":" + caseVersion
+                        + ",\"action\":\"DISMISS\",\"note\":\"try dismiss\"}"), ADMIN, 409);
+
+        JsonNode createdRefund = result(post("/api/admin/payment-anomalies/" + anomalyId + "/refunds").contentType("application/json")
+                .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":" + caseVersion
+                        + ",\"note\":\"Pre-checkin cancellation refund\",\"evidenceReference\":\"REQ-1\"}"), ADMIN, 200);
+        UUID refundId = UUID.fromString(createdRefund.path("id").asText());
+        result(post("/api/admin/payment-refunds/" + refundId + "/complete").contentType("application/json")
+                .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":0,"
+                        + "\"refundReference\":\"SEPAY-REF-8801\",\"note\":\"Transferred back\",\"evidenceReference\":\"BANK-8801\"}"), ADMIN, 200);
+
+        JsonNode refundedPayments = result(get("/api/admin/payments").param("status", "REFUNDED")
+                .param("bookingId", bookingId.toString()), ADMIN, 200);
+        assertEquals(1, refundedPayments.path("content").size());
+        assertEquals("REFUNDED", refundedPayments.path("content").get(0).path("status").asText());
+    }
+
+    @Test
+    void partnerBanSelfDealingReviewModerationDemotedReapplyPromotionBatchSqlAndLeftJoinVisibility() throws Exception {
+        // 1) Partner cannot book their own hotel
+        result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, null)), PARTNER, 403);
+
+        // 2) Partner promotion listing executes O(1) bounded SQL queries across 8 promotions (no 2N+M N+1)
+        for (int i = 0; i < 8; i++) {
+            result(post("/api/partner/promotions").contentType("application/json")
+                    .content("{\"accommodationId\":\"" + STAY + "\",\"code\":\"PROMO" + i + "\",\"title\":\"Promo " + i
+                            + "\",\"discountPercent\":10,\"minSpend\":50000,\"usageLimit\":10,\"validUntil\":\"2027-12-31\"}"), PARTNER, 200);
+        }
+        sqlCounter.reset();
+        JsonNode promoPage = result(get("/api/partner/promotions"), PARTNER, 200);
+        assertEquals(8, promoPage.path("content").size());
+        assertTrue(sqlCounter.count() <= 6, "Partner promotions SQL count must be O(1), got=" + sqlCounter.count());
+
+        // 3) Create booking hold & payment BEFORE partner ban, then disable PARTNER -> search hides STAY AND webhook opens refund case!
+        UUID holdBooking = UUID.fromString(result(post("/api/bookings").contentType("application/json")
+                .content(bookingBody(ROOM, 2, null)), USER, 200).path("id").asText());
+        String payCode = result(post("/api/bookings/" + holdBooking + "/payments"), USER, 200).path("paymentCode").asText();
+
+        jdbc.update("update users set enabled=false where id=?", PARTNER);
+        assertEquals(1, result(get("/api/accommodations").param("guests", "2"), null, 200).path("content").size());
+        result(get("/api/accommodations/" + STAY), null, 404);
+        result(get("/api/accommodations/" + STAY + "/rooms").param("checkIn", "2027-03-01").param("checkOut", "2027-03-03"), null, 404);
+
+        assertEquals(200, signedWebhook(webhook(payCode, 200000, 8802)).getResponse().getStatus());
+        assertEquals("PENDING", jdbc.queryForObject("select status from bookings where id=?", String.class, holdBooking).toUpperCase());
+        assertEquals(1, result(get("/api/admin/payment-anomalies").param("reason", "BOOKING_CONFIRMATION_BLOCKED")
+                .param("bookingId", holdBooking.toString()), ADMIN, 200).path("content").size());
+        jdbc.update("update users set enabled=true where id=?", PARTNER);
+
+        // 4) Review moderation bypass & post-reply edit guard
+        String otherStayBody = bookingBody(OTHER_ROOM, 2, null).replace(STAY.toString(), OTHER_STAY.toString())
+                .replace("2027-01-02", "2027-01-01").replace("2027-01-04", "2027-01-02");
+        UUID completedBooking = UUID.fromString(result(post("/api/bookings").contentType("application/json")
+                .content(otherStayBody), USER, 200).path("id").asText());
+        String completedPayCode = result(post("/api/bookings/" + completedBooking + "/payments"), USER, 200).path("paymentCode").asText();
+        assertEquals(200, signedWebhook(webhook(completedPayCode, 100000, 8803)).getResponse().getStatus());
+        clock.set(Instant.parse("2027-01-02T06:00:00Z"));
+        assertTrue(lifecycle.complete(completedBooking));
+
+        JsonNode review = result(post("/api/accommodations/" + OTHER_STAY + "/reviews").contentType("application/json")
+                .content("{\"bookingId\":\"" + completedBooking + "\",\"rating\":5,\"comment\":\"Nice stay\"}"), USER, 200);
+        UUID reviewId = UUID.fromString(review.path("id").asText());
+        // Partner replies -> customer can no longer silently edit review (409)
+        jdbc.update("update reviews set reply='Thank you!', replied_at=? where id=?", java.sql.Timestamp.from(clock.instant()), reviewId);
+        result(patch("/api/reviews/" + reviewId).contentType("application/json").content("{\"rating\":1,\"comment\":\"Bait switch\"}"), USER, 409);
+        // Admin hides review -> customer cannot DELETE to re-post (403)
+        jdbc.update("update reviews set hidden=true where id=?", reviewId);
+        result(delete("/api/reviews/" + reviewId), USER, 403);
+
+        // A first-time customer cannot bypass intake by calling the legacy endpoint.
+        result(post("/api/partner-applications").contentType("application/json")
+                .content("{\"businessName\":\"Fresh Co\",\"description\":\"No proof\"}"), OTHER, 403);
+        // 5) Demoted Partner (role == CUSTOMER with historical APPROVED partner_application) can submit a fresh application
+        jdbc.update("insert into partner_applications(id,user_id,business_name,description,status,created_at,version) values(?,?,'Old Co','Old','APPROVED',?,0)",
+                UUID.randomUUID(), OTHER, java.sql.Timestamp.from(clock.instant()));
+        JsonNode reapplied = result(post("/api/partner-applications").contentType("application/json")
+                .content("{\"businessName\":\"Reapplied Co\",\"description\":\"Fresh hotel portfolio\"}"), OTHER, 200);
+        assertEquals("PENDING", reapplied.path("status").asText());
+
+        // 6) WEBHOOK_NATIVE observation-only transfer (no payment_transfer_reconciliation row) & transfer_id IS NULL legacy anomaly visible via LEFT JOIN
+        UUID observedTransferId = UUID.randomUUID();
+        jdbc.update("insert into payment_incoming_transfers(id,provider,provider_scope,provider_tx_id,source_tx_id,payment_code,"
+                        + "amount,currency,transfer_type,source,payload_hash,created_at) values(?,'SEPAY','00000000','OBS-1','OBS-1','SFNONE',100000,'VND','IN','RECONCILIATION_POLL',?,?)",
+                observedTransferId, "a".repeat(64), java.sql.Timestamp.from(clock.instant()));
+        JsonNode observedTransfers = result(get("/api/admin/payment-transfers").param("disposition", "OBSERVED_ONLY"), ADMIN, 200);
+        assertEquals(1, observedTransfers.path("content").size());
+
+        jdbc.update("insert into payment_anomalies(id,reason,amount,created_at,case_status,version) values(?,'ACCOUNT_OR_DIRECTION_MISMATCH',50000,?,'LEGACY_REVIEW',0)",
+                UUID.randomUUID(), java.sql.Timestamp.from(clock.instant()));
+        JsonNode legacyCases = result(get("/api/admin/payment-anomalies").param("status", "LEGACY_REVIEW"), ADMIN, 200);
+        assertEquals(1, legacyCases.path("content").size());
     }
 }

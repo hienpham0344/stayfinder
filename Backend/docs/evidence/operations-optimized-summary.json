@@ -1,396 +1,538 @@
 {
+  "commit": "0d7f536",
+  "workingTreeDirty": true,
   "protocol": {
     "clients": 20,
     "warmup_seconds_each": 30,
     "measured_seconds_each": 300,
     "round_count": 3,
-    "configuration": "application-benchmark.yaml, heap256/768MB, pool10, default parallel settings, cacheon, scheduleroff",
-    "artifact_sha256": "aa7d1ce01f536c308751d717809811d5d19d1df53bce8ee5a24f660543257909"
+    "configuration": "application-benchmark.yaml, heap 256/768MB, Hikari pool 10, default PG16 parallel settings, cache on, scheduler off, 011 ACID sharded rollups & ownership index",
+    "artifact_sha256": "8d59c650fe68becb303e6fdf21c6baf9c97b4625533ac02179a9c5b970e94eae"
   },
-  "segments": [
-    {
-      "file": "performance-operations-optimized.json",
-      "complete_rounds": 2,
-      "started_at_utc": "2026-11-19T13:53:03.051984+00:00",
-      "updated_at_utc": "2026-11-19T14:04:06.780607+00:00"
+  "source_file": "performance-operations-optimized.json",
+  "started_at_utc": "2026-12-18T18:05:06.207423+00:00",
+  "updated_at_utc": "2026-12-18T18:21:42.658983+00:00",
+  "dataset": "100,000-booking synthetic baseline plus retained cancelled booking and pending/failed payment history generated across warmup and all 3 rounds",
+  "dataset_effect": {
+    "generated_bookings_including_warmup": 191515,
+    "generated_payments_including_warmup": 191515,
+    "cancelled_bookings_including_warmup": 191515,
+    "booking_count_delta": 191515,
+    "payment_count_delta": 191515,
+    "history_deleted": false
+  },
+  "workloads": {
+    "admin-bookings": {
+      "requests": 177505,
+      "p50_ms_by_round": [
+        7.22,
+        7.42,
+        6.26
+      ],
+      "p95_ms_by_round": [
+        17.47,
+        18.83,
+        17.99
+      ],
+      "p99_ms_by_round": [
+        24.65,
+        27.56,
+        53.4
+      ],
+      "worst_round_p95_ms": 18.83,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
     },
-    {
-      "file": "performance-operations-optimized-round3.json",
-      "complete_rounds": 1,
-      "started_at_utc": "2026-11-19T14:10:47.482316+00:00",
-      "updated_at_utc": "2026-11-19T14:16:19.002732+00:00"
+    "admin-payments": {
+      "requests": 177513,
+      "p50_ms_by_round": [
+        5.81,
+        6.02,
+        4.9
+      ],
+      "p95_ms_by_round": [
+        15.66,
+        16.25,
+        15.1
+      ],
+      "p99_ms_by_round": [
+        22.85,
+        23.86,
+        40.14
+      ],
+      "worst_round_p95_ms": 16.25,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
+    },
+    "admin-statistics": {
+      "requests": 177496,
+      "p50_ms_by_round": [
+        5.37,
+        5.74,
+        5.0
+      ],
+      "p95_ms_by_round": [
+        14.83,
+        15.59,
+        14.69
+      ],
+      "p99_ms_by_round": [
+        21.89,
+        23.46,
+        27.9
+      ],
+      "worst_round_p95_ms": 15.59,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
+    },
+    "booking-cancel": {
+      "requests": 177515,
+      "p50_ms_by_round": [
+        13.15,
+        12.92,
+        10.05
+      ],
+      "p95_ms_by_round": [
+        28.88,
+        26.94,
+        25.23
+      ],
+      "p99_ms_by_round": [
+        39.18,
+        36.72,
+        118.45
+      ],
+      "worst_round_p95_ms": 28.88,
+      "p95_budget_ms": 700,
+      "latency_budget_met": true
+    },
+    "booking-create": {
+      "requests": 177515,
+      "p50_ms_by_round": [
+        21.88,
+        22.3,
+        20.05
+      ],
+      "p95_ms_by_round": [
+        39.53,
+        41.17,
+        45.48
+      ],
+      "p99_ms_by_round": [
+        51.3,
+        53.69,
+        228.47
+      ],
+      "worst_round_p95_ms": 45.48,
+      "p95_budget_ms": 700,
+      "latency_budget_met": true
+    },
+    "partner-bookings": {
+      "requests": 177509,
+      "p50_ms_by_round": [
+        7.99,
+        8.2,
+        6.71
+      ],
+      "p95_ms_by_round": [
+        18.36,
+        19.56,
+        18.45
+      ],
+      "p99_ms_by_round": [
+        25.68,
+        28.14,
+        59.88
+      ],
+      "worst_round_p95_ms": 19.56,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
+    },
+    "partner-payments": {
+      "requests": 177514,
+      "p50_ms_by_round": [
+        6.15,
+        6.39,
+        5.29
+      ],
+      "p95_ms_by_round": [
+        16.14,
+        16.74,
+        15.53
+      ],
+      "p99_ms_by_round": [
+        23.71,
+        24.6,
+        38.59
+      ],
+      "worst_round_p95_ms": 16.74,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
+    },
+    "partner-statistics": {
+      "requests": 177500,
+      "p50_ms_by_round": [
+        5.54,
+        5.77,
+        4.89
+      ],
+      "p95_ms_by_round": [
+        15.59,
+        16.01,
+        14.72
+      ],
+      "p99_ms_by_round": [
+        22.6,
+        23.15,
+        32.13
+      ],
+      "worst_round_p95_ms": 16.01,
+      "p95_budget_ms": 300,
+      "latency_budget_met": true
+    },
+    "payment-create": {
+      "requests": 177515,
+      "p50_ms_by_round": [
+        11.98,
+        11.63,
+        9.24
+      ],
+      "p95_ms_by_round": [
+        26.74,
+        25.04,
+        23.95
+      ],
+      "p99_ms_by_round": [
+        37.19,
+        34.52,
+        116.42
+      ],
+      "worst_round_p95_ms": 26.74,
+      "p95_budget_ms": 700,
+      "latency_budget_met": true
     }
+  },
+  "max_p95_ms": {
+    "admin-bookings": 18.83,
+    "admin-payments": 16.25,
+    "admin-statistics": 15.59,
+    "booking-cancel": 28.88,
+    "booking-create": 45.48,
+    "partner-bookings": 19.56,
+    "partner-payments": 16.74,
+    "partner-statistics": 16.01,
+    "payment-create": 26.74
+  },
+  "all_read_budgets_passed": true,
+  "all_write_budgets_passed": true,
+  "latency_budget_met": true,
+  "total_requests": 1597582,
+  "rps_by_round": [
+    1829.54,
+    1805.23,
+    1689.63
   ],
-  "interruption": "Original third round did not finish/write result; excluded. Replacement is a separate invocation with full warmup/measurement. Covering-index probe ran in the intervening gap and rolled back before replacement; no schema/config changes during recorded rounds. APK network download ran during replacement; no mobile app/build/test load ran.",
-  "dataset": "Retained synthetic booking/payment history; no cleanup or reset between segments; raw files record per-segment count deltas",
+  "total_errors": 0,
+  "total_warmup_errors": 0,
+  "passed": true,
   "rounds": [
     {
       "round": 1,
-      "requests": 20160,
-      "rps": 67.11,
-      "actual_elapsed_seconds": 300.385,
+      "requests": 548933,
+      "rps": 1829.54,
+      "actual_elapsed_seconds": 300.039,
       "error_count": 0,
       "errors": [],
       "warmup_error_count": 0,
       "latency_ms": {
         "admin-bookings": {
-          "count": 2238,
-          "p50": 167.18,
-          "p95": 377.67,
-          "p99": 512.52,
+          "count": 60993,
+          "p50": 7.22,
+          "p95": 17.47,
+          "p99": 24.65,
           "budget_ms": 300,
-          "fraction_within_budget": 0.868186,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.853537,
-            0.881573
+            0.999937,
+            1
           ]
         },
         "admin-payments": {
-          "count": 2240,
-          "p50": 163.04,
-          "p95": 390.0,
-          "p99": 498.98,
+          "count": 60994,
+          "p50": 5.81,
+          "p95": 15.66,
+          "p99": 22.85,
           "budget_ms": 300,
-          "fraction_within_budget": 0.862946,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.848082,
-            0.876568
+            0.999937,
+            1
           ]
         },
         "admin-statistics": {
-          "count": 2240,
-          "p50": 274.45,
-          "p95": 512.41,
-          "p99": 619.96,
+          "count": 60989,
+          "p50": 5.37,
+          "p95": 14.83,
+          "p99": 21.89,
           "budget_ms": 300,
-          "fraction_within_budget": 0.587946,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.56743,
-            0.608162
+            0.999937,
+            1
           ]
         },
         "booking-cancel": {
-          "count": 2240,
-          "p50": 141.77,
-          "p95": 353.42,
-          "p99": 465.34,
-          "budget_ms": 700,
-          "fraction_within_budget": 0.999554,
-          "within_budget_wilson95_iid": [
-            0.997475,
-            0.999921
-          ]
-        },
-        "booking-create": {
-          "count": 2240,
-          "p50": 160.78,
-          "p95": 386.95,
-          "p99": 497.47,
+          "count": 60993,
+          "p50": 13.15,
+          "p95": 28.88,
+          "p99": 39.18,
           "budget_ms": 700,
           "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.998288,
+            0.999937,
+            1
+          ]
+        },
+        "booking-create": {
+          "count": 60993,
+          "p50": 21.88,
+          "p95": 39.53,
+          "p99": 51.3,
+          "budget_ms": 700,
+          "fraction_within_budget": 1.0,
+          "within_budget_wilson95_iid": [
+            0.999937,
             1
           ]
         },
         "partner-bookings": {
-          "count": 2239,
-          "p50": 398.28,
-          "p95": 668.94,
-          "p99": 811.5,
+          "count": 60994,
+          "p50": 7.99,
+          "p95": 18.36,
+          "p99": 25.68,
           "budget_ms": 300,
-          "fraction_within_budget": 0.195176,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.179288,
-            0.212109
+            0.999937,
+            1
           ]
         },
         "partner-payments": {
-          "count": 2241,
-          "p50": 385.62,
-          "p95": 647.56,
-          "p99": 794.91,
+          "count": 60993,
+          "p50": 6.15,
+          "p95": 16.14,
+          "p99": 23.71,
           "budget_ms": 300,
-          "fraction_within_budget": 0.21419,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.197701,
-            0.231657
+            0.999937,
+            1
           ]
         },
         "partner-statistics": {
-          "count": 2242,
-          "p50": 668.3,
-          "p95": 991.03,
-          "p99": 1192.42,
+          "count": 60991,
+          "p50": 5.54,
+          "p95": 15.59,
+          "p99": 22.6,
           "budget_ms": 300,
-          "fraction_within_budget": 0.0,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.0,
-            0.00171
+            0.999937,
+            1
           ]
         },
         "payment-create": {
-          "count": 2240,
-          "p50": 140.15,
-          "p95": 365.3,
-          "p99": 512.6,
+          "count": 60993,
+          "p50": 11.98,
+          "p95": 26.74,
+          "p99": 37.19,
           "budget_ms": 700,
-          "fraction_within_budget": 0.999554,
+          "fraction_within_budget": 1.0,
           "within_budget_wilson95_iid": [
-            0.997475,
-            0.999921
+            0.999937,
+            1
           ]
         }
       },
       "metric_samples": [
         {
-          "hikaricp.connections.active": 3.0,
+          "hikaricp.connections.active": 4.0,
           "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 4.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 8.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 2.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.pending": 7.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.active": 4.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 2.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 1.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
@@ -405,7 +547,92 @@
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 4.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
@@ -414,139 +641,379 @@
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.active": 4.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
           "hikaricp.connections.max": 10.0
         }
       ],
-      "latency_budget_met": false
+      "latency_budget_met": true
     },
     {
       "round": 2,
-      "requests": 19005,
-      "rps": 63.31,
-      "actual_elapsed_seconds": 300.205,
+      "requests": 541666,
+      "rps": 1805.23,
+      "actual_elapsed_seconds": 300.054,
       "error_count": 0,
       "errors": [],
       "warmup_error_count": 0,
       "latency_ms": {
         "admin-bookings": {
-          "count": 2109,
-          "p50": 174.73,
-          "p95": 416.62,
-          "p99": 576.87,
+          "count": 60184,
+          "p50": 7.42,
+          "p95": 18.83,
+          "p99": 27.56,
           "budget_ms": 300,
-          "fraction_within_budget": 0.833096,
+          "fraction_within_budget": 0.999867,
           "within_budget_wilson95_iid": [
-            0.816579,
-            0.848402
+            0.999738,
+            0.999933
           ]
         },
         "admin-payments": {
-          "count": 2112,
-          "p50": 166.32,
-          "p95": 421.48,
-          "p99": 577.76,
+          "count": 60187,
+          "p50": 6.02,
+          "p95": 16.25,
+          "p99": 23.86,
           "budget_ms": 300,
-          "fraction_within_budget": 0.846117,
+          "fraction_within_budget": 0.999934,
           "within_budget_wilson95_iid": [
-            0.830101,
-            0.860877
+            0.999829,
+            0.999974
           ]
         },
         "admin-statistics": {
-          "count": 2109,
-          "p50": 288.34,
-          "p95": 571.5,
-          "p99": 826.47,
+          "count": 60180,
+          "p50": 5.74,
+          "p95": 15.59,
+          "p99": 23.46,
           "budget_ms": 300,
-          "fraction_within_budget": 0.540066,
+          "fraction_within_budget": 0.999983,
           "within_budget_wilson95_iid": [
-            0.518742,
-            0.561245
+            0.999906,
+            0.999997
           ]
         },
         "booking-cancel": {
-          "count": 2113,
-          "p50": 146.94,
-          "p95": 396.78,
-          "p99": 569.74,
+          "count": 60187,
+          "p50": 12.92,
+          "p95": 26.94,
+          "p99": 36.72,
           "budget_ms": 700,
-          "fraction_within_budget": 0.996214,
+          "fraction_within_budget": 0.999917,
           "within_budget_wilson95_iid": [
-            0.992547,
-            0.99808
+            0.999806,
+            0.999965
           ]
         },
         "booking-create": {
-          "count": 2113,
-          "p50": 160.45,
-          "p95": 403.79,
-          "p99": 575.67,
+          "count": 60187,
+          "p50": 22.3,
+          "p95": 41.17,
+          "p99": 53.69,
           "budget_ms": 700,
-          "fraction_within_budget": 0.998107,
+          "fraction_within_budget": 0.999801,
           "within_budget_wilson95_iid": [
-            0.995142,
-            0.999264
+            0.999652,
+            0.999886
           ]
         },
         "partner-bookings": {
-          "count": 2111,
-          "p50": 417.62,
-          "p95": 750.88,
-          "p99": 987.78,
+          "count": 60185,
+          "p50": 8.2,
+          "p95": 19.56,
+          "p99": 28.14,
           "budget_ms": 300,
-          "fraction_within_budget": 0.162482,
+          "fraction_within_budget": 0.999917,
           "within_budget_wilson95_iid": [
-            0.147361,
-            0.178829
+            0.999806,
+            0.999965
           ]
         },
         "partner-payments": {
-          "count": 2115,
-          "p50": 397.65,
-          "p95": 718.03,
-          "p99": 964.81,
+          "count": 60187,
+          "p50": 6.39,
+          "p95": 16.74,
+          "p99": 24.6,
           "budget_ms": 300,
-          "fraction_within_budget": 0.181087,
+          "fraction_within_budget": 0.99995,
           "within_budget_wilson95_iid": [
-            0.165259,
-            0.198073
+            0.999853,
+            0.999983
           ]
         },
         "partner-statistics": {
-          "count": 2110,
-          "p50": 695.21,
-          "p95": 1091.3,
-          "p99": 1414.86,
+          "count": 60182,
+          "p50": 5.77,
+          "p95": 16.01,
+          "p99": 23.15,
           "budget_ms": 300,
-          "fraction_within_budget": 0.0,
+          "fraction_within_budget": 0.99995,
           "within_budget_wilson95_iid": [
-            0,
-            0.001817
+            0.999853,
+            0.999983
           ]
         },
         "payment-create": {
-          "count": 2113,
-          "p50": 152.76,
-          "p95": 394.6,
-          "p99": 538.87,
+          "count": 60187,
+          "p50": 11.63,
+          "p95": 25.04,
+          "p99": 34.52,
           "budget_ms": 700,
-          "fraction_within_budget": 0.996687,
+          "fraction_within_budget": 0.9999,
           "within_budget_wilson95_iid": [
-            0.993177,
-            0.998394
+            0.999783,
+            0.999954
           ]
         }
       },
       "metric_samples": [
         {
-          "hikaricp.connections.active": 0.0,
+          "hikaricp.connections.active": 4.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 4.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 4.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
           "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
@@ -556,394 +1023,404 @@
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 2.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 4.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 8.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 8.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.pending": 1.0,
           "hikaricp.connections.max": 10.0
         },
         {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         }
       ],
-      "latency_budget_met": false
+      "latency_budget_met": true
     },
     {
       "round": 3,
-      "requests": 18560,
-      "rps": 61.77,
-      "actual_elapsed_seconds": 300.484,
+      "requests": 506983,
+      "rps": 1689.63,
+      "actual_elapsed_seconds": 300.056,
       "error_count": 0,
       "errors": [],
       "warmup_error_count": 0,
       "latency_ms": {
         "admin-bookings": {
-          "count": 2061,
-          "p50": 171.42,
-          "p95": 438.05,
-          "p99": 608.65,
+          "count": 56328,
+          "p50": 6.26,
+          "p95": 17.99,
+          "p99": 53.4,
           "budget_ms": 300,
-          "fraction_within_budget": 0.809316,
+          "fraction_within_budget": 0.999059,
           "within_budget_wilson95_iid": [
-            0.791786,
-            0.825694
+            0.99877,
+            0.999281
           ]
         },
         "admin-payments": {
-          "count": 2062,
-          "p50": 167.15,
-          "p95": 438.15,
-          "p99": 609.53,
+          "count": 56332,
+          "p50": 4.9,
+          "p95": 15.1,
+          "p99": 40.14,
           "budget_ms": 300,
-          "fraction_within_budget": 0.822017,
+          "fraction_within_budget": 0.999272,
           "within_budget_wilson95_iid": [
-            0.804914,
-            0.837924
+            0.999013,
+            0.999463
           ]
         },
         "admin-statistics": {
-          "count": 2061,
-          "p50": 285.62,
-          "p95": 588.27,
-          "p99": 732.73,
+          "count": 56327,
+          "p50": 5.0,
+          "p95": 14.69,
+          "p99": 27.9,
           "budget_ms": 300,
-          "fraction_within_budget": 0.538574,
+          "fraction_within_budget": 0.999592,
           "within_budget_wilson95_iid": [
-            0.517,
-            0.560004
+            0.999387,
+            0.999728
           ]
         },
         "booking-cancel": {
-          "count": 2062,
-          "p50": 142.05,
-          "p95": 411.54,
-          "p99": 584.01,
+          "count": 56335,
+          "p50": 10.05,
+          "p95": 25.23,
+          "p99": 118.45,
           "budget_ms": 700,
-          "fraction_within_budget": 0.996605,
+          "fraction_within_budget": 0.999325,
           "within_budget_wilson95_iid": [
-            0.993009,
-            0.998355
+            0.999074,
+            0.999508
           ]
         },
         "booking-create": {
-          "count": 2062,
-          "p50": 158.79,
-          "p95": 410.46,
-          "p99": 600.3,
+          "count": 56335,
+          "p50": 20.05,
+          "p95": 45.48,
+          "p99": 228.47,
           "budget_ms": 700,
-          "fraction_within_budget": 0.993695,
+          "fraction_within_budget": 0.998402,
           "within_budget_wilson95_iid": [
-            0.989243,
-            0.996312
+            0.998037,
+            0.9987
           ]
         },
         "partner-bookings": {
-          "count": 2062,
-          "p50": 434.1,
-          "p95": 778.53,
-          "p99": 932.26,
+          "count": 56330,
+          "p50": 6.71,
+          "p95": 18.45,
+          "p99": 59.88,
           "budget_ms": 300,
-          "fraction_within_budget": 0.190592,
+          "fraction_within_budget": 0.999112,
           "within_budget_wilson95_iid": [
-            0.17422,
-            0.208114
+            0.99883,
+            0.999327
           ]
         },
         "partner-payments": {
-          "count": 2064,
-          "p50": 426.61,
-          "p95": 755.3,
-          "p99": 948.77,
+          "count": 56334,
+          "p50": 5.29,
+          "p95": 15.53,
+          "p99": 38.59,
           "budget_ms": 300,
-          "fraction_within_budget": 0.202035,
+          "fraction_within_budget": 0.999112,
           "within_budget_wilson95_iid": [
-            0.185274,
-            0.219903
+            0.99883,
+            0.999327
           ]
         },
         "partner-statistics": {
-          "count": 2064,
-          "p50": 727.78,
-          "p95": 1178.82,
-          "p99": 1433.67,
+          "count": 56327,
+          "p50": 4.89,
+          "p95": 14.72,
+          "p99": 32.13,
           "budget_ms": 300,
-          "fraction_within_budget": 0.0,
+          "fraction_within_budget": 0.999095,
           "within_budget_wilson95_iid": [
-            0,
-            0.001858
+            0.99881,
+            0.999311
           ]
         },
         "payment-create": {
-          "count": 2062,
-          "p50": 147.14,
-          "p95": 402.65,
-          "p99": 570.55,
+          "count": 56335,
+          "p50": 9.24,
+          "p95": 23.95,
+          "p99": 116.42,
           "budget_ms": 700,
-          "fraction_within_budget": 0.997575,
+          "fraction_within_budget": 0.999272,
           "within_budget_wilson95_iid": [
-            0.994336,
-            0.998964
+            0.999013,
+            0.999463
           ]
         }
       },
       "metric_samples": [
         {
-          "hikaricp.connections.active": 2.0,
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 5.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 4.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 7.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 1.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 9.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 9.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 4.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 8.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 2.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
           "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
@@ -954,267 +1431,62 @@
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
           "hikaricp.connections.pending": 9.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 6.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
+          "hikaricp.connections.pending": 7.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 7.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
+          "hikaricp.connections.pending": 5.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 10.0,
+          "hikaricp.connections.pending": 3.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 7.0,
+          "hikaricp.connections.pending": 0.0,
+          "hikaricp.connections.max": 10.0
+        },
+        {
+          "hikaricp.connections.active": 6.0,
+          "hikaricp.connections.pending": 0.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 3.0,
           "hikaricp.connections.max": 10.0
         },
         {
           "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 8.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 10.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 10.0,
-          "hikaricp.connections.pending": 9.0,
-          "hikaricp.connections.max": 10.0
-        },
-        {
-          "hikaricp.connections.active": 9.0,
-          "hikaricp.connections.pending": 11.0,
+          "hikaricp.connections.pending": 4.0,
           "hikaricp.connections.max": 10.0
         },
         {
@@ -1223,25 +1495,7 @@
           "hikaricp.connections.max": 10.0
         }
       ],
-      "latency_budget_met": false
+      "latency_budget_met": true
     }
-  ],
-  "total_requests": 57725,
-  "total_errors": 0,
-  "total_warmup_errors": 0,
-  "passed": false,
-  "max_p95_ms": {
-    "admin-bookings": 438.05,
-    "admin-payments": 438.15,
-    "admin-statistics": 588.27,
-    "booking-cancel": 411.54,
-    "booking-create": 410.46,
-    "partner-bookings": 778.53,
-    "partner-payments": 755.3,
-    "partner-statistics": 1178.82,
-    "payment-create": 402.65
-  },
-  "all_write_budgets_passed": true,
-  "unmeasured_gap_retained_bookings": 1525,
-  "unmeasured_gap_note": "Interrupted original third round retained1525synthetic bookings between segment final109928and replacement initial111453; not deleted, no latency samples from this partial round used."
+  ]
 }

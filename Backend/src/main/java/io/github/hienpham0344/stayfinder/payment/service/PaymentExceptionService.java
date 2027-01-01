@@ -1,5 +1,6 @@
 package io.github.hienpham0344.stayfinder.payment.service;
 
+import io.github.hienpham0344.stayfinder.common.enums.PaymentStatus;
 import io.github.hienpham0344.stayfinder.common.exception.BusinessException;
 import io.github.hienpham0344.stayfinder.common.exception.ErrorCode;
 import io.github.hienpham0344.stayfinder.common.validation.Paging;
@@ -7,12 +8,14 @@ import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseCommands.*;
 import io.github.hienpham0344.stayfinder.payment.dto.PaymentCaseViews.*;
 import io.github.hienpham0344.stayfinder.payment.entity.*;
 import io.github.hienpham0344.stayfinder.payment.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
@@ -25,13 +28,21 @@ public class PaymentExceptionService {
     private final PaymentTransferReconciliationRepository projections;
     private final PaymentRefundRepository refunds;
     private final PaymentCaseEventRepository events;
+    private final PaymentRepository payments;
     private final Clock clock;
 
     public PaymentExceptionService(PaymentAnomalyRepository anomalies, PaymentIncomingTransferRepository transfers,
                                    PaymentTransferReconciliationRepository projections, PaymentRefundRepository refunds,
                                    PaymentCaseEventRepository events, Clock clock) {
+        this(anomalies, transfers, projections, refunds, events, null, clock);
+    }
+
+    @Autowired
+    public PaymentExceptionService(PaymentAnomalyRepository anomalies, PaymentIncomingTransferRepository transfers,
+                                   PaymentTransferReconciliationRepository projections, PaymentRefundRepository refunds,
+                                   PaymentCaseEventRepository events, PaymentRepository payments, Clock clock) {
         this.anomalies = anomalies; this.transfers = transfers; this.projections = projections;
-        this.refunds = refunds; this.events = events; this.clock = clock;
+        this.refunds = refunds; this.events = events; this.payments = payments; this.clock = clock;
     }
 
     // ---- queries ----
@@ -45,8 +56,8 @@ public class PaymentExceptionService {
         PaymentAnomaly a = anomalies.findById(anomalyId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         TransferView transfer = a.getTransferId() == null ? null : transferView(a.getTransferId());
         RefundView refund = refunds.findByAnomalyId(a.getId()).map(this::view).orElse(null);
-        return new CaseDetail(view(a), transfer, refund,
-                events.findByAnomalyIdOrderByCreatedAtDescIdDesc(a.getId()).stream().map(this::view).toList());
+        List<PaymentCaseEvent> caseEvents = events.findTop200ByAnomalyIdOrderByCreatedAtDescIdDesc(a.getId());
+        return new CaseDetail(view(a), transfer, refund, caseEvents.stream().map(this::view).toList());
     }
 
     @Transactional(readOnly = true)
@@ -76,10 +87,14 @@ public class PaymentExceptionService {
         try {
             String hash = hash("CREATE_REFUND", anomalyId, actorId, cmd.expectedVersion(), cmd.note(), cmd.evidenceReference());
             validateCommand(actorId, cmd.requestId(), cmd.note());
+            PaymentAnomaly a = anomalies.findForUpdate(anomalyId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
             PaymentCaseEvent replay = replay(cmd.requestId(), hash);
             if (replay != null) return refunds.findById(replay.getRefundId()).map(this::view).orElseThrow();
-            PaymentAnomaly a = lockCase(anomalyId, cmd.expectedVersion());
+            requireExpectedVersion(a, cmd.expectedVersion());
             if (!PaymentAnomaly.OPEN.equals(a.getCaseStatus()) || a.getRefundDueAmount() == null
+                    || a.getRefundDueAmount().signum() <= 0
+                    || hasIdentityConflict(a)
                     || refunds.findByAnomalyId(a.getId()).isPresent()) {
                 throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE);
             }
@@ -106,12 +121,13 @@ public class PaymentExceptionService {
             if (reference.isEmpty() || reference.length() > 128) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
             validateCommand(actorId, cmd.requestId(), cmd.note());
             String hash = hash("COMPLETE_REFUND", refundId, actorId, cmd.expectedVersion(), reference, cmd.note(), cmd.evidenceReference());
-            PaymentCaseEvent replay = replay(cmd.requestId(), hash);
-            if (replay != null) return refunds.findById(refundId).map(this::view).orElseThrow();
             PaymentRefund r = refunds.findById(refundId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
             PaymentAnomaly a = anomalies.findForUpdate(r.getAnomalyId()).orElseThrow();
+            PaymentCaseEvent replay = replay(cmd.requestId(), hash);
+            if (replay != null) return view(r);
             if (r.getVersion() != cmd.expectedVersion()) throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
-            if (!PaymentRefund.PENDING.equals(r.getStatus()) || !PaymentAnomaly.REFUND_PENDING.equals(a.getCaseStatus())) {
+            if (!PaymentRefund.PENDING.equals(r.getStatus()) || !PaymentAnomaly.REFUND_PENDING.equals(a.getCaseStatus())
+                    || hasIdentityConflict(a)) {
                 throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE);
             }
             if (refunds.existsByRefundReference(reference)) throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
@@ -121,6 +137,7 @@ public class PaymentExceptionService {
             a.setCaseStatus(PaymentAnomaly.REFUNDED);
             anomalies.saveAndFlush(a);
             r = refunds.saveAndFlush(r);
+            markPaymentRefundedIfComplete(a, r);
             event(a, r.getId(), actorId, "REFUND_COMPLETED", previous, a.getCaseStatus(), cmd.note(),
                     cmd.evidenceReference(), null, null, cmd.requestId(), hash);
             return view(r);
@@ -129,13 +146,32 @@ public class PaymentExceptionService {
         }
     }
 
+    private void markPaymentRefundedIfComplete(PaymentAnomaly a, PaymentRefund completedRefund) {
+        if (payments == null || a.getPaymentId() == null) return;
+        payments.findForUpdate(a.getPaymentId()).ifPresent(payment -> {
+            BigDecimal sum = refunds.sumSucceededByPaymentId(a.getPaymentId());
+            BigDecimal totalRefunded = (sum == null || sum.signum() <= 0) ? completedRefund.getAmount() : sum;
+            if (payment.getAmount() != null && totalRefunded != null
+                    && totalRefunded.compareTo(payment.getAmount()) >= 0
+                    && payment.getStatus() == PaymentStatus.SUCCESS) {
+                payment.setStatus(PaymentStatus.REFUNDED);
+                payments.saveAndFlush(payment);
+            }
+        });
+    }
+
+    private boolean hasIdentityConflict(PaymentAnomaly a) {
+        if (PaymentCaseReason.IDENTITY_CONFLICT.equals(a.getCaseReason())) return true;
+        if (a.getTransferId() == null) return false;
+        return projections.findById(a.getTransferId())
+                .map(PaymentTransferReconciliation::isIdentityConflict).orElse(false);
+    }
+
     private CaseView doAct(UUID anomalyId, UUID actorId, CaseActionCommand cmd) {
         if (cmd.action() == null) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         validateCommand(actorId, cmd.requestId(), cmd.note());
         String hash = hash(cmd.action().name(), anomalyId, actorId, cmd.expectedVersion(), cmd.note(),
                 cmd.evidenceReference(), cmd.relatedTransferId());
-        PaymentCaseEvent replay = replay(cmd.requestId(), hash);
-        if (replay != null) return view(anomalies.findById(anomalyId).orElseThrow());
         PaymentAnomaly a;
         if (cmd.action() == CaseAction.LINK_DUPLICATE) {
             UUID own = anomalies.findById(anomalyId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND))
@@ -145,7 +181,10 @@ public class PaymentExceptionService {
             // canonical order: projections by ascending UUID, then the case row
             List<PaymentTransferReconciliation> locked = projections.lockAllOrdered(List.of(own, original));
             if (locked.size() != 2) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
-            a = lockCase(anomalyId, cmd.expectedVersion());
+            a = anomalies.findForUpdate(anomalyId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+            PaymentCaseEvent replay = replay(cmd.requestId(), hash);
+            if (replay != null) return view(a);
+            requireExpectedVersion(a, cmd.expectedVersion());
             requireOpen(a);
             PaymentTransferReconciliation dup = locked.stream().filter(p -> p.getTransferId().equals(own)).findFirst().orElseThrow();
             PaymentTransferReconciliation orig = locked.stream().filter(p -> p.getTransferId().equals(original)).findFirst().orElseThrow();
@@ -169,10 +208,25 @@ public class PaymentExceptionService {
             projections.saveAndFlush(dup);
             return finish(a, actorId, cmd, hash, PaymentAnomaly.RESOLVED_MANUAL, "LINK_DUPLICATE", original);
         }
-        a = lockCase(anomalyId, cmd.expectedVersion());
+        a = anomalies.findForUpdate(anomalyId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        PaymentCaseEvent replay = replay(cmd.requestId(), hash);
+        if (replay != null) return view(a);
+        requireExpectedVersion(a, cmd.expectedVersion());
         requireOpen(a);
         return switch (cmd.action()) {
-            case DISMISS -> finish(a, actorId, cmd, hash, PaymentAnomaly.DISMISSED, "DISMISS", null);
+            case DISMISS -> {
+                if (a.getRefundDueAmount() != null && a.getRefundDueAmount().signum() > 0) {
+                    boolean alreadyRefunded = refunds.findByAnomalyId(a.getId())
+                            .filter(r -> PaymentRefund.SUCCEEDED.equals(r.getStatus())
+                                    && r.getAmount() != null && r.getAmount().compareTo(a.getRefundDueAmount()) >= 0)
+                            .isPresent();
+                    if (!alreadyRefunded) {
+                        throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE,
+                                "Cannot dismiss a case with an unresolved refund obligation");
+                    }
+                }
+                yield finish(a, actorId, cmd, hash, PaymentAnomaly.DISMISSED, "DISMISS", null);
+            }
             case RESOLVE_MANUAL -> {
                 if (cmd.evidenceReference() == null || cmd.evidenceReference().isBlank()) {
                     throw new BusinessException(ErrorCode.VALIDATION_ERROR);
@@ -194,15 +248,15 @@ public class PaymentExceptionService {
     }
 
     private void requireOpen(PaymentAnomaly a) {
-        if (a.getTransferId() == null || !PaymentAnomaly.OPEN.equals(a.getCaseStatus())) {
+        if (a.getCaseReason() == null || !PaymentAnomaly.OPEN.equals(a.getCaseStatus())) {
             throw new BusinessException(ErrorCode.PAYMENT_CASE_INVALID_STATE);
         }
     }
 
-    private PaymentAnomaly lockCase(UUID id, long expectedVersion) {
-        PaymentAnomaly a = anomalies.findForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (a.getVersion() == null || a.getVersion() != expectedVersion) throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
-        return a;
+    private void requireExpectedVersion(PaymentAnomaly a, long expectedVersion) {
+        if (a.getVersion() == null || a.getVersion() != expectedVersion) {
+            throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
+        }
     }
 
     private void validateCommand(UUID actorId, UUID requestId, String note) {
@@ -240,16 +294,22 @@ public class PaymentExceptionService {
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
     private CaseView view(PaymentAnomaly a) {
+        String reason = a.getCaseReason() != null ? a.getCaseReason() : a.getReason();
         return new CaseView(a.getId(), a.getTransferId(), a.getPaymentId(), a.getBookingId(), a.getTransactionId(),
-                a.getCaseReason(), a.getCaseStatus(), a.getAmount(), a.getRefundDueAmount(),
+                reason, a.getCaseStatus(), a.getAmount(), a.getRefundDueAmount(),
                 a.getVersion() == null ? 0 : a.getVersion(), a.getCreatedAt());
     }
 
     private TransferView transferView(UUID id) {
-        return view(transfers.findById(id).orElseThrow(), projections.findById(id).orElseThrow());
+        return view(transfers.findById(id).orElseThrow(), projections.findById(id).orElse(null));
     }
 
     private TransferView view(PaymentIncomingTransfer t, PaymentTransferReconciliation r) {
+        if (r == null) {
+            return new TransferView(t.getId(), t.getProvider(), t.getProviderScope(), t.getProviderTxId(), t.getPaymentCode(),
+                    t.getReferenceCode(), t.getAmount(), t.getOccurredAt(), t.getSource(), t.getCreatedAt(), "OBSERVED_ONLY",
+                    false, null, BigDecimal.ZERO, null, 0);
+        }
         return new TransferView(t.getId(), t.getProvider(), t.getProviderScope(), t.getProviderTxId(), t.getPaymentCode(),
                 t.getReferenceCode(), t.getAmount(), t.getOccurredAt(), t.getSource(), t.getCreatedAt(), r.getDisposition(),
                 r.isIdentityConflict(), r.getMatchedPaymentId(), r.getAppliedAmount(), r.getDuplicateOf(), r.getAttemptCount());

@@ -19,12 +19,19 @@ public interface PaymentAnomalyRepository extends JpaRepository<PaymentAnomaly,U
 
     Optional<PaymentAnomaly> findByTransferId(UUID transferId);
 
+    Optional<PaymentAnomaly> findByTransferIdAndCaseReason(UUID transferId, String caseReason);
+
+    Optional<PaymentAnomaly> findByBookingIdAndPaymentIdAndCaseReason(UUID bookingId, UUID paymentId, String caseReason);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from PaymentAnomaly a where a.id=:id")
     Optional<PaymentAnomaly> findForUpdate(@Param("id") UUID id);
 
-    @Query("select a from PaymentAnomaly a where a.transferId is not null and (:status is null or a.caseStatus=:status) "
-            + "and (:reason is null or a.caseReason=:reason) and (:bookingId is null or a.bookingId=:bookingId)")
+    @Query("select a from PaymentAnomaly a left join PaymentIncomingTransfer t on t.id = a.transferId "
+            + "left join PaymentTransferReconciliation r on r.transferId = t.id "
+            + "where (:status is null or a.caseStatus=:status) "
+            + "and (:reason is null or a.caseReason=:reason or (a.caseReason is null and a.reason=:reason)) "
+            + "and (:bookingId is null or a.bookingId=:bookingId)")
     Page<PaymentAnomaly> searchCases(@Param("status") String status,@Param("reason") String reason,
                                      @Param("bookingId") UUID bookingId,Pageable pageable);
 }

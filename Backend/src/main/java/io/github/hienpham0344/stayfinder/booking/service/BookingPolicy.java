@@ -33,4 +33,7 @@ public class BookingPolicy {
         ZonedDateTime current = now().atZone(zone);
         return current.toLocalTime().isBefore(checkoutTime) ? current.toLocalDate().minusDays(1) : current.toLocalDate();
     }
+    public Instant completionCutoff(LocalDate checkOutDate) {
+        return ZonedDateTime.of(checkOutDate, checkoutTime, zone).toInstant();
+    }
 }

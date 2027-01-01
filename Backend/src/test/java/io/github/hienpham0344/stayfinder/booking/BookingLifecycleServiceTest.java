@@ -52,12 +52,28 @@ class BookingLifecycleServiceTest {
         assertFalse(service.complete(b.getId()));assertEquals(BookingStatus.CONFIRMED,b.getStatus());verifyNoInteractions(rewards);
         b.setCompletionDeferredUntil(now);assertTrue(service.complete(b.getId()));
     }
-    @Test void deferralIsBoundedTo24Hours() {
+    @Test void deferralIsBoundedTo24HoursPastOriginalCheckoutCutoffAndChecksLeaseToken() {
         Booking b=booking(BookingStatus.CONFIRMED);UUID actor=UUID.randomUUID();
+        BookingDetail d=new BookingDetail();d.setCheckOutDate(LocalDate.of(2030,6,1));
+        when(details.findByBookingId(b.getId())).thenReturn(List.of(d));
         assertThrows(RuntimeException.class,()->service.deferCompletion(b.getId(),actor,now.plus(Duration.ofHours(25)),"late"));
         when(bookings.save(b)).thenReturn(b);
         service.deferCompletion(b.getId(),actor,now.plus(Duration.ofHours(2)),"guest extended");
         assertEquals(now.plus(Duration.ofHours(2)),b.getCompletionDeferredUntil());assertEquals(actor,b.getCompletionDeferredBy());
+
+        // Rolling deferral 23h later must NOT extend past originalCheckoutCutoff (2030-06-01T05:00Z) + 24h = 2030-06-02T05:00Z
+        Instant later = now.plus(Duration.ofHours(23));
+        BookingLifecycleService laterService = new BookingLifecycleService(bookings, details, payments, rewards,
+                new BookingPolicy(Clock.fixed(later, ZoneOffset.UTC), 15, "Asia/Ho_Chi_Minh", "12:00"),
+                mock(io.github.hienpham0344.stayfinder.promotion.service.BookingPromotions.class));
+        assertThrows(RuntimeException.class, () -> laterService.deferCompletion(
+                b.getId(), actor, later.plus(Duration.ofHours(2)), "rolling infinite deferral attempt"));
+
+        // Mismatched worker lease claimToken must abort expire/complete without mutating state
+        Booking leased = booking(BookingStatus.PENDING);
+        leased.setExpiresAt(now);
+        assertFalse(service.expire(leased.getId(), UUID.randomUUID()));
+        assertEquals(BookingStatus.PENDING, leased.getStatus());
     }
     private Payment pay(PaymentStatus s,UUID id) { Payment p=new Payment();p.setId(id);p.setStatus(s);p.setAmount(BigDecimal.TEN);return p; }
     private Booking booking(BookingStatus status) {

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise the running local demo using real HTTP APIs and official SePay sandbox.
+"""Exercise the running local demo using real HTTP APIs and SePay sandbox / local simulator.
 
-Run after `bash dev.sh --no-open`. Creates isolated QA accounts/data; never resets
-the demo database. Credentials stay in the ignored, mode-0600 qa-roles.json.
-The completed review booking and opening points are explicitly synthetic fixtures.
+Run after `bash dev.sh --no-open` (or `bash dev.sh --offline-sepay --no-open`).
+Creates isolated QA accounts/data; never resets the demo database. Credentials stay
+in the ignored, mode-0600 qa-roles.json.
 """
 import contextlib
 import datetime as dt
@@ -23,10 +23,15 @@ import uuid
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME = ROOT / ".local/stayfinder"
-API = "http://127.0.0.1:49517"
+RUNTIME = Path(os.environ.get("STAYFINDER_QA_RUNTIME_DIR", str(ROOT / ".local/stayfinder")))
+PG_PORT = os.environ.get("STAYFINDER_QA_PGPORT", "49516")
+API = os.environ.get("STAYFINDER_QA_API_URL", "http://127.0.0.1:49517").rstrip("/")
+OTA_MOCK_PORTS = tuple(
+    int(part.strip()) for part in os.environ.get("STAYFINDER_QA_OTA_PORTS", "8091,8092").split(",") if part.strip()
+)
 PRIVATE = RUNTIME / "qa-roles.json"
 REPORT = RUNTIME / "qa-three-roles-report.json"
+OK_QUOTE_STATUSES = {"AVAILABLE", "OK"}
 
 
 class Failure(RuntimeError):
@@ -71,22 +76,43 @@ class Check:
     def __init__(self):
         self.run_id = uuid.uuid4().hex[:12]
         self.private = {"runId": self.run_id, "api": API, "accounts": {}, "ids": {}}
-        self.report = {"runId": self.run_id, "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
-                       "target": "local stayfinder_demo :49516 / backend :49517",
-                       "paymentProvider": "official SePay sandbox", "cases": [],
-                       "fixtures": ["QA admin bootstrap", "2000 QA opening reward points", "separate completed booking for review"],
-                       "notCovered": ["native Android/iOS", "webhook signatures/races and lifecycle clock: integration suite", "browser interaction: separate UI check"]}
+        self.report = {
+            "runId": self.run_id,
+            "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "target": f"local stayfinder_demo :{PG_PORT} / backend {API}",
+            "paymentProvider": "SePay sandbox / local signed webhook",
+            "cases": [],
+            "fixtures": ["QA admin bootstrap", "separate completed booking for review & earned points"],
+            "notCovered": [
+                "native Android/iOS",
+                "webhook signatures/races and lifecycle clock: integration suite",
+                "browser interaction: separate UI check",
+            ],
+        }
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         self.dev = module("stayfinder_qa_dev", "dev.py")
         self.sepay = module("stayfinder_qa_sepay", "dev-sepay.py")
         java, postgres, node, _ = self.dev.toolchain()
         self.env = self.dev.local_environment(java, postgres, node)
+        self.env["PGPORT"] = PG_PORT
         require((RUNTIME / "credentials.json").is_file(), "Start dev.sh before QA; local credentials are absent")
-        self.env["PGPASSWORD"] = self.dev.credentials()["database"]
+        creds = json.loads((RUNTIME / "credentials.json").read_text())
+        self.env["PGPASSWORD"] = creds["database"]
+        self.env["SEPAY_WEBHOOK_SECRET"] = creds["webhook"]
+        runtime_mode_file = RUNTIME / "runtime-mode.json"
+        if runtime_mode_file.is_file():
+            runtime_meta = json.loads(runtime_mode_file.read_text())
+            self.env["DEV_PAYMENT_MODE"] = runtime_meta.get("paymentMode", "official")
+            self.env["SEPAY_BANK_ACCOUNT_NUMBER"] = runtime_meta.get("bankAccount", "STAYFINDER001")
+            self.env["SEPAY_BANK_CODE"] = runtime_meta.get("bankCode", "MB")
+            self.env["DEV_API_URL"] = runtime_meta.get("localApiUrl", API)
+            self.report["paymentProvider"] = (
+                "official SePay sandbox" if self.env["DEV_PAYMENT_MODE"] == "official" else "local signed SePay simulator"
+            )
         self.psql = str(postgres.parent / "psql")
-        require(self.env["PGHOST"] == "127.0.0.1" and self.env["PGPORT"] == "49516"
+        require(self.env["PGHOST"] == "127.0.0.1" and self.env["PGPORT"] == PG_PORT
                 and self.env["PGDATABASE"] == "stayfinder_demo", "Refusing non-demo database target")
-        require(self.sql("select current_database() || '|' || inet_server_port()") == "stayfinder_demo|49516",
+        require(self.sql("select current_database() || '|' || inet_server_port()") == f"stayfinder_demo|{PG_PORT}",
                 "Database identity differs from the dedicated local demo")
         self.today = dt.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
         self.save()
@@ -103,6 +129,16 @@ class Check:
             raise Failure("Local database command could not complete") from None
         require(result.returncode == 0, "Local database assertion or QA fixture failed; raw SQL diagnostics suppressed")
         return result.stdout.strip()
+
+    def probe_ota_mocks_running(self):
+        for port in OTA_MOCK_PORTS:
+            try:
+                with self.http.open(f"http://127.0.0.1:{port}/actuator/health", timeout=2) as resp:
+                    if resp.status == 200:
+                        return True
+            except (urllib.error.URLError, TimeoutError, OSError):
+                continue
+        return False
 
     def api(self, method, path, account=None, body=None, expected=200, token=None):
         require(path.startswith("/api/") or path == "/actuator/health", "Refusing non-API path")
@@ -201,49 +237,84 @@ class Check:
     def promotion(self):
         return next(row for row in self.rows("/api/partner/promotions", "partnerA") if row["id"] == self.private["ids"]["promotion"])
 
-    def check_demo_logins(self):
+    def check_demo_logins_and_seeded_loyalty(self):
         roles = ("customer", "partner", "admin")
         emails = {role: role + ".demo@stayfinder.local" for role in roles}
         seeded = self.sql("select count(*) from users where lower(btrim(email)) in ("
                           + ",".join(literal(email) for email in emails.values()) + ")")
         if seeded == "0":
             return
-        with self.case("seeded demo accounts can log in"):
+        with self.case("seeded demo accounts can log in and customer has earned loyalty ledger") as row:
             require(seeded == str(len(roles)), "Demo accounts are only partially seeded")
+            tokens = {}
             for role, email in emails.items():
                 auth = self.api("POST", "/api/auth/login", body={"email": email, "password": "StayFinder@2026"})
                 require(auth.get("token") and auth["user"]["role"] == role.upper(),
                         f"Seeded {role} login returned the wrong role or no token")
+                tokens[role] = auth["token"]
+            reward_acc = self.api("GET", "/api/rewards/account", token=tokens["customer"])
+            earned_seeded = self.sql(
+                "select coalesce(sum(delta), 0) from reward_ledger l join users u on u.id = l.user_id "
+                "where lower(btrim(u.email)) = 'customer.demo@stayfinder.local' and l.source_type = 'COMPLETED'"
+            )
+            require(int(earned_seeded) >= 2000, "Demo customer lacks seeded 2,000 earned COMPLETED loyalty points")
+            require(isinstance(reward_acc.get("points"), int) and reward_acc["points"] >= 0,
+                    "Demo customer reward account endpoint returned invalid balance")
+            row["demoCustomerPoints"] = reward_acc["points"]
 
     def check_discovery_endpoints(self, stay, room):
         check_in = self.today + dt.timedelta(days=30)
         check_out = check_in + dt.timedelta(days=2)
+        nights = (check_out - check_in).days
         dates = {"checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "guests": 2}
-        with self.case("price comparison returns all providers for an available QA room") as row:
+        mocks_running = self.probe_ota_mocks_running()
+        with self.case("price comparison verifies live OTA quotes and numerical bestValue integrity") as row:
             query = urllib.parse.urlencode({**dates, "roomId": room, "rooms": 1})
             result = self.api("GET", f"/api/accommodations/{stay}/price-comparison?{query}")
-            expected = {"accommodationId": stay, "roomId": room, "rooms": 1, "guests": 2,
-                        "nights": (check_out - check_in).days}
+            expected = {"accommodationId": stay, "roomId": room, "rooms": 1, "guests": 2, "nights": nights}
             require(isinstance(result, dict) and all(result.get(key) == value for key, value in expected.items()),
                     "Price comparison trip differs")
             quotes = result.get("quotes")
             require(isinstance(quotes, list) and len(quotes) == 3 and all(isinstance(quote, dict) for quote in quotes)
                     and {quote.get("provider") for quote in quotes} == {"STAYFINDER", "BOOKING", "AGODA"},
                     "Price comparison providers differ")
-            statuses = {"AVAILABLE", "UNAVAILABLE", "TIMEOUT", "PROVIDER_ERROR"}
+            valid_statuses = OK_QUOTE_STATUSES | {"UNAVAILABLE", "TIMEOUT", "PROVIDER_ERROR"}
+            ok_quotes = []
+            ota_ok_count = 0
             for quote in quotes:
                 provider, status = quote["provider"], quote.get("status")
-                require(status in statuses, f"Unexpected quote status for {provider}")
+                require(status in valid_statuses, f"Unexpected quote status for {provider}")
                 if provider == "STAYFINDER":
-                    require(status == "AVAILABLE", "StayFinder quote is unavailable")
-                if status == "AVAILABLE":
+                    require(status in OK_QUOTE_STATUSES, "StayFinder quote is unavailable")
+                if status in OK_QUOTE_STATUSES:
+                    ok_quotes.append(quote)
+                    if provider in ("BOOKING", "AGODA"):
+                        ota_ok_count += 1
                     total = quote.get("totalPrice")
+                    nightly = quote.get("pricePerNight")
+                    taxes = quote.get("taxesAndFees", 0)
                     require(quote.get("currency") == "VND" and type(total) in (int, float) and total > 0,
                             f"Invalid price or currency for {provider}")
-                    if provider != "STAYFINDER":
-                        require(all(type(quote.get(key)) in (int, float) and quote[key] >= 0
-                                    for key in ("pricePerNight", "taxesAndFees")), f"Invalid price breakdown for {provider}")
+                    require(all(type(val) in (int, float) and val >= 0 for val in (nightly, taxes)),
+                            f"Invalid price breakdown for {provider}")
+                    require(round(nightly * nights + taxes) == round(total),
+                            f"Quote arithmetic mismatch for {provider}: {nightly}*{nights}+{taxes} != {total}")
+                else:
+                    require(quote.get("bestValue") is False, f"Non-OK quote {provider} marked bestValue=True")
+
+            if mocks_running or os.environ.get("STAYFINDER_QA_REQUIRE_OTA", "true").lower() == "true":
+                require(mocks_running and ota_ok_count >= 1,
+                        "Expected at least one OTA provider (BOOKING or AGODA) to return an OK/AVAILABLE quote when mocks run")
+
+            lowest_total = min(round(q["totalPrice"]) for q in ok_quotes)
+            for quote in ok_quotes:
+                expected_best = round(quote["totalPrice"]) == lowest_total
+                require(quote.get("bestValue") is expected_best,
+                        f"Numerical bestValue mismatch on {quote['provider']} (total={quote['totalPrice']}, min={lowest_total})")
+
+            row["dataMode"] = result.get("dataMode")
             row["quoteStatuses"] = {quote["provider"]: quote["status"] for quote in quotes}
+            row["bestValueProviders"] = [q["provider"] for q in quotes if q.get("bestValue")]
 
         with self.case("anonymous and authenticated recommendations return accommodations"):
             query = urllib.parse.urlencode({**dates, "limit": 5})
@@ -257,7 +328,7 @@ class Check:
     def run(self):
         with self.case("local health and fresh QA accounts"):
             require(self.api("GET", "/actuator/health")["status"] == "UP", "Backend is not healthy")
-            for name in ("customer", "admin", "partnerA", "partnerB"):
+            for name in ("customer", "customer2", "admin", "partnerA", "partnerB"):
                 account = {"email": f"qa-{self.run_id}-{name.lower()}@example.test", "password": secrets.token_urlsafe(24)}
                 auth = self.api("POST", "/api/auth/register", body={"fullName": "QA " + name + " " + self.run_id, **account}, expected=201)
                 account.update(token=auth["token"], user=auth["user"])
@@ -271,7 +342,7 @@ class Check:
             self.login("admin")
             require(self.private["accounts"]["admin"]["user"]["role"] == "ADMIN", "QA admin role was not applied")
 
-        self.check_demo_logins()
+        self.check_demo_logins_and_seeded_loyalty()
 
         with self.case("Partner applications rejection, approval and stale-session rejection"):
             for name in ("partnerA", "partnerB"):
@@ -330,7 +401,9 @@ class Check:
             self.api("POST", f"/api/partner/accommodations/{stay}/deactivate", "partnerA", {"version": current["version"]})
             self.api("GET", "/api/accommodations/" + stay, expected=404)
 
-        with self.case("Partner promotion and QA reward redemption"):
+        completed_booking_id = self.completed_fixture(earn_points=2000)
+
+        with self.case("Partner promotion and earned-stay reward redemption"):
             promo = self.api("POST", "/api/partner/promotions", "partnerA", {"accommodationId": self.private["ids"]["stay"],
                     "code": "QA20" + self.run_id.upper(), "title": "QA giảm 20%", "discountPercent": 20,
                     "minSpend": 900000, "usageLimit": 2, "validUntil": str(self.today + dt.timedelta(days=90))})
@@ -338,11 +411,7 @@ class Check:
             self.private["promotionCode"] = promo["code"]
             self.api("POST", f"/api/partner/promotions/{promo['id']}/status", "partnerB", {"active": False, "version": promo["version"]}, expected=404)
             require(not self.rows("/api/partner/promotions", "partnerB"), "Partner promotion list leaked")
-            customer = uid(self.private["accounts"]["customer"]["user"]["id"])
-            self.sql("begin; with credited as (update users set loyalty_points=2000 where id=" + literal(customer)
-                     + " and loyalty_points=0 returning id) insert into reward_ledger(id,user_id,delta,balance_after,source_type,source_id,idempotency_key,created_at) "
-                     + "select gen_random_uuid(),id,2000,2000,'OPENING',id," + literal("qa-opening-" + self.run_id) + ",current_timestamp from credited; commit")
-            require(self.api("GET", "/api/rewards/account", "customer")["points"] == 2000, "QA opening points fixture failed")
+            require(self.api("GET", "/api/rewards/account", "customer")["points"] == 2000, "Earned points from completed stay missing")
             catalog = self.api("POST", "/api/admin/reward-catalog", "admin", {"name": "QA voucher " + self.run_id, "pointsCost": 1000,
                        "discountAmount": 100000, "minSpend": 900000, "validityDays": 30, "enabled": True, "version": 0})
             voucher = self.api("POST", "/api/rewards/redeem", "customer", {"catalogId": catalog["id"], "idempotencyKey": str(uuid.uuid4())})
@@ -360,7 +429,9 @@ class Check:
             require(next(v for v in vouchers if v["id"] == self.private["ids"]["voucher"])["status"] == "AVAILABLE", "Quote reserved reward voucher")
             row["amounts"] = {"subtotal": 1000000, "partnerDiscount": 200000, "rewardDiscount": 100000, "payable": 700000}
 
-        with self.case("real SePay sandbox confirms stacked booking and management revenue") as row:
+        with self.case("SePay webhook confirms stacked booking and management revenue") as row:
+            partner_baseline = self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"]
+            require(partner_baseline == 2000000, "Partner baseline revenue from completed fixture differs")
             baseline = self.api("GET", "/api/admin/statistics", "admin")["receivedRevenue"]
             request = self.booking_request()
             booking = self.api("POST", "/api/bookings", "customer", request)
@@ -379,30 +450,93 @@ class Check:
                 if booking["status"] == "CONFIRMED":
                     break
                 time.sleep(1)
-            require(booking["status"] == "CONFIRMED", "Official sandbox webhook did not confirm booking within 60 seconds")
+            require(booking["status"] == "CONFIRMED", "SePay webhook did not confirm booking within 60 seconds")
             require(self.promotion()["used"] == 1 and self.promotion()["reserved"] == 0, "Payment did not consume promotion once")
-            require(self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"] == 700000, "Partner revenue differs from settled amount")
+            require(self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"] - partner_baseline == 700000,
+                    "Partner revenue differs from settled amount")
             require(self.api("GET", "/api/admin/statistics", "admin")["receivedRevenue"] - baseline == 700000, "Admin revenue change differs from settled amount")
             require(self.api("GET", f"/api/partner/bookings/{booking['id']}", "partnerA")["booking"]["totalPrice"] == 700000, "Partner booking price differs")
             self.api("GET", f"/api/partner/bookings/{booking['id']}", "partnerB", expected=404)
             self.api("GET", f"/api/bookings/{booking['id']}", "partnerB", expected=404)
             row.update(bookingId=booking["id"], paymentId=payment["id"], amount=700000, statusAfterWebhook="CONFIRMED")
 
-        with self.case("cancelled hold releases the last promotion slot"):
-            booking = self.api("POST", "/api/bookings", "customer", self.booking_request(33, False))
-            require(booking["totalPrice"] == 800000 and self.promotion()["reserved"] == 1, "Second hold did not reserve last slot")
-            self.api("POST", "/api/bookings/quote", "customer", self.booking_request(35, False), expected=409)
-            self.api("POST", f"/api/bookings/{booking['id']}/cancel", "customer")
-            self.api("POST", f"/api/bookings/{booking['id']}/cancel", "customer")
+        with self.case("per-user promotion cap and cancelled hold release on the last promotion slot"):
+            self.api("POST", "/api/bookings/quote", "customer", self.booking_request(33, False), expected=409)
+            self.api("POST", "/api/bookings", "customer", self.booking_request(33, False), expected=409)
+            booking = self.api("POST", "/api/bookings", "customer2", self.booking_request(33, False))
+            require(booking["totalPrice"] == 800000 and self.promotion()["reserved"] == 1, "Second customer hold did not reserve last slot")
+            self.api("POST", "/api/bookings/quote", "customer2", self.booking_request(35, False), expected=409)
+            self.api("POST", f"/api/bookings/{booking['id']}/cancel", "customer2")
+            self.api("POST", f"/api/bookings/{booking['id']}/cancel", "customer2")
             require(self.promotion()["used"] == 1 and self.promotion()["reserved"] == 0, "Cancellation failed to release quota exactly once")
-            require(self.api("POST", "/api/bookings/quote", "customer", self.booking_request(35, False))["totalPrice"] == 800000, "Released quota is not reusable")
+            require(self.api("POST", "/api/bookings/quote", "customer2", self.booking_request(35, False))["totalPrice"] == 800000, "Released quota is not reusable")
             self.private["ids"]["cancelledBooking"] = booking["id"]
 
-        with self.case("separate completed fixture review, Partner reply and Admin moderation") as row:
-            booking = self.completed_fixture()
+        with self.case("pre-check-in CONFIRMED cancellation opens BOOKING_CANCELLED_REFUND and Admin completes refund") as row:
+            revenue_before = self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"]
+            booking2 = self.api("POST", "/api/bookings", "customer2", self.booking_request(36, False))
+            require(booking2["totalPrice"] == 800000 and booking2["status"] == "PENDING", "Second customer booking price/status differs")
+            payment2 = self.api("POST", f"/api/bookings/{booking2['id']}/payments", "customer2")
+            require(payment2["amount"] == 800000, "Second customer payment amount differs")
+            self.sepay.simulate(payment2["id"], int(payment2["amount"]), payment2["paymentCode"], self.env)
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                booking2 = self.api("GET", f"/api/bookings/{booking2['id']}", "customer2")
+                if booking2["status"] == "CONFIRMED":
+                    break
+                time.sleep(1)
+            require(booking2["status"] == "CONFIRMED", "SePay webhook did not confirm second customer booking within 60 seconds")
+            require(self.promotion()["used"] == 2 and self.promotion()["reserved"] == 0, "Second payment did not consume second promotion slot")
+            require(self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"] - revenue_before == 800000,
+                    "Partner revenue did not increase after second confirmed payment")
+
+            cancelled2 = self.api("POST", f"/api/bookings/{booking2['id']}/cancel", "customer2")
+            require(cancelled2["status"] == "CANCELLED", "Pre-check-in CONFIRMED cancellation did not transition to CANCELLED")
+            require(self.promotion()["used"] == 1 and self.promotion()["reserved"] == 0,
+                    "Pre-check-in CONFIRMED cancellation did not release consumed promotion slot")
+
+            anomalies = self.rows(
+                f"/api/admin/payment-anomalies?reason=BOOKING_CANCELLED_REFUND&bookingId={booking2['id']}", "admin"
+            )
+            require(len(anomalies) == 1, "Expected exactly one BOOKING_CANCELLED_REFUND anomaly case")
+            anomaly = anomalies[0]
+            require(anomaly["caseReason"] == "BOOKING_CANCELLED_REFUND"
+                    and anomaly["caseStatus"] == "OPEN"
+                    and anomaly["paymentId"] == payment2["id"]
+                    and anomaly["refundDueAmount"] == 800000,
+                    "BOOKING_CANCELLED_REFUND anomaly fields differ")
+
+            refund = self.api("POST", f"/api/admin/payment-anomalies/{anomaly['id']}/refunds", "admin", {
+                "requestId": str(uuid.uuid4()),
+                "expectedVersion": anomaly["version"],
+                "note": "QA pre-check-in cancelled booking refund approval",
+                "evidenceReference": "QA-CANCEL-REFUND-" + self.run_id.upper(),
+            })
+            require(refund["status"] == "PENDING" and refund["amount"] == 800000, "Created refund is not PENDING for 800000")
+
+            completed_refund = self.api("POST", f"/api/admin/payment-refunds/{refund['id']}/complete", "admin", {
+                "requestId": str(uuid.uuid4()),
+                "expectedVersion": refund["version"],
+                "refundReference": "FTQAREFUND" + self.run_id.upper(),
+                "note": "QA bank transfer refund settled",
+                "evidenceReference": "QA-REFUND-BANK-" + self.run_id.upper(),
+            })
+            require(completed_refund["status"] == "SUCCEEDED", "Completed refund status is not SUCCEEDED")
+
+            refunded_payments = self.rows("/api/admin/payments?status=REFUNDED", "admin")
+            require(any(p["id"] == payment2["id"] and p["status"] == "REFUNDED" for p in refunded_payments),
+                    "Refunded payment is absent from /api/admin/payments?status=REFUNDED")
+            require(self.api("GET", "/api/partner/statistics", "partnerA")["receivedRevenue"] == revenue_before,
+                    "Partner receivedRevenue did not revert after full refund")
+            self.private["ids"].update(refundedBooking=booking2["id"], refundedPayment=payment2["id"],
+                                       refundAnomaly=anomaly["id"], refund=completed_refund["id"])
+            row.update(bookingId=booking2["id"], paymentId=payment2["id"], anomalyId=anomaly["id"],
+                       refundId=completed_refund["id"], refundedAmount=800000, paymentStatus="REFUNDED")
+
+        with self.case("separate completed stay review, Partner reply and Admin moderation") as row:
             review = self.api("POST", f"/api/accommodations/{self.private['ids']['stay']}/reviews", "customer",
-                              {"bookingId": booking, "rating": 5, "comment": "QA: phòng tốt, phản hồi và kiểm duyệt chạy qua API."})
-            self.private["ids"].update(review=review["id"], completedFixtureBooking=booking)
+                              {"bookingId": completed_booking_id, "rating": 5, "comment": "QA: phòng tốt, phản hồi và kiểm duyệt chạy qua API."})
+            self.private["ids"].update(review=review["id"], completedFixtureBooking=completed_booking_id)
             self.api("PUT", f"/api/partner/reviews/{review['id']}/reply", "partnerB", {"reply": "Wrong owner", "version": 0}, expected=404)
             reply = self.api("PUT", f"/api/partner/reviews/{review['id']}/reply", "partnerA", {"reply": "Cảm ơn bạn đã đánh giá!", "version": 0})
             public = self.rows(f"/api/accommodations/{self.private['ids']['stay']}/reviews/page", None)
@@ -413,7 +547,7 @@ class Check:
             self.api("POST", f"/api/admin/reviews/{review['id']}/moderation", "admin", {"hidden": False, "reason": "QA restored", "version": hidden["version"]})
             stats = self.api("GET", "/api/partner/reviews/statistics", "partnerA")
             require(stats["totalReviews"] == 1 and stats["repliedCount"] == 1 and stats["hiddenCount"] == 0, "Review statistics are incorrect")
-            row.update(reviewId=review["id"], completedFixtureBookingId=booking, fixture=True)
+            row.update(reviewId=review["id"], completedFixtureBookingId=completed_booking_id, fixture=True)
 
         with self.case("Admin locks and unlocks QA Partner with session revocation"):
             account_id = self.private["accounts"]["partnerB"]["user"]["id"]
@@ -427,21 +561,35 @@ class Check:
         self.report.update(status="PASS", completedAt=dt.datetime.now(dt.timezone.utc).isoformat(), identifiers=self.private["ids"])
         self.save()
 
-    def completed_fixture(self):
-        ids = {key: str(uuid.uuid4()) for key in ("booking", "accommodationSnapshot", "roomSnapshot", "detail")}
+    def completed_fixture(self, earn_points=2000):
+        ids = {key: str(uuid.uuid4()) for key in ("booking", "accommodationSnapshot", "roomSnapshot", "detail", "payment", "ledger")}
         stay, room = uid(self.private["ids"]["stay"]), uid(self.private["ids"]["room"])
         customer = uid(self.private["accounts"]["customer"]["user"]["id"])
         values = {key: literal(value) for key, value in ids.items()}
-        # A distinct, explicitly synthetic completed booking; never changes the paid SePay booking.
-        self.sql("begin; insert into bookings(id,user_id,total_price,subtotal,status,created_at) values("
-                 + values["booking"] + "," + literal(customer) + ",1000000,1000000,'completed',current_timestamp);"
-                 + "insert into accommodation_snapshot(id,accommodation_id,name,address) select " + values["accommodationSnapshot"]
-                 + ",id,name,address from accommodations where id=" + literal(stay) + ";"
-                 + "insert into room_snapshot(id,room_id,name,price,description) select " + values["roomSnapshot"]
-                 + ",id,name,price,'QA completed review fixture' from room where id=" + literal(room) + ";"
-                 + "insert into booking_details(id,booking_id,accommodation_snapshot_id,room_snapshot_id,check_in_date,check_out_date,quantity,guests,subtotal) values("
-                 + ",".join(values[k] for k in ("detail", "booking", "accommodationSnapshot", "roomSnapshot"))
-                 + ",current_date-3,current_date-2,1,2,1000000); commit")
+        total_vnd = int(earn_points) * 1000
+        # Past-stay completed booking with matching payment & COMPLETED reward_ledger entry (idempotent).
+        self.sql(
+            "begin; "
+            + "insert into bookings(id,user_id,total_price,subtotal,discount_amount,promotion_discount_amount,reward_discount_amount,status,created_at) values("
+            + values["booking"] + "," + literal(customer) + f",{total_vnd},{total_vnd},0,0,0,'completed',current_timestamp);"
+            + "insert into accommodation_snapshot(id,accommodation_id,name,address) select " + values["accommodationSnapshot"]
+            + ",id,name,address from accommodations where id=" + literal(stay) + ";"
+            + "insert into room_snapshot(id,room_id,name,price,description) select " + values["roomSnapshot"]
+            + ",id,name,price,'QA completed review fixture' from room where id=" + literal(room) + ";"
+            + "insert into booking_details(id,booking_id,accommodation_snapshot_id,room_snapshot_id,check_in_date,check_out_date,quantity,guests,subtotal) values("
+            + ",".join(values[k] for k in ("detail", "booking", "accommodationSnapshot", "roomSnapshot"))
+            + f",current_date-3,current_date-1,1,2,{total_vnd});"
+            + "insert into payments(id,booking_id,amount,status,created_at) values("
+            + values["payment"] + "," + values["booking"] + f",{total_vnd},'success',current_timestamp);"
+            + "with credited as ("
+            + "  insert into reward_ledger(id,user_id,delta,balance_after,source_type,source_id,idempotency_key,created_at) "
+            + "  select " + values["ledger"] + ",u.id," + str(earn_points) + ",u.loyalty_points+" + str(earn_points)
+            + "  ,'COMPLETED'," + values["booking"] + "::uuid,'COMPLETED:' || " + values["booking"] + ",current_timestamp "
+            + "  from users u where u.id=" + literal(customer)
+            + "  on conflict (user_id, idempotency_key) do nothing returning user_id, delta"
+            + ") update users u set loyalty_points = u.loyalty_points + credited.delta from credited where u.id = credited.user_id; "
+            + "commit"
+        )
         return ids["booking"]
 
 

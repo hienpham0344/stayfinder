@@ -15,7 +15,7 @@ import { Se121SharedAsset } from '../ui/Se121SharedAssets';
 import { SearchResultCard } from './SearchResultCard';
 import { STAY_CATALOG } from '../../constants/stayCatalog';
 import { useBookingDraft } from '../../state/AppState';
-import { SearchFilters, dateKey, parseTravelDate, travelNights, validTravelDates, formatDateRange, filterCatalog } from '../../utils/frontendState';
+import { SearchFilters, dateKey, parseTravelDate, travelNights, validTravelDates, formatDateRange, formatMoney, filterCatalog } from '../../utils/frontendState';
 import { COLORS, RADII, SHADOWS, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 import { Stay } from '../../types/stay';
 import { useLiveState } from '../../state/LiveState';
@@ -40,13 +40,14 @@ const SORT_OPTIONS: { value: SortBy; label: string }[] = [
   { value: 'price', label: "Giá tăng dần" },
   { value: 'rating', label: "Đánh giá cao nhất" },
 ];
+const MAX_DEMO_PRICE_VND = 10_000_000;
 const PRICE_STOPS = [
   { position: 0, price: 0 },
-  { position: 20, price: 50 },
-  { position: 27.19, price: 100 },
-  { position: 62.82, price: 250 },
-  { position: 70, price: 350 },
-  { position: 100, price: 1000 },
+  { position: 20, price: 500_000 },
+  { position: 27.19, price: 1_000_000 },
+  { position: 62.82, price: 2_500_000 },
+  { position: 70, price: 3_500_000 },
+  { position: 100, price: MAX_DEMO_PRICE_VND },
 ];
 const priceForPosition = (position: number) => {
   for (let index = 1; index < PRICE_STOPS.length; index += 1) {
@@ -54,13 +55,13 @@ const priceForPosition = (position: number) => {
     const to = PRICE_STOPS[index];
     if (position <= to.position) return from.price + ((position - from.position) / (to.position - from.position)) * (to.price - from.price);
   }
-  return 1000;
+  return MAX_DEMO_PRICE_VND;
 };
 const DESTINATIONS = [
-  { city: 'Bali, Indonesia', country: 'Indonesia', recent: true },
-  { city: 'Da Lat, Vietnam', country: 'Vietnam', recent: false },
-  { city: 'Tokyo, Japan', country: 'Japan', recent: false },
-  { city: 'Ho Chi Minh City, Vietnam', country: 'Vietnam', recent: false },
+  { city: 'Đà Nẵng, Việt Nam', country: 'Việt Nam', recent: true },
+  { city: 'Đà Lạt, Việt Nam', country: 'Việt Nam', recent: false },
+  { city: 'Hội An, Việt Nam', country: 'Việt Nam', recent: false },
+  { city: 'Phú Quốc, Việt Nam', country: 'Việt Nam', recent: false },
 ];
 const normalHeaderBackAsset = require('../../assets/figma/search-completion/13-1213-header-back.svg');
 const normalHeaderMapAsset = require('../../assets/figma/search-completion/13-1213-header-map.svg');
@@ -121,14 +122,14 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
   };
   const [monthOffset, setMonthOffset] = useState(0);
   const [minPrice, setMinPrice] = useState(0);
-  const [maxPrice, setMaxPrice] = useState(1000);
+  const [maxPrice, setMaxPrice] = useState(MAX_DEMO_PRICE_VND);
   const [minPosition, setMinPosition] = useState(0);
   const [maxPosition, setMaxPosition] = useState(100);
   const [rating, setRating] = useState(0);
   const [types, setTypes] = useState<StayType[]>([]);
   const [amenities, setAmenities] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortBy>('recommended');
-  const [applied, setApplied] = useState<SearchFilters>({ destination: '', adults: draft.adults, children: draft.children, rooms: draft.rooms, minPrice: 0, maxPrice: 1000, rating: 0, types: [], amenities: [], sortBy: 'recommended' });
+  const [applied, setApplied] = useState<SearchFilters>({ destination: '', adults: draft.adults, children: draft.children, rooms: draft.rooms, minPrice: 0, maxPrice: MAX_DEMO_PRICE_VND, rating: 0, types: [], amenities: [], sortBy: 'recommended' });
   useEffect(() => {
     if (category !== 'all' && !TYPES.some((item) => item.value === category)) return;
     const selected: StayType[] = category === 'all' ? [] : [category as StayType];
@@ -161,12 +162,12 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
       const next = Math.min(position, pricePositions.current.max - 3);
       pricePositions.current.min = next;
       setMinPosition(next);
-      setMinPrice(Math.max(0, Math.min(1000, Math.round(priceForPosition(next) / 10) * 10)));
+      setMinPrice(Math.max(0, Math.min(MAX_DEMO_PRICE_VND, Math.round(priceForPosition(next) / 50_000) * 50_000)));
     } else {
       const next = Math.max(position, pricePositions.current.min + 3);
       pricePositions.current.max = next;
       setMaxPosition(next);
-      setMaxPrice(Math.max(0, Math.min(1000, Math.round(priceForPosition(next) / 10) * 10)));
+      setMaxPrice(Math.max(0, Math.min(MAX_DEMO_PRICE_VND, Math.round(priceForPosition(next) / 50_000) * 50_000)));
     }
   };
   const priceResponder = useRef(PanResponder.create({
@@ -194,7 +195,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
     setMinPosition(0);
     setMaxPosition(100);
     setMinPrice(0);
-    setMaxPrice(1000);
+    setMaxPrice(MAX_DEMO_PRICE_VND);
     setRating(0);
     setTypes([]);
     setAmenities([]);
@@ -293,7 +294,7 @@ function SearchForm({ draft, patchDraft, beginBooking, live = false }: {
         <View style={s.filterModalHeader}><Text style={s.filterModalTitle}>Bộ lọc</Text><Pressable accessibilityRole="button" hitSlop={8} accessibilityLabel="Đặt lại bộ lọc" style={s.resetButton} onPress={resetFilters}><Text style={s.filterModalReset}>Đặt lại</Text></Pressable></View>
         <ScrollView ref={filterScrollRef} onContentSizeChange={() => { if (sortMenuVisible) filterScrollRef.current?.scrollToEnd({ animated: true }); }} style={{ maxHeight: Math.min(443, height * 0.525) }} contentContainerStyle={s.filterScroll} showsVerticalScrollIndicator={false}>
           <View style={[s.filterSection, s.priceSection]}><Text style={s.sectionTitle}>Khoảng giá</Text>
-            <View style={s.priceTrackWrap}><View ref={priceTrackRef} {...priceResponder.panHandlers} onLayout={(event) => { priceTrackWidth.current = event.nativeEvent.layout.width; priceTrackRef.current?.measureInWindow((x) => { priceTrackX.current = x; }); }} accessibilityRole="adjustable" accessibilityLabel={`Khoảng giá từ $${minPrice} đến $${maxPrice}`} accessibilityValue={{ min: 0, max: 1000, now: maxPrice }} accessibilityActions={[{ name: 'increment', label: "Tăng giá tối đa" }, { name: 'decrement', label: "Giảm giá tối đa" }]} onAccessibilityAction={(event) => { const next = Math.max(minPrice, Math.min(1000, maxPrice + (event.nativeEvent.actionName === 'increment' ? 10 : -10))); setMaxPrice(next); const stop = PRICE_STOPS.findIndex((item) => item.price >= next); const upper = PRICE_STOPS[Math.max(1, stop)]; const lower = PRICE_STOPS[Math.max(0, stop - 1)]; const position = lower.position + (next - lower.price) / (upper.price - lower.price) * (upper.position - lower.position); setMaxPosition(position); pricePositions.current.max = position; }} style={s.priceTrack}><View style={s.priceRail} /><View style={[s.priceTrackActive, { left: `${minPosition}%`, right: `${100 - maxPosition}%` }]} /><View style={[s.priceThumb, { left: `${minPosition}%`, marginLeft: -12 }]} /><View style={[s.priceThumb, { left: `${maxPosition}%`, marginLeft: -12 }]} /></View><View style={s.priceEnds}><Text style={s.priceLabel}>${minPrice}</Text><Text style={s.priceLabel}>${maxPrice}</Text></View></View>
+            <View style={s.priceTrackWrap}><View ref={priceTrackRef} {...priceResponder.panHandlers} onLayout={(event) => { priceTrackWidth.current = event.nativeEvent.layout.width; priceTrackRef.current?.measureInWindow((x) => { priceTrackX.current = x; }); }} accessibilityRole="adjustable" accessibilityLabel={`Khoảng giá từ ${formatMoney(minPrice)} đến ${formatMoney(maxPrice)}`} accessibilityValue={{ min: 0, max: MAX_DEMO_PRICE_VND, now: maxPrice }} accessibilityActions={[{ name: 'increment', label: "Tăng giá tối đa" }, { name: 'decrement', label: "Giảm giá tối đa" }]} onAccessibilityAction={(event) => { const next = Math.max(minPrice, Math.min(MAX_DEMO_PRICE_VND, maxPrice + (event.nativeEvent.actionName === 'increment' ? 100_000 : -100_000))); setMaxPrice(next); const stop = PRICE_STOPS.findIndex((item) => item.price >= next); const upper = PRICE_STOPS[Math.max(1, stop)]; const lower = PRICE_STOPS[Math.max(0, stop - 1)]; const position = lower.position + (next - lower.price) / (upper.price - lower.price) * (upper.position - lower.position); setMaxPosition(position); pricePositions.current.max = position; }} style={s.priceTrack}><View style={s.priceRail} /><View style={[s.priceTrackActive, { left: `${minPosition}%`, right: `${100 - maxPosition}%` }]} /><View style={[s.priceThumb, { left: `${minPosition}%`, marginLeft: -12 }]} /><View style={[s.priceThumb, { left: `${maxPosition}%`, marginLeft: -12 }]} /></View><View style={s.priceEnds}><Text style={s.priceLabel}>{formatMoney(minPrice)}</Text><Text style={s.priceLabel}>{formatMoney(maxPrice)}</Text></View></View>
           </View>
           <View style={s.filterSection}><Text style={s.sectionTitle}>Điểm đánh giá</Text><View style={s.optionWrap}>{[1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: rating === value }} aria-checked={rating === value} onPress={() => setRating(rating === value ? 0 : value)} style={[s.option, s.ratingOption, rating === value && s.starOptionActive]}><Text style={[s.optionText, rating === value && s.optionTextActive]}>{value}</Text><Star width={13.333} height={12.667} fill="none" color={rating === value ? COLORS.onPrimary : COLORS.textMuted} /></Pressable>)}</View></View>
           <View style={s.filterSection}><Text style={s.sectionTitle}>Loại chỗ ở</Text><View style={s.typeOptions}>{TYPES.map(({ value, label }) => <Pressable key={value} accessibilityRole="checkbox" accessibilityState={{ checked: types.includes(value) }} aria-checked={types.includes(value)} style={s.typeRow} onPress={() => toggleType(value)}><View style={[s.checkbox, types.includes(value) && s.checkboxChecked]}>{types.includes(value) && <Check size={20} strokeWidth={2.5} color={COLORS.onPrimary} />}</View><Text style={s.typeText}>{label}</Text></Pressable>)}</View></View>

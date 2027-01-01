@@ -59,10 +59,10 @@ public class FavoriteController {
     }
 
     @GetMapping("/accommodations")
-    public ApiResponse<org.springframework.data.domain.Page<io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationResponse>> accommodations(
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.success(service.accommodations(io.github.hienpham0344.stayfinder.common.validation.Paging.newest(page, size)));
+    public ApiResponse<Page<io.github.hienpham0344.stayfinder.accommodation.dto.AccommodationResponse>> accommodations(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(service.accommodations(Paging.newest(page, size)));
     }
 
     @DeleteMapping("/{accommodationId}")

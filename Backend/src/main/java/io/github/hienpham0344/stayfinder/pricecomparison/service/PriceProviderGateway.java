@@ -7,6 +7,10 @@ import io.github.hienpham0344.stayfinder.pricecomparison.dto.ProviderQuoteRespon
 public interface PriceProviderGateway {
     Result fetch(PriceProvider provider, ProviderQuoteRequest request);
 
+    default String dataMode() {
+        return "SANDBOX";
+    }
+
     enum Outcome { SUCCESS, TIMEOUT, ERROR }
 
     record Result(Outcome outcome, ProviderQuoteResponse quote) {

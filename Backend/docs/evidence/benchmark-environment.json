@@ -1,7 +1,7 @@
 {
-  "observed_utc": "2026-11-17T13:33:45.073396+00:00",
+  "observed_utc": "2026-12-18T18:21:43.687135+00:00",
   "java": "openjdk version \"21.0.13\" 2026-10-20 LTS",
-  "artifact_sha256": "a72e81f725eddc1722aa7299d0b47f34d66b7f0a6ba504952cb2c3290c5759a4",
+  "artifact_sha256": "8d59c650fe68becb303e6fdf21c6baf9c97b4625533ac02179a9c5b970e94eae",
   "heap_mb": {
     "min": 256,
     "max": 768
@@ -23,5 +23,7 @@
   "cpu_model": "12th Gen Intel(R) Core(TM) i7-12650H",
   "cpu_count": 16,
   "cpu_affinity_count": 16,
-  "memory_total_kib": 7818552
+  "memory_total_kib": 7818552,
+  "commit": "0d7f536",
+  "workingTreeDirty": true
 }

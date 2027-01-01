@@ -51,10 +51,11 @@ class PriceComparisonServiceTest {
 
     @Test
     void comparesRequestedRoomAndMarksEveryAvailableQuoteTiedForBestPrice() {
+        BigDecimal directNightly = new BigDecimal("1000000");
         when(gateway.fetch(eq(PriceProvider.BOOKING), any())).thenReturn(Result.success(
-                quote(3, BigDecimal.ZERO, BigDecimal.ZERO, DIRECT_TOTAL.setScale(2), true, 3)));
+                quote(3, directNightly, BigDecimal.ZERO, DIRECT_TOTAL.setScale(2), true, 3)));
         when(gateway.fetch(eq(PriceProvider.AGODA), any())).thenReturn(Result.success(
-                quote(3, BigDecimal.ONE, BigDecimal.ZERO, DIRECT_TOTAL.add(BigDecimal.ONE), null, 3)));
+                quote(3, directNightly, BigDecimal.ONE, DIRECT_TOTAL.add(BigDecimal.ONE), null, 3)));
 
         PriceComparisonResponse result = compare();
 
@@ -78,9 +79,9 @@ class PriceComparisonServiceTest {
             started.countDown();
             assertTrue(started.await(3, TimeUnit.SECONDS), "Both providers must start before either one finishes");
             if (invocation.getArgument(0) == PriceProvider.BOOKING) {
-                return Result.success(quote(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, true, 1));
+                return Result.success(quote(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.valueOf(3), true, 1));
             }
-            return Result.success(quote(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN, true, 1));
+            return Result.success(quote(3, BigDecimal.valueOf(3), BigDecimal.ONE, BigDecimal.TEN, true, 1));
         });
 
         List<PriceQuoteResponse> quotes = compare().quotes();
@@ -168,7 +169,8 @@ class PriceComparisonServiceTest {
                 Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, 1),
                 Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, negative, 1),
                 Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, null, 1),
-                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, null));
+                Arguments.of(3, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, null),
+                Arguments.of(3, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.valueOf(29), 1));
     }
 
     private PriceComparisonResponse compare() {

@@ -13,6 +13,7 @@ import { PartnerIntake } from './PartnerIntake';
 import { BrandLogo } from '../ui/BrandLogo';
 import { CheckCircle2, Eye, EyeOff, Lock, Mail, ShieldAlert, User } from '../../constants/icons';
 import { RADII, SHADOWS, TYPOGRAPHY } from '../../constants/tokens';
+import { utf8ByteLength } from '../../utils/frontendState';
 
 type Mode = 'signed-out' | 'login' | 'create';
 type AuthSubmit = (mode: 'login' | 'create', name: string, email: string, password: string) => Promise<void>;
@@ -123,7 +124,7 @@ export function AuthExperience({ authenticate, guestProfile = false }: { authent
     if (mode === 'create' && password !== confirmPassword) { setError('Mật khẩu xác nhận chưa khớp.'); return; }
     if (mode === 'create' && !name.trim()) { invalid('name', "Nhập họ và tên của bạn."); return; }
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { invalid('email', "Nhập địa chỉ email hợp lệ."); return; }
-    if (authenticate && password.length > 72) { invalid('password', "Mật khẩu không được vượt quá 72 ký tự."); return; }
+    if (utf8ByteLength(password) > 72) { invalid('password', "Mật khẩu tối đa 72 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte)."); return; }
     if (!password || ((mode === 'create' || !authenticate) && password.length < 8)) {
       invalid('password', mode === 'login' && authenticate ? "Nhập mật khẩu của bạn." : "Mật khẩu cần có ít nhất 8 ký tự."); return;
     }

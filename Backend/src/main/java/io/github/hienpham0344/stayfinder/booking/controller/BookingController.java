@@ -40,7 +40,8 @@ public class BookingController {
     @GetMapping
     public ResponseEntity<ApiResponse<org.springframework.data.domain.Page<BookingResponse>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(ApiResponse.success(service.list(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), Sort.by(Sort.Direction.DESC, "createdAt", "id")))));
+        return ResponseEntity.ok(ApiResponse.success(service.list(
+                io.github.hienpham0344.stayfinder.common.validation.Paging.newest(page, size))));
     }
 
     @GetMapping("/{id}")

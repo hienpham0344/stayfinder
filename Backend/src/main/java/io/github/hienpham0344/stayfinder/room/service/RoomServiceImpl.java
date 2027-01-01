@@ -2,6 +2,7 @@ package io.github.hienpham0344.stayfinder.room.service;
 
 import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationBookingView;
 import io.github.hienpham0344.stayfinder.accommodation.service.AccommodationLookup;
+import io.github.hienpham0344.stayfinder.booking.service.BookingPolicy;
 import io.github.hienpham0344.stayfinder.common.validation.Paging;
 import io.github.hienpham0344.stayfinder.room.repository.RoomSearchRepository;
 import org.springframework.data.domain.Page;
@@ -28,26 +29,34 @@ import java.util.UUID;
 
 @Service
 public class RoomServiceImpl implements RoomService, RoomLookup {
-    private static final ZoneId BOOKING_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private final RoomRepository roomRepository;
     private final AccommodationLookup accommodationLookup;
     private final RoomSearchRepository searchRepository;
     private final RoomMapper mapper;
     private final Clock clock;
+    private final BookingPolicy bookingPolicy;
 
     public RoomServiceImpl(RoomRepository roomRepository, AccommodationLookup accommodationLookup,
                            RoomSearchRepository searchRepository, RoomMapper mapper) {
         this(roomRepository, accommodationLookup, searchRepository, mapper, Clock.systemUTC());
     }
 
-    @Autowired
     public RoomServiceImpl(RoomRepository roomRepository, AccommodationLookup accommodationLookup,
                            RoomSearchRepository searchRepository, RoomMapper mapper, Clock clock) {
+        this(roomRepository, accommodationLookup, searchRepository, mapper, clock,
+                new BookingPolicy(clock, 15, "Asia/Ho_Chi_Minh", "12:00"));
+    }
+
+    @Autowired
+    public RoomServiceImpl(RoomRepository roomRepository, AccommodationLookup accommodationLookup,
+                           RoomSearchRepository searchRepository, RoomMapper mapper, Clock clock,
+                           BookingPolicy bookingPolicy) {
         this.roomRepository = roomRepository;
         this.accommodationLookup = accommodationLookup;
         this.searchRepository = searchRepository;
         this.mapper = mapper;
         this.clock = clock;
+        this.bookingPolicy = bookingPolicy;
     }
 
     private static final java.util.Map<String, String> SORTS = java.util.Map.of("price", "price",
@@ -91,7 +100,7 @@ public class RoomServiceImpl implements RoomService, RoomLookup {
 
     private void validateStay(LocalDate checkIn, LocalDate checkOut, int guests) {
         if (checkIn == null || checkOut == null || !checkIn.isBefore(checkOut) || guests < 1 || guests > 100
-                || checkIn.isBefore(LocalDate.now(clock.withZone(BOOKING_ZONE)))
+                || checkIn.isBefore(bookingPolicy.today())
                 || ChronoUnit.DAYS.between(checkIn, checkOut) > 365) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }

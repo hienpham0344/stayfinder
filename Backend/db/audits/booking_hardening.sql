@@ -74,7 +74,7 @@ WITH claims AS (
      SELECT 1 FROM public.reward_ledger l WHERE l.user_id = b.user_id AND l.idempotency_key = 'COMPLETED:' || b.id::text)
   UNION ALL SELECT 'payments.success_sum_mismatch_for_completed', count(*) FROM public.bookings b
    WHERE b.status = 'completed' AND coalesce((SELECT sum(p.amount) FROM public.payments p
-          WHERE p.booking_id = b.id AND p.status = 'SUCCESS'), 0) <> b.total_price
+          WHERE p.booking_id = b.id AND LOWER(p.status) = 'success'), 0) <> b.total_price
 )
 SELECT check_name, offending_rows FROM checks ORDER BY (offending_rows = 0), check_name;
 

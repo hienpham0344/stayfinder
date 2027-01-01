@@ -2,7 +2,7 @@
 
 ## Chạy bản kết nối API
 
-Dùng PostgreSQL đã áp dụng migration theo Backend/scripts/migrate-database.py, gồm 011 đến 013. Đặt RESEND_API_KEY, PARTNER_MAIL_FROM và PARTNER_WEB_URL cho backend. Hai biến có tiền tố PARTNER cũng được dùng cho email tài khoản. URL cần là địa chỉ web HTTPS có thể mở được trên thiết bị nhận email, hoặc http://localhost:8081 khi chạy cục bộ cùng máy. Đặt EXPO_PUBLIC_API_BASE_URL cho Expo rồi khởi động lại. Không đưa khóa gửi thư vào frontend.
+Dùng PostgreSQL đã áp dụng migration theo Backend/scripts/migrate-database.py, gồm 012 đến 014. Đặt RESEND_API_KEY, PARTNER_MAIL_FROM và PARTNER_WEB_URL cho backend. Hai biến có tiền tố PARTNER cũng được dùng cho email tài khoản. URL cần là địa chỉ web HTTPS có thể mở được trên thiết bị nhận email, hoặc http://localhost:8081 khi chạy cục bộ cùng máy. Đặt EXPO_PUBLIC_API_BASE_URL cho Expo rồi khởi động lại. Không đưa khóa gửi thư vào frontend.
 
 POST /api/auth/register hiện trả result=true sau khi nhận đăng ký chờ xác minh, không trả phiên. Client cũ cần cập nhật. Khi thiếu cấu hình email, yêu cầu đăng ký và gửi thư trả MAIL_UNAVAILABLE. Gửi thư chạy nền, lỗi nhà cung cấp được thử lại sau 60 giây. Bản xem trước Expo không gửi thư.
 
@@ -26,3 +26,14 @@ Các bước dưới đây là kịch bản kiểm tra, chưa phải kết quả
 
 - Từ thông tin khách, thanh toán chưa tạo đơn, đơn đang giữ và xác nhận đơn, tạo tình huống API trả 401. Đăng nhập lại cùng tài khoản trong 30 phút ở cùng phiên ứng dụng. So sánh bước, phòng, ngày và số khách. Đơn đã tạo phải được đọc lại theo mã và quyền sở hữu.
 - Kiểm tra khi phòng đã bán, giá thay đổi, đơn hết hạn và khi đăng nhập bằng tài khoản khác. Không tự gửi lại yêu cầu tạo đơn hoặc trả tiền. Voucher và mã ưu đãi phải chọn lại. Bản nháp chỉ nằm trong bộ nhớ, tải lại trang hoặc đóng ứng dụng sẽ mất bản nháp. Thời hạn này không kéo dài thời gian giữ phòng.
+
+## Nâng cấp database phát triển đã chạy bản PR #17 cũ
+
+Database mới hoặc đã chạy 011_audit_remediation_and_perf_indexes.sql của main chỉ cần chạy migrate-database.py như thường lệ.
+
+Chỉ dùng quy trình sau khi lịch sử stayfinder_meta.schema_migrations ghi 011_partner_intake.sql cũ, có thể kèm 012_password_reset.sql và 013_email_verification.sql. Dừng ứng dụng và sao lưu database trước khi nâng cấp. Từ thư mục gốc, dùng cùng cấu hình kết nối cho hai lệnh sau.
+
+    psql -X -v ON_ERROR_STOP=1 -f Backend/scripts/upgrade-pr17-ledger.sql
+    python3 Backend/scripts/migrate-database.py
+
+Lệnh đầu kiểm tra tên file, checksum và bảng tương ứng rồi đổi số các bản ghi cũ trong một giao dịch. Lệnh sau áp dụng 011 của main và những migration còn thiếu. Nếu database có thêm 014_account_closure.sql từ code chưa push hoặc lịch sử khác, dừng để đối chiếu riêng. Không dùng --record-only để bỏ qua lỗi checksum.

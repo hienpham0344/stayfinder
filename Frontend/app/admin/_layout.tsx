@@ -6,6 +6,8 @@ import { apiEnabled } from '../../services/api';
 import { DemoLiveStateProvider, useLiveState } from '../../state/LiveState';
 import { DashboardSidebar, NavItem } from '../../components/dashboard/DashboardSidebar';
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
+import { OfflineDemoRoleBanner, OfflineDemoRoleGate } from '../../components/dashboard/OfflineDemoRoleBanner';
+import { LoadingSkeleton } from '../../components/ui/AsyncFeedback';
 import { CreditCard, LayoutDashboard, ShieldAlert, Users } from '../../constants/icons';
 
 const ADMIN_NAV_ITEMS: NavItem[] = [
@@ -16,15 +18,20 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
 ];
 
 function LiveAdminLayout() {
-  const { user } = useLiveState();
+  const { user, isHydrating, isOfflineDemo } = useLiveState();
   const { width, fontScale, insets } = useScreenLayout();
   const compact = width < 1024 || fontScale >= 1.3;
+  if (isHydrating) return <View style={{ flex: 1, padding: 24 }}><LoadingSkeleton light label="Đang khôi phục phiên quản trị…" /></View>;
   if (!user) return <Redirect href="/auth/demo?mode=login" />;
-  if (user.role !== 'ADMIN') return <Redirect href="/(tabs)/profile" />;
+  if (user.role !== 'ADMIN') {
+    if (isOfflineDemo) return <OfflineDemoRoleGate requiredRole="ADMIN" />;
+    return <Redirect href="/(tabs)/profile" />;
+  }
   return (
     <View style={[styles.container, compact && styles.compact, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
       <DashboardSidebar role="admin" compact={compact} brandTitle="StayFinder" items={ADMIN_NAV_ITEMS} />
       <KeyboardAvoidingView style={styles.main} enabled={Platform.OS !== 'web'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <OfflineDemoRoleBanner />
         <DashboardHeader role="admin" userName={user.fullName} />
         <View style={styles.content}>
           <Slot key={user.id} />

@@ -56,8 +56,10 @@ public class ReviewServiceImpl implements ReviewService {
     @Transactional
     public ReviewResponse create(UUID accommodationId, CreateReviewRequest request) {
         UUID userId = CurrentUser.require().id();
-        if (accommodationLookup.findBookingView(accommodationId).isEmpty()) {
-            throw new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND);
+        var accommodation = accommodationLookup.findBookingView(accommodationId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
+        if (accommodation.partnerId() != null && accommodation.partnerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Partners cannot review their own accommodation");
         }
         if (!bookingEligibility.hasCompletedBookingForAccommodation(userId, request.bookingId(), accommodationId)) {
             throw new BusinessException(ErrorCode.BOOKING_SNAPSHOT_REQUIRED);
@@ -79,6 +81,12 @@ public class ReviewServiceImpl implements ReviewService {
     @Transactional
     public ReviewResponse update(UUID reviewId, UpdateReviewRequest request) {
         Review review = ownedReview(reviewId);
+        if (review.isHidden()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Moderated reviews cannot be edited");
+        }
+        if (review.getReply() != null || review.getRepliedAt() != null) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Reviews cannot be edited after the partner has replied");
+        }
         if (request.rating() == null && request.comment() == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
@@ -90,7 +98,11 @@ public class ReviewServiceImpl implements ReviewService {
     @Override
     @Transactional
     public void delete(UUID reviewId) {
-        reviewRepository.delete(ownedReview(reviewId));
+        Review review = ownedReview(reviewId);
+        if (review.isHidden()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Moderated reviews cannot be deleted");
+        }
+        reviewRepository.delete(review);
     }
 
     private Review ownedReview(UUID reviewId) {

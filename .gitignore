@@ -4,12 +4,17 @@
 .vs/
 .vscode/
 
-# Build & Test Outputs
+# Build, Runtime & Test Outputs
 outputs/
-pnpm-lock.yaml
+__pycache__/
+*.py[cod]
+Backend/target/
 MockServers/**/target/
+Frontend/node_modules/
+Frontend/dist/
+Frontend/.expo/
 
-# Codex local project agents/config
+# Local agent/project scratch directories
 .codex/
 .superpower/
 .superpowers/
@@ -28,9 +33,8 @@ Backend/docs/evidence/*
 !Backend/docs/evidence/*.md
 !Backend/docs/evidence/*.png
 
-# Environment
+# Environment & Local Launcher State
 .local/
-scripts/__pycache__/
 .env
 .env.*
 !.env.example

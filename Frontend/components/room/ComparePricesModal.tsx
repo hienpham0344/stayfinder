@@ -5,7 +5,7 @@ import { ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollVi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { Sparkles } from '../../constants/icons';
-import { canOpenExternalOfferUrl, comparisonUsesHttp, fetchRoomComparison, parseVndAmount } from '../../services/roomPriceComparison';
+import { canOpenExternalOfferUrl, comparisonUsesHttp, fetchRoomComparison, isNumericalBestValue, parseVndAmount } from '../../services/roomPriceComparison';
 import type { ComparisonResponse, ComparisonScenario, MockComparisonRoom, RoomOffer, RoomOfferSearch, SourceResult } from '../../services/roomPriceComparison';
 import { travelNights } from '../../utils/frontendState';
 import { formatVnd } from '../live/LiveUi';
@@ -77,7 +77,7 @@ function fallbackDirectSource(search: RoomOfferSearch, mockRoom?: MockComparison
       cancellationPolicy: 'Đặt trực tiếp trên StayFinder',
       quotedAt: new Date().toISOString(),
       bookingUrl: '',
-      bestValue: true,
+      bestValue: false,
       pricePerNight: unitPrice,
       taxesAndFees: 0,
     }],
@@ -154,7 +154,13 @@ function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
   const lowestOtaTotal = otaOffers.length ? Math.min(...otaOffers.map((offer) => offer.totalStayPrice)) : null;
 
   return <View style={styles.offers} accessibilityLiveRegion="polite">
-    {comparisonUsesHttp && <Text style={styles.controlLabel}>{result.dataMode === 'MOCK' ? 'Giá mô phỏng từ server' : 'So sánh giá trực tiếp và đối tác'}</Text>}
+    <View style={styles.modeBadgeRow}>
+      <View style={[styles.modeBadge, result.dataMode === 'LIVE' ? styles.modeBadgeLive : styles.modeBadgeSandbox]}>
+        <Text style={[styles.modeBadgeText, result.dataMode === 'LIVE' ? styles.modeBadgeTextLive : styles.modeBadgeTextSandbox]}>
+          {result.dataMode === 'LIVE' ? 'Dữ liệu trực tuyến' : 'Dữ liệu mô phỏng (Sandbox OTA)'}
+        </Text>
+      </View>
+    </View>
     {directSource && <View style={[styles.card, styles.directCard]}>
       <View style={styles.providerRow}>
         <View style={styles.provider}>
@@ -166,7 +172,7 @@ function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
         </View>
       </View>
       {directSource.status === 'AVAILABLE' ? directSource.offers.map((offer, index) => {
-        const isBestValue = offer.bestValue === true || (lowestTotal !== null && offer.totalStayPrice <= lowestTotal);
+        const isBestValue = lowestTotal !== null && offer.totalStayPrice <= lowestTotal;
         const directSavings = lowestOtaTotal !== null ? lowestOtaTotal - offer.totalStayPrice : 0;
         return <View key={index} style={styles.offer}>
           <View style={styles.priceRow}>
@@ -197,7 +203,7 @@ function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
           const savings = savingsAgainst(offer, comparisonPool);
           const externalUrl = offer.deepLinkUrl ?? offer.bookingUrl;
           const showExternalLink = canOpenExternalOfferUrl(externalUrl, result.dataMode);
-          const isBestOta = offer.bestValue === true && (lowestTotal === null || offer.totalStayPrice <= lowestTotal);
+          const isBestOta = isNumericalBestValue(offer.totalStayPrice, lowestTotal);
           return <View key={index} style={styles.offer}>
             <View style={styles.priceRow}>
               <Text style={styles.price}>{formatVnd(offer.totalStayPrice)}</Text>
@@ -293,6 +299,13 @@ const styles = StyleSheet.create({
   switchText: { color: COLORS.textPrimary, fontFamily: TYPOGRAPHY.families.semibold, fontSize: 14 },
   selectedSwitchText: { color: COLORS.onPrimary },
   offers: { gap: 10 },
+  modeBadgeRow: { flexDirection: 'row', alignItems: 'center' },
+  modeBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADII.full, borderWidth: 1 },
+  modeBadgeSandbox: { backgroundColor: COLORS.bgSecondary, borderColor: COLORS.borderControl },
+  modeBadgeLive: { backgroundColor: COLORS.surfaceMint, borderColor: COLORS.primary },
+  modeBadgeText: { fontFamily: TYPOGRAPHY.families.semibold, fontSize: 12, lineHeight: 16 },
+  modeBadgeTextSandbox: { color: COLORS.textSecondary },
+  modeBadgeTextLive: { color: COLORS.primary },
   card: { borderRadius: 16, borderWidth: 1, borderColor: COLORS.borderLight, padding: 14, gap: 8 },
   directCard: { borderColor: COLORS.primary, backgroundColor: COLORS.bgCard },
   providerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

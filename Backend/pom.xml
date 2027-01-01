@@ -11,9 +11,9 @@
 	<groupId>io.github.hienpham0344</groupId>
 	<artifactId>stayfinder</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
-	<url/>
+	<name>StayFinder Backend</name>
+	<description>StayFinder accommodation booking, SePay payment, and OTA price comparison API</description>
+	<url>https://github.com/hienpham0344/stayfinder</url>
 	<licenses>
 		<license/>
 	</licenses>

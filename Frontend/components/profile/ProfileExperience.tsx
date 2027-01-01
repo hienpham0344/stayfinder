@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, ChevronRight, CircleHelp, Globe2, Heart, LogOut, Settings, ShieldCheck, Star, Wallet } from '../../constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Se121SharedAsset } from '../ui/Se121SharedAssets';
+import { utf8ByteLength, validatePasswordBytes } from '../../utils/frontendState';
 import { COLORS, RADII, SIZES, SPACING, TYPOGRAPHY } from '../../constants/tokens';
 
 import type { ApiUser } from '../../services/api';
@@ -125,11 +126,16 @@ export function ProfilePanel({ points, account, children, feedback }: {
     }
   };
   const savePassword = () => {
-    if (!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword) { setError("Nhập mật khẩu hiện tại và xác nhận mật khẩu mới có ít nhất 8 ký tự."); return; }
+    if (!currentPassword) { setError("Vui lòng nhập mật khẩu hiện tại."); return; }
+    if (utf8ByteLength(currentPassword) > 72) { setError("Mật khẩu hiện tại vượt quá giới hạn 72 byte UTF-8."); return; }
+    const pwErr = validatePasswordBytes(newPassword, 8);
+    if (pwErr) { setError(pwErr); return; }
+    if (newPassword !== confirmPassword) { setError("Xác nhận mật khẩu mới không khớp."); return; }
     if (!account) { setNotice("Mật khẩu không thay đổi trong bản thử nghiệm."); closeDialog(); return; }
     void perform(async () => {
       await account.changePassword(currentPassword, newPassword);
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setDialog(null);
+      notify("Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.");
       router.replace('/auth/demo?mode=login');
     });
   };

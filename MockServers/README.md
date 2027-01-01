@@ -51,7 +51,7 @@ Validation and response behavior:
 
 - `checkOut` must be strictly after `checkIn` with a stay length between `1` and `365` nights (`HTTP 400` on invalid date ranges).
 - `referencePricePerNight >= 1`, `rooms > 0`, `guests > 0`, and `currency` must be `"VND"` (StayFinder's Backend aggregator enforces `rooms = 1` to match single-room booking totals).
-- Responses echo `accommodationId` and `roomId` so the Backend aggregator can reject mismatched room quotes, compute deterministic nightly rates plus taxes/fees, apply distinct refund policies (`BOOKING` refundable, `AGODA` non-refundable), and return external `https://www.booking.com/...` and `https://www.agoda.com/...` search URLs.
+- Responses echo `accommodationId` and `roomId` so the Backend aggregator can reject mismatched room quotes, compute deterministic SHA-256 market variance over `accommodationId:roomId:checkIn:checkOut` (base nightly factor `0.86x..1.14x` plus realistic taxes/fees, availability `1..6`, and mixed `refundable` policies so StayFinder, Booking.com, and Agoda each win across different rooms/dates), derive non-colliding SHA-256 8-hex external hotel/room IDs, and return property/room deep-link URLs on `https://www.booking.com/...` and `https://www.agoda.com/...`.
 
 ## Configuration
 

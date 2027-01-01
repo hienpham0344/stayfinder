@@ -31,7 +31,26 @@ public class PartnerPromotionService {
         UUID actor = CurrentUser.require().id();
         if (accommodationId != null) accommodations.findByIdAndPartnerId(accommodationId, actor)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
-        return promotions.findOwned(actor, accommodationId, ManagementPages.of(page, size)).map(this::view);
+        Page<PartnerPromotion> result = promotions.findOwned(actor, accommodationId, ManagementPages.of(page, size));
+        if (result.isEmpty()) return result.map(this::view);
+        java.util.Set<UUID> accommodationIds = result.getContent().stream()
+                .map(PartnerPromotion::getAccommodationId).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Map<UUID, String> namesByAccommodationId = accommodations.findAllById(accommodationIds).stream()
+                .collect(java.util.stream.Collectors.toMap(a -> a.getId(), a -> a.getName() == null ? "" : a.getName()));
+        java.util.List<UUID> promotionIds = result.getContent().stream().map(PartnerPromotion::getId).toList();
+        java.util.Map<UUID, PromotionUsageRepository.UsageSummary> usageByPromotionId = usages
+                .summarizeByPromotionIds(promotionIds, clock.instant()).stream()
+                .collect(java.util.stream.Collectors.toMap(PromotionUsageRepository.UsageSummary::getPromotionId, s -> s));
+        return result.map(p -> {
+            PromotionUsageRepository.UsageSummary summary = usageByPromotionId.get(p.getId());
+            long used = summary == null || summary.getUsedCount() == null ? 0L : summary.getUsedCount();
+            long reserved = summary == null || summary.getReservedCount() == null ? 0L : summary.getReservedCount();
+            return new PromotionDtos.View(p.getId(), p.getAccommodationId(),
+                    namesByAccommodationId.getOrDefault(p.getAccommodationId(), ""), p.getCode(), p.getTitle(),
+                    p.getDiscountPercent(), p.getMinSpend(), p.getUsageLimit(), used, reserved,
+                    p.getValidUntil(), p.isActive(), p.getVersion(), p.getCreatedAt());
+        });
     }
     @Transactional
     public PromotionDtos.View create(PromotionDtos.Create request) {

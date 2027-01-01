@@ -55,6 +55,7 @@ paths:
                   rooms: 1
                   guests: 2
                   nights: 2
+                  dataMode: SANDBOX
                   quotes:
                     - provider: STAYFINDER
                       status: AVAILABLE
@@ -120,7 +121,7 @@ components:
         result: { $ref: '#/components/schemas/PriceComparisonResponse' }
     PriceComparisonResponse:
       type: object
-      required: [accommodationId, roomId, accommodationName, roomName, checkIn, checkOut, rooms, guests, nights, quotes]
+      required: [accommodationId, roomId, accommodationName, roomName, checkIn, checkOut, rooms, guests, nights, dataMode, quotes]
       properties:
         accommodationId: { type: string, format: uuid }
         roomId: { type: string, format: uuid }
@@ -131,6 +132,7 @@ components:
         rooms: { type: integer, minimum: 1, maximum: 1 }
         guests: { type: integer, minimum: 1, maximum: 100 }
         nights: { type: integer, minimum: 1, maximum: 365 }
+        dataMode: { type: string, enum: [SANDBOX, LIVE] }
         quotes:
           type: array
           minItems: 3

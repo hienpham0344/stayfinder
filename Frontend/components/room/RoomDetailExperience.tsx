@@ -10,7 +10,7 @@ import { ArrowLeft, ChevronRight, Heart, MapPin, Star, X } from '../../constants
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { findStay, stayGallery } from '../../constants/stayCatalog';
-import { useBookingDraft } from '../../state/AppState';
+import { useBookingDraft, useReservations } from '../../state/AppState';
 import { availableRoom } from '../../utils/frontendState';
 import { demoRoomOffer } from '../../utils/demoRoomOffer';
 import { MissingStay } from '../ui/MissingStay';
@@ -37,6 +37,21 @@ export function RoomDetailExperience() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const stay = findStay(id);
   const { draft, beginBooking } = useBookingDraft();
+  const { bookings } = useReservations();
+  const submittedReviews = stay
+    ? bookings
+        .filter((item) => item.stayId === stay.id && item.review && item.review.comment.trim().length > 0)
+        .map((item) => ({
+          id: item.id,
+          author: item.name?.trim() || 'Khách lưu trú StayFinder',
+          rating: item.review!.rating,
+          comment: item.review!.comment,
+        }))
+    : [];
+  const totalReviewCount = stay ? stay.reviewCount + submittedReviews.length : 0;
+  const effectiveRating = stay
+    ? (stay.rating * stay.reviewCount + submittedReviews.reduce((sum, r) => sum + r.rating, 0)) / Math.max(1, totalReviewCount)
+    : 0;
   const availableTier = stay ? availableRoom(stay, draft, draft.stayId === stay.id ? draft.tierId : undefined) : undefined;
   const comparison = demoRoomOffer(availableTier?.id, draft);
   const propertyImages = stay ? stayGallery(stay) : [];
@@ -63,13 +78,26 @@ export function RoomDetailExperience() {
         </View>
       </View>
       <View style={[styles.body, { paddingHorizontal: gutter }]}>
-        <View style={styles.titleRow}><Text style={styles.title}>{stay.title}</Text><View style={styles.ratingPill}><Se121SharedAsset source={require('../../assets/figma/exhaust-review-completion/property-rating.svg')} width={11.6667} height={11.0833} nativeFallback={<Star size={12} color={COLORS.accentOrange} fill={COLORS.accentOrange} />} /><Text style={styles.ratingText}>{stay.rating.toFixed(1)}</Text></View></View>
+        <View style={styles.titleRow}><Text style={styles.title}>{stay.title}</Text><View style={styles.ratingPill}><Se121SharedAsset source={require('../../assets/figma/exhaust-review-completion/property-rating.svg')} width={11.6667} height={11.0833} nativeFallback={<Star size={12} color={COLORS.accentOrange} fill={COLORS.accentOrange} />} /><Text style={styles.ratingText}>{effectiveRating.toFixed(1)}</Text></View></View>
         <Pressable style={styles.locationLine} onPress={() => setDialogVisible(true)} accessibilityRole="button" accessibilityLabel={`${stay.location.city}, ${stay.location.province}`}><Se121SharedAsset source={require('../../assets/figma/exhaust-review-completion/property-location.svg')} width={12} height={15} nativeFallback={<MapPin size={15} color={COLORS.textSecondary} />} /><Text style={styles.locationText}>{stay.location.city}, {stay.location.province}</Text></Pressable>
         <AmenityGrid amenities={stay.amenities} />
         <View style={styles.aboutSection}><Text style={styles.sectionTitle}>Về chỗ ở này</Text><Text style={styles.description}>{stay.description}{expanded ? `\n\n${PROPERTY_DETAILS}` : ''}</Text><Pressable onPress={() => setExpanded(!expanded)} style={styles.readMore} accessibilityRole="button"><Text style={styles.readMoreText}>{expanded ? 'Thu gọn' : 'Xem thêm'}</Text></Pressable></View>
         <View style={styles.locationSection}><Text style={styles.sectionTitle}>Vị trí</Text><Text style={styles.description}>{stay.location.address}</Text></View>
-        <View style={styles.reviewsSection}><View style={styles.reviewsSummary}><View style={styles.reviewScore}><Text style={styles.reviewRating}>{stay.rating.toFixed(1)}</Text><View><View style={styles.reviewStars}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={13} color={COLORS.accentOrange} fill={star < 5 ? COLORS.accentOrange : 'none'} />)}</View><Text style={styles.reviewCount}>({stay.reviewCount} đánh giá mẫu)</Text></View></View></View>
-          <View style={styles.guestReviews}><Text style={styles.sectionTitle}>Đánh giá của khách</Text><Text style={styles.reviewHint}>Xem đánh giá mẫu theo số sao</Text><View style={styles.reviewFilters}>{[1, 2, 3, 4, 5].map((stars) => <Pressable key={stars} style={[styles.reviewFilter, { minWidth: reviewFilterWidth }, stars === selectedReviewStars && styles.selectedReviewFilter]} onPress={() => setSelectedReviewStars(stars)} accessibilityRole="button" accessibilityLabel={'Lọc đánh giá ' + stars + ' sao'} accessibilityState={{ selected: stars === selectedReviewStars }} aria-pressed={stars === selectedReviewStars}><Text style={[styles.reviewFilterText, stars === selectedReviewStars && styles.selectedReviewFilterText]}>{stars} ★</Text></Pressable>)}</View><View style={styles.reviewCard}><Text style={styles.reviewCardText}>{REVIEW_BY_STARS[selectedReviewStars].heading}</Text><Text style={styles.reviewCardText}>{REVIEW_BY_STARS[selectedReviewStars].text}</Text></View></View>
+        <View style={styles.reviewsSection}><View style={styles.reviewsSummary}><View style={styles.reviewScore}><Text style={styles.reviewRating}>{effectiveRating.toFixed(1)}</Text><View><View style={styles.reviewStars}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={13} color={COLORS.accentOrange} fill={star <= Math.round(effectiveRating) ? COLORS.accentOrange : 'none'} />)}</View><Text style={styles.reviewCount}>({totalReviewCount} đánh giá{submittedReviews.length > 0 ? ` · gồm ${submittedReviews.length} đánh giá bạn vừa gửi` : ' mẫu'})</Text></View></View></View>
+          <View style={styles.guestReviews}>
+            <Text style={styles.sectionTitle}>Đánh giá của khách</Text>
+            {submittedReviews.map((review) => (
+              <View key={review.id} style={[styles.reviewCard, { borderColor: COLORS.primary }]}>
+                <Text style={[styles.reviewCardText, { color: COLORS.primary, fontFamily: TYPOGRAPHY.families.semibold }]}>
+                  {review.author} · {review.rating} sao (Đánh giá của bạn)
+                </Text>
+                <Text style={styles.reviewCardText}>{review.comment}</Text>
+              </View>
+            ))}
+            <Text style={styles.reviewHint}>Xem đánh giá theo số sao</Text>
+            <View style={styles.reviewFilters}>{[1, 2, 3, 4, 5].map((stars) => <Pressable key={stars} style={[styles.reviewFilter, { minWidth: Math.max(48, reviewFilterWidth) }, stars === selectedReviewStars && styles.selectedReviewFilter]} onPress={() => setSelectedReviewStars(stars)} accessibilityRole="button" accessibilityLabel={'Lọc đánh giá ' + stars + ' sao'} accessibilityState={{ selected: stars === selectedReviewStars }} aria-pressed={stars === selectedReviewStars}><Text style={[styles.reviewFilterText, stars === selectedReviewStars && styles.selectedReviewFilterText]}>{stars} ★</Text></Pressable>)}</View>
+            <View style={styles.reviewCard}><Text style={styles.reviewCardText}>{REVIEW_BY_STARS[selectedReviewStars].heading}</Text><Text style={styles.reviewCardText}>{REVIEW_BY_STARS[selectedReviewStars].text}</Text></View>
+          </View>
         </View>
       </View>
     </ScrollView>

@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.springframework.data.domain.Page;
@@ -35,18 +37,41 @@ public class PaymentServiceImpl implements PaymentService {
     private final BookingPaymentOperations bookingPaymentOperations;
     private final PaymentMapper mapper;
     private final String receivingAccountNumber;
+    private final String receivingBankCode;
+    private final String webhookSecret;
+    private final boolean reconciliationEnabled;
+    private final String reconciliationMode;
+    private final String sepayApiToken;
     private final Clock clock;
+
+    public PaymentServiceImpl(PaymentRepository paymentRepository, PaymentMethodRepository paymentMethodRepository,
+                              BookingPaymentOperations bookingPaymentOperations, PaymentMapper mapper,
+                              String receivingAccountNumber, Clock clock) {
+        this(paymentRepository, paymentMethodRepository, bookingPaymentOperations, mapper,
+                receivingAccountNumber, "", "unit-test-secret", false, "WEBHOOK_NATIVE", "", clock);
+    }
 
     @Autowired
     public PaymentServiceImpl(PaymentRepository paymentRepository, PaymentMethodRepository paymentMethodRepository,
                               BookingPaymentOperations bookingPaymentOperations, PaymentMapper mapper,
-                              @Value("${SEPAY_BANK_ACCOUNT_NUMBER:}") String receivingAccountNumber, Clock clock) {
+                              @Value("${stayfinder.payment.sepay.bank-account-number:${SEPAY_BANK_ACCOUNT_NUMBER:}}") String receivingAccountNumber,
+                              @Value("${stayfinder.payment.sepay.bank-code:${SEPAY_BANK_CODE:}}") String receivingBankCode,
+                              @Value("${SEPAY_WEBHOOK_SECRET:}") String webhookSecret,
+                              @Value("${stayfinder.payment.reconciliation.enabled:false}") boolean reconciliationEnabled,
+                              @Value("${stayfinder.payment.reconciliation.mode:WEBHOOK_NATIVE}") String reconciliationMode,
+                              @Value("${stayfinder.payment.sepay.api-token:${SEPAY_API_TOKEN:}}") String sepayApiToken,
+                              Clock clock) {
         this.clock = clock;
         this.paymentRepository = paymentRepository;
         this.paymentMethodRepository = paymentMethodRepository;
         this.bookingPaymentOperations = bookingPaymentOperations;
         this.mapper = mapper;
-        this.receivingAccountNumber = receivingAccountNumber;
+        this.receivingAccountNumber = receivingAccountNumber == null ? "" : receivingAccountNumber.trim();
+        this.receivingBankCode = receivingBankCode == null || receivingBankCode.isBlank() ? null : receivingBankCode.trim();
+        this.webhookSecret = webhookSecret == null ? "" : webhookSecret.trim();
+        this.reconciliationEnabled = reconciliationEnabled;
+        this.reconciliationMode = reconciliationMode == null ? "" : reconciliationMode.trim();
+        this.sepayApiToken = sepayApiToken == null ? "" : sepayApiToken.trim();
     }
 
     @Override
@@ -63,6 +88,7 @@ public class PaymentServiceImpl implements PaymentService {
         if (receivingAccountNumber.isBlank()) {
             throw new IllegalStateException("SEPAY_BANK_ACCOUNT_NUMBER must be configured before creating payments");
         }
+        requireSettlementConfigured();
         if (request != null && request.paymentMethodId() != null
                 && !paymentMethodRepository.existsById(request.paymentMethodId())) {
             throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
@@ -92,17 +118,50 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public PaymentResponse pending(UUID bookingId) {
-        ownedBooking(bookingId);
+        BookingPaymentView booking = ownedBooking(bookingId);
+        if (booking.status() != BookingStatus.PENDING || booking.expiredAt(clock.instant())) {
+            throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE, "Booking hold has expired or is no longer pending");
+        }
+        if (receivingAccountNumber.isBlank()) {
+            throw new BusinessException(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE, "Payment receiving account is not configured");
+        }
+        requireSettlementConfigured();
         return paymentRepository.findByBookingIdAndStatus(bookingId, PaymentStatus.PENDING, PageRequest.of(0, 1))
                 .stream().findFirst().map(this::toResponse)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
     }
 
+    private void requireSettlementConfigured() {
+        boolean webhookReady = !webhookSecret.isBlank();
+        boolean pollerReady = reconciliationEnabled
+                && "VERIFIED_SHARED".equalsIgnoreCase(reconciliationMode)
+                && !sepayApiToken.isBlank();
+        if (!webhookReady && !pollerReady) {
+            throw new BusinessException(ErrorCode.PAYMENT_INTAKE_UNAVAILABLE,
+                    "Payment settlement is unavailable; configure SePay webhook secret or active verified reconciliation");
+        }
+    }
+
     private PaymentResponse toResponse(Payment payment) {
         PaymentResponse response = mapper.toResponse(payment);
+        String acc = receivingAccountNumber.isBlank() ? null : receivingAccountNumber;
+        String qrUrl = buildQrImageUrl(acc, receivingBankCode, response.amount(), response.paymentCode());
         return new PaymentResponse(response.id(), response.bookingId(), response.paymentMethodId(),
                 response.amount(), response.transactionId(), response.status(), response.createdAt(),
-                response.paymentCode(), receivingAccountNumber);
+                response.paymentCode(), receivingAccountNumber, receivingBankCode, qrUrl);
+    }
+
+    public static String buildQrImageUrl(String accountNumber, String bankCode, java.math.BigDecimal amount, String paymentCode) {
+        if (accountNumber == null || accountNumber.isBlank()
+                || bankCode == null || bankCode.isBlank()
+                || amount == null || amount.signum() <= 0
+                || paymentCode == null || paymentCode.isBlank()) {
+            return null;
+        }
+        return "https://qr.sepay.vn/img?acc=" + URLEncoder.encode(accountNumber.trim(), StandardCharsets.UTF_8)
+                + "&bank=" + URLEncoder.encode(bankCode.trim(), StandardCharsets.UTF_8)
+                + "&amount=" + amount.toBigInteger()
+                + "&des=" + URLEncoder.encode(paymentCode.trim(), StandardCharsets.UTF_8);
     }
 
     private BookingPaymentView ownedBooking(UUID bookingId) {

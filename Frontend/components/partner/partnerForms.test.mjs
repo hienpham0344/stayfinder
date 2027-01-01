@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { propertyWrite, validIsoDate, vietnamDate, vietnamInstant } from './partnerForms.ts';
+import {
+  isValidPropertyImageUrl,
+  parseOptionalCoordinate,
+  propertyWrite,
+  roomStatusDisplay,
+  validIsoDate,
+  vietnamDate,
+  vietnamInstant,
+} from './partnerForms.ts';
+
+test('image URL validator allows https and loopback http://localhost or http://127.0.0.1 dev assets while rejecting arbitrary http', () => {
+  assert.equal(isValidPropertyImageUrl(''), true);
+  assert.equal(isValidPropertyImageUrl('https://images.unsplash.com/photo.jpg'), true);
+  assert.equal(isValidPropertyImageUrl('http://127.0.0.1:49518/assets/room.jpg'), true);
+  assert.equal(isValidPropertyImageUrl('http://localhost:8080/static/cover.png'), true);
+  assert.equal(isValidPropertyImageUrl('http://evil.example.com/room.jpg'), false);
+  assert.equal(isValidPropertyImageUrl('ftp://127.0.0.1/room.jpg'), false);
+});
+
+test('coordinates and pending property room badge reflect moderation state accurately', () => {
+  assert.deepEqual(parseOptionalCoordinate('16.0544', -90, 90), { valid: true, value: 16.0544 });
+  assert.deepEqual(parseOptionalCoordinate('95', -90, 90), { valid: false, value: null });
+  assert.deepEqual(roomStatusDisplay('AVAILABLE', 'PENDING'), { label: 'Chờ duyệt lại', tone: 'warning' });
+  assert.deepEqual(roomStatusDisplay('AVAILABLE', 'ACTIVE'), { label: 'Đang mở bán', tone: 'success' });
+  assert.deepEqual(roomStatusDisplay('MAINTENANCE', 'PENDING'), { label: 'Bảo trì', tone: 'warning' });
+});
 
 test('editing cover and text preserves gallery, features, coordinates and loaded version', () => {
   const detail = { accommodation: { version: 9, latitude: 10.4, longitude: 106.8 }, imageUrls: ['old-cover', 'gallery-1', 'gallery-2'], featureIds: ['pool', 'wifi'] };

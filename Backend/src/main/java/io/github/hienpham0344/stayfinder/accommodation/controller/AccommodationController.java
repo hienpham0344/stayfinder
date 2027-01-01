@@ -60,7 +60,7 @@ public class AccommodationController {
             default -> "createdAt";
         };
         Sort.Direction sortDirection = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        PageRequest pageable = PageRequest.of(Math.max(page, 0), boundedSize,
+        PageRequest pageable = io.github.hienpham0344.stayfinder.common.validation.Paging.of(page, boundedSize,
                 Sort.by(sortDirection, sortProperty).and(Sort.by(Sort.Direction.DESC, "id")));
         return ResponseEntity.ok(ApiResponse.success(searchService.search(new AccommodationSearch(q, typeId,
                 featureIds, minPrice, maxPrice, checkIn, checkOut, guests), pageable)));

@@ -2,7 +2,7 @@
 
 ## Cấu hình
 
-Áp dụng migration 011 bằng Backend/scripts/migrate-database.py trên PostgreSQL đã có các migration trước. Backend cần quyền đọc và ghi hai bảng partner_applications và partner_evidence. Không cấp quyền trực tiếp cho client Supabase. Bản này lưu hai ảnh trong PostgreSQL, mỗi ảnh JPG hoặc PNG tối đa 2 MB.
+Áp dụng migration 012 bằng Backend/scripts/migrate-database.py trên PostgreSQL đã có các migration trước. Backend cần quyền đọc và ghi hai bảng partner_applications và partner_evidence. Không cấp quyền trực tiếp cho client Supabase. Bản này lưu hai ảnh trong PostgreSQL, mỗi ảnh JPG hoặc PNG tối đa 2 MB.
 
 Cấu hình các biến môi trường của tiến trình backend trước khi khởi động.
 

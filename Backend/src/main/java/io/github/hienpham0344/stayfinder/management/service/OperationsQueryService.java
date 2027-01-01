@@ -95,9 +95,11 @@ public class OperationsQueryService {
     }
 
     @PreAuthorize("hasRole('PARTNER')")
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ManagementViews.Statistics partnerStatistics() { return statistics(CurrentUser.require().id()); }
 
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ManagementViews.Statistics adminStatistics() { return statistics(null); }
 
     private ManagementViews.Statistics statistics(UUID partnerId) {

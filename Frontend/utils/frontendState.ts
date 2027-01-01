@@ -22,17 +22,38 @@ export type SearchFilters = {
   amenities: string[]; sortBy: 'recommended' | 'price' | 'rating';
 };
 
-export const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const HO_CHI_MINH_OFFSET_MS = 7 * 3600_000;
+
+export function dateKey(date: Date = new Date()): string {
+  const ict = new Date(date.getTime() + HO_CHI_MINH_OFFSET_MS);
+  return `${ict.getUTCFullYear()}-${String(ict.getUTCMonth() + 1).padStart(2, '0')}-${String(ict.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function todayInHoChiMinh(now: Date | number = new Date()): string {
+  return dateKey(typeof now === 'number' ? new Date(now) : now);
+}
+
+export function addTravelDays(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day + days));
+  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`;
+}
+
 export function parseTravelDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  return dateKey(date) === value ? date : null;
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return null;
+  return new Date(utc.getTime() + 5 * 3600_000); // 05:00 UTC = 12:00 Asia/Ho_Chi_Minh noon
 }
 export function travelNights(start: string, end: string) {
   const from = parseTravelDate(start); const to = parseTravelDate(end);
   if (!from || !to) return 0;
-  return Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000);
+  return Math.round((fromToUtcDay(end) - fromToUtcDay(start)) / 86400000);
+}
+function fromToUtcDay(ymd: string) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
 }
 export function validTravelDates(start: string, end: string, today = new Date()) {
   return !!parseTravelDate(start) && start >= dateKey(today) && travelNights(start, end) > 0;
@@ -40,11 +61,30 @@ export function validTravelDates(start: string, end: string, today = new Date())
 export function canPayBooking(status: string, expiresAt: string | null, now: number) {
   return status === 'PENDING' && (expiresAt === null || now < Date.parse(expiresAt));
 }
+export function canCancelConfirmedBooking(status: string, checkInDate: string | null | undefined, now: Date | number = new Date()) {
+  if (status !== 'CONFIRMED' || !checkInDate || !parseTravelDate(checkInDate)) return false;
+  return checkInDate > todayInHoChiMinh(now);
+}
+export const MAX_PAGINATION_OFFSET = 10_000;
+export function capPaginationPages(totalPages: number, pageSize = 20): number {
+  const safeSize = Math.max(1, Math.floor(pageSize));
+  const maxPages = Math.max(1, Math.floor(MAX_PAGINATION_OFFSET / safeSize));
+  return Math.max(0, Math.min(Math.floor(totalPages), maxPages));
+}
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+export function validatePasswordBytes(password: string, minChars = 8): string {
+  if (password.length < minChars) return `Mật khẩu cần ít nhất ${minChars} ký tự.`;
+  if (utf8ByteLength(password) > 72) return 'Mật khẩu tối đa 72 byte UTF-8 (ký tự tiếng Việt có dấu chiếm nhiều byte).';
+  return '';
+}
 
 export function createDraft(today = new Date()): BookingDraft {
-  const start = new Date(today); start.setDate(start.getDate() + 1);
-  const end = new Date(start); end.setDate(end.getDate() + 3);
-  return { stayId: '', tierId: '', checkIn: dateKey(start), checkOut: dateKey(end), adults: 2, children: 0, rooms: 1, name: '', email: '', phone: '', request: '', rewardApplied: false };
+  const todayYmd = dateKey(today);
+  const checkIn = addTravelDays(todayYmd, 1);
+  const checkOut = addTravelDays(checkIn, 3);
+  return { stayId: '', tierId: '', checkIn, checkOut, adults: 2, children: 0, rooms: 1, name: '', email: '', phone: '', request: '', rewardApplied: false };
 }
 export function roomCanHost(room: RoomTier, party: Pick<BookingDraft, 'rooms' | 'adults' | 'children'>) {
   return Number.isInteger(party.rooms) && Number.isInteger(party.adults) && Number.isInteger(party.children) && party.rooms > 0 && party.adults >= 1 && party.children >= 0 && room.availableCount >= party.rooms && room.maxGuests * party.rooms >= party.adults + party.children;
@@ -58,15 +98,14 @@ export function quoteBooking(stay: Stay, draft: BookingDraft, points: number): B
   if (!room || !roomCanHost(room, draft)) throw new Error('Chọn phòng còn trống và đủ chỗ cho số khách.');
   const nights = travelNights(draft.checkIn, draft.checkOut);
   if (nights < 1) throw new Error('Vui lòng chọn ngày lưu trú hợp lệ.');
-  const roomTotal = Math.round(room.pricePerNight * nights * draft.rooms * 100) / 100;
-  const fees = (stay.cleaningFee + stay.serviceFee) * draft.rooms;
-  const pointsUsed = draft.rewardApplied && points >= 2500 ? Math.min(2500, Math.floor((roomTotal + fees) * 100)) : 0;
-  const discount = pointsUsed / 100;
-  return { nights, rate: room.pricePerNight, roomTotal, fees, discount, pointsUsed, total: Math.round((roomTotal + fees - discount) * 100) / 100 };
+  const roomTotal = Math.round(room.pricePerNight * nights * draft.rooms);
+  const fees = Math.round((stay.cleaningFee + stay.serviceFee) * draft.rooms);
+  const pointsUsed = draft.rewardApplied && points >= 2500 ? Math.min(2500, Math.floor((roomTotal + fees) / 100)) : 0;
+  const discount = pointsUsed * 100;
+  return { nights, rate: room.pricePerNight, roomTotal, fees, discount, pointsUsed, total: Math.max(0, roomTotal + fees - discount) };
 }
-const MONEY_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const MONEY_DECIMAL_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const formatMoney = (amount: number, decimals = false) => (decimals ? MONEY_DECIMAL_FORMAT : MONEY_FORMAT).format(amount);
+const VND_FORMAT = new Intl.NumberFormat('vi-VN');
+export const formatMoney = (amount: number, _decimals = false) => `${VND_FORMAT.format(Math.round(amount))} ₫`;
 export function formatDateRange(start: string, end: string) {
   const from = parseTravelDate(start); const to = parseTravelDate(end);
   if (!from || !to) return 'Chọn ngày lưu trú';

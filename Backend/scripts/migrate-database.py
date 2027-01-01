@@ -40,6 +40,9 @@ def load_manifest():
 
 def discover():
     files = sorted(p for p in MIGRATIONS.glob("*.sql") if NAME.match(p.name))
+    for previous, current in zip(files, files[1:]):
+        if previous.name[:3] == current.name[:3]:
+            raise SystemExit(f"Duplicate migration version: {previous.name} and {current.name}")
     manifest = load_manifest()
     for p in files:
         expected = manifest.get(p.name)
@@ -51,6 +54,30 @@ def discover():
     if missing:
         raise SystemExit("Manifest lists missing files: " + ", ".join(sorted(missing)))
     return files
+
+
+def select_baseline_files(files, baseline_up_to):
+    prefix = (baseline_up_to or "").strip()
+    if not prefix:
+        raise SystemExit("--record-only requires a non-empty --baseline-up-to <prefix> (e.g. 003)")
+    matches = [
+        idx for idx, p in enumerate(files)
+        if p.name == prefix
+        or p.stem == prefix
+        or p.name[:3] == prefix
+        or (len(prefix) >= 3 and p.name.startswith(prefix))
+    ]
+    if not matches:
+        known = ", ".join(p.name[:3] for p in files)
+        raise SystemExit(
+            "Unknown migration prefix '%s' for --baseline-up-to (available prefixes: %s)" % (prefix, known)
+        )
+    if len(matches) > 1:
+        matched_names = ", ".join(files[idx].name for idx in matches)
+        raise SystemExit(
+            "Ambiguous migration prefix '%s' for --baseline-up-to (matches: %s)" % (prefix, matched_names)
+        )
+    return files[: matches[0] + 1]
 
 
 def build_script(files, record_only):
@@ -69,7 +96,7 @@ def build_script(files, record_only):
             "DO $$ BEGIN RAISE EXCEPTION 'Checksum drift in applied migration %s'; END $$;" % p.name,
             "\\endif",
             "\\if :is_pending",
-            "\\echo Applying %s" % p.name,
+            "\\echo %s %s" % ("Recording baseline" if record_only else "Applying", p.name),
         ]
         if not record_only:
             out.append("\\i %s" % shlex.quote(str(p)))
@@ -82,10 +109,19 @@ def build_script(files, record_only):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--record-only", action="store_true",
-                    help="Record pending migrations as applied WITHOUT running them (adopt a database already migrated by hand)")
+                    help="Record pending migrations up to --baseline-up-to as applied WITHOUT running them")
+    ap.add_argument("--baseline-up-to", metavar="PREFIX",
+                    help="Required with --record-only: target migration prefix (e.g. 003) up to which migrations are recorded")
     ap.add_argument("--dry-run", action="store_true", help="Validate files and print the SQL script only")
     args = ap.parse_args()
+    if args.record_only and not args.baseline_up_to:
+        ap.error("--record-only requires --baseline-up-to <prefix> (e.g. --baseline-up-to 003)")
+    if args.baseline_up_to and not args.record_only:
+        ap.error("--baseline-up-to can only be used together with --record-only")
+
     files = discover()
+    if args.record_only:
+        files = select_baseline_files(files, args.baseline_up_to)
     script = build_script(files, args.record_only)
     if args.dry_run:
         print(script)

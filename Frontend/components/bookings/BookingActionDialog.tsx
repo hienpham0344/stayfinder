@@ -54,7 +54,7 @@ export function BookingActionDialog({ action, token, close, finished }: {
     try {
       if (action.type === 'cancel') {
         await cancelBooking(booking.id);
-        finished('Đã hủy đơn đặt phòng.');
+        finished(booking.status === 'CONFIRMED' ? 'Đã hủy đặt phòng và gửi yêu cầu hoàn tiền.' : 'Đã hủy đơn đặt phòng.');
       } else {
         // A previous create may have succeeded even if its response never arrived.
         let existingId = reviewId;
@@ -81,10 +81,19 @@ export function BookingActionDialog({ action, token, close, finished }: {
     <KeyboardAvoidingView style={[styles.modalBackdrop, styles.dialogScrim, { paddingTop: insets.top, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalCenter}>
         <View accessibilityViewIsModal style={[styles.modalCard, styles.manageCard]}>
-          <Text accessibilityRole="header" style={styles.manageTitle}>{action.type === 'cancel' ? 'Hủy đơn đặt phòng?' : reviewId ? 'Sửa đánh giá' : 'Đánh giá kỳ lưu trú'}</Text>
+          <Text accessibilityRole="header" style={styles.manageTitle}>
+            {action.type === 'cancel'
+              ? (booking.status === 'CONFIRMED' ? 'Hủy đặt phòng & gửi yêu cầu hoàn tiền' : 'Hủy đơn đặt phòng?')
+              : reviewId ? 'Sửa đánh giá' : 'Đánh giá kỳ lưu trú'}
+          </Text>
           <Text style={styles.manageDescription}>{snapshotTitle(booking)}</Text>
           {action.type === 'cancel' ? <View style={styles.cancelInfo}>
             <Text style={styles.cancelInfoLabel}>Tổng giá trị đơn</Text><Text style={styles.cancelInfoValue}>{formatVnd(booking.totalPrice)}</Text>
+            {booking.status === 'CONFIRMED' && (
+              <Text style={[styles.cancelInfoLabel, { marginTop: 6 }]}>
+                Đơn đã thanh toán và chưa tới ngày nhận phòng. Khi xác nhận hủy, phòng sẽ được mở lại và hệ thống tự động tạo hồ sơ yêu cầu hoàn tiền để Quản trị viên đối soát và hoàn trả.
+              </Text>
+            )}
           </View> : ready ? <>
             {!reviewId && properties.size > 1 && <View style={dialogStyles.propertyList}>
               <Text style={styles.reviewFieldLabel}>Chọn chỗ ở để đánh giá</Text>
@@ -111,7 +120,7 @@ export function BookingActionDialog({ action, token, close, finished }: {
           {ready && <Pressable accessibilityRole="button" disabled={!canSubmit} accessibilityState={{ disabled: !canSubmit }}
             style={[action.type === 'cancel' ? styles.dangerButton : styles.submitButton, !canSubmit && dialogStyles.disabled]} onPress={() => void submit()}>
             <Text style={action.type === 'cancel' ? styles.dangerText : styles.submitText}>
-              {busy ? 'Đang lưu…' : action.type === 'cancel' ? 'Xác nhận hủy' : 'Lưu đánh giá'}</Text></Pressable>}
+              {busy ? 'Đang xử lý…' : action.type === 'cancel' ? (booking.status === 'CONFIRMED' ? 'Hủy đặt phòng & gửi yêu cầu hoàn tiền' : 'Xác nhận hủy') : 'Lưu đánh giá'}</Text></Pressable>}
           <Pressable accessibilityRole="button" disabled={busy} onPress={closeWhenIdle} style={styles.dialogCancelButton}>
             <Text style={styles.dialogCancelText}>{action.type === 'cancel' ? 'Giữ đơn đặt phòng' : 'Đóng'}</Text></Pressable>
         </View>

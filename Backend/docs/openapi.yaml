@@ -7941,7 +7941,27 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ]
       }
     },
     "/api/favorites/check": {
@@ -8532,7 +8552,7 @@
             }
           }
         },
-        "description": "Requires CUSTOMER; pending retries return the current application."
+        "description": "Resubmit an existing legacy customer application only. First-time applicants must use /api/intake/submit."
       }
     },
     "/api/partner-applications/me": {
@@ -12856,6 +12876,633 @@
           }
         }
       }
+    },
+    "/api/intake/submit": {
+      "post": {
+        "operationId": "IntakeController_submit",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/IntakeReceipt"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeForm"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/status": {
+      "post": {
+        "operationId": "IntakeController_status",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/IntakeReceipt"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/activate": {
+      "post": {
+        "operationId": "IntakeController_activate",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 72
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intake/resend": {
+      "post": {
+        "operationId": "IntakeController_resend",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/intake/{id}/proof": {
+      "get": {
+        "operationId": "IntakeController_proof",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "certificate": {
+                          "type": "string"
+                        },
+                        "photo": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "certificate",
+                        "photo"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/admin/intake/{id}/decision": {
+      "post": {
+        "operationId": "IntakeController_decide",
+        "tags": [
+          "PartnerApplication"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "CHANGES",
+                      "APPROVED",
+                      "REJECTED"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "status",
+                  "reason",
+                  "version"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13185,6 +13832,10 @@
           "promotionCode": {
             "type": "string",
             "maxLength": 40
+          },
+          "expectedTotalPrice": {
+            "type": "number",
+            "description": "Whole VND for monetary fields"
           }
         },
         "required": [
@@ -13827,7 +14478,8 @@
           },
           "userId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "businessName": {
             "type": "string"
@@ -13839,6 +14491,7 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "CHANGES",
               "APPROVED",
               "REJECTED"
             ]
@@ -13861,6 +14514,25 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "taxCode": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
           }
         },
         "required": [
@@ -14361,10 +15033,12 @@
             ]
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           },
           "relatedTransferId": {
             "type": "string",
@@ -14372,7 +15046,10 @@
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "action",
+          "note"
         ]
       },
       "PaymentCaseCommandsCompleteRefundCommand": {
@@ -14387,17 +15064,23 @@
             "format": "int64"
           },
           "refundReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 128
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "refundReference",
+          "note"
         ]
       },
       "PaymentCaseCommandsCreateRefundCommand": {
@@ -14412,14 +15095,18 @@
             "format": "int64"
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "evidenceReference": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           }
         },
         "required": [
-          "expectedVersion"
+          "requestId",
+          "expectedVersion",
+          "note"
         ]
       },
       "PaymentCaseViewsCaseDetail": {
@@ -14785,6 +15472,12 @@
           },
           "receivingAccountNumber": {
             "type": "string"
+          },
+          "receivingBankCode": {
+            "type": "string"
+          },
+          "qrImageUrl": {
+            "type": "string"
           }
         }
       },
@@ -14824,6 +15517,9 @@
           "nights": {
             "type": "integer",
             "format": "int32"
+          },
+          "dataMode": {
+            "type": "string"
           },
           "quotes": {
             "type": "array",
@@ -15422,6 +16118,100 @@
             "format": "int32"
           }
         }
+      },
+      "IntakeForm": {
+        "type": "object",
+        "properties": {
+          "representative": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "businessName": {
+            "type": "string"
+          },
+          "taxCode": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "certificate": {
+            "type": "string"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "representative",
+          "email",
+          "phone",
+          "businessName",
+          "taxCode",
+          "registrationNumber",
+          "address",
+          "description",
+          "certificate",
+          "photo"
+        ]
+      },
+      "IntakeReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "businessName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CHANGES",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "form": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IntakeForm"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "businessName",
+          "createdAt",
+          "status"
+        ]
       }
     }
   }

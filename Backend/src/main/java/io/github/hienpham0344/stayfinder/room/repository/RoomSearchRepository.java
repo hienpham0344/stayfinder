@@ -28,6 +28,9 @@ public class RoomSearchRepository {
             + "join room_snapshot s on s.id=d.room_snapshot_id join bookings b on b.id=d.booking_id "
             + "where s.room_id=r.id and d.check_in_date<:checkOut and d.check_out_date>:checkIn "
             + "and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))";
+    private static final String PUBLIC_ACCOMMODATION = " and exists (select 1 from accommodations a "
+            + "where a.id=r.accommodation_id and a.status='active' "
+            + "and (a.partner_id is null or exists (select 1 from users u where u.id=a.partner_id and u.enabled=true)))";
     private static final String COLS = "r.id,r.accommodation_id,r.room_type_id,r.name,r.price,r.description,r.status,r.capacity";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -38,7 +41,8 @@ public class RoomSearchRepository {
                                               int guests, Instant now, Pageable page) {
         MapSqlParameterSource params = new MapSqlParameterSource("acc", accommodationId).addValue("guests", guests)
                 .addValue("checkIn", checkIn).addValue("checkOut", checkOut).addValue("now", Timestamp.from(now));
-        String from = " from room r where r.accommodation_id=:acc and r.status='available' and r.capacity>=:guests" + OVERLAP;
+        String from = " from room r where r.accommodation_id=:acc and r.status='available' and r.price>0 and r.capacity>=:guests"
+                + PUBLIC_ACCOMMODATION + OVERLAP;
         Long total = jdbc.queryForObject("select count(*)" + from, params, Long.class);
         params.addValue("limit", page.getPageSize()).addValue("offset", page.getOffset());
         List<RoomResponse> rows = jdbc.query("select " + COLS + from + orderBy(page.getSort())
@@ -47,7 +51,7 @@ public class RoomSearchRepository {
     }
 
     public Optional<RoomResponse> findInAccommodation(UUID accommodationId, UUID roomId) {
-        return jdbc.query("select " + COLS + " from room r where r.id=:id and r.accommodation_id=:acc",
+        return jdbc.query("select " + COLS + " from room r where r.id=:id and r.accommodation_id=:acc" + PUBLIC_ACCOMMODATION,
                 new MapSqlParameterSource("id", roomId).addValue("acc", accommodationId), ROW).stream().findFirst();
     }
 

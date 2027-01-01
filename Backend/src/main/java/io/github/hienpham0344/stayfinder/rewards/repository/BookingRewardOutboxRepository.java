@@ -64,4 +64,9 @@ public interface BookingRewardOutboxRepository extends JpaRepository<BookingRewa
     @Query(value = "update booking_reward_outbox set status='PENDING', retry_count=0, next_retry_at=null, last_error=null, quarantined_at=null, "
             + "claim_token=null, claim_until=null where booking_id=:id and status='QUARANTINED'", nativeQuery = true)
     int requeueQuarantined(@Param("id") UUID id);
+
+    @Transactional
+    @Modifying
+    @Query(value = "delete from booking_reward_outbox where booking_id=:id and status <> 'DONE'", nativeQuery = true)
+    int deleteUnprocessedByBookingId(@Param("id") UUID id);
 }
