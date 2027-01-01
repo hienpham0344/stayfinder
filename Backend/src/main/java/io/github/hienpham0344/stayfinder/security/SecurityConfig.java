@@ -77,6 +77,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.POST, "/api/intake/**", "/api/auth/forgot-password", "/api/auth/reset-password",
+                                "/api/auth/verify-email", "/api/auth/resend-verification").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login",
                                 "/api/payments/webhook/sepay", "/actuator/health").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")

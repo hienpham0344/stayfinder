@@ -45,6 +45,10 @@ html, body, #root {
 [data-theme="light"] :where([role="button"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea):focus-visible {
   outline-color: #111827 !important;
 }
+input:focus, input:focus-visible, textarea:focus, textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
 @media (hover: hover) and (pointer: fine) {
   [data-interactive="card"]:hover { transform: translate3d(0, -4px, 0); }
   [data-interactive="hero"]:hover [data-hero-arrow] { transform: translate3d(4px, -2px, 0) rotate(-12deg); }

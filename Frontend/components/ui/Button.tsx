@@ -13,6 +13,7 @@ interface ButtonProps {
   title: string;
   onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
+  theme?: 'dark' | 'light';
   size?: 'sm' | 'md' | 'lg';
   fullWidth?: boolean;
   disabled?: boolean;
@@ -28,6 +29,7 @@ export const Button: React.FC<ButtonProps> = ({
   title,
   onPress,
   variant = 'primary',
+  theme = 'dark',
   size = 'md',
   fullWidth = false,
   disabled = false,
@@ -45,31 +47,32 @@ export const Button: React.FC<ButtonProps> = ({
   const [pressed, setPressed] = useState(false);
   useEffect(() => () => scale.stopAnimation(), [scale]);
   const pressScale = (value: number) => { if (Platform.OS === 'web') return; scale.stopAnimation(); if (reduced) scale.setValue(1); else Animated.spring(scale, { toValue: value, speed: 22, bounciness: 2, useNativeDriver: true }).start(); };
+  const light = theme === 'light';
   const getVariantStyle = () => {
     switch (variant) {
       case 'secondary':
-        return styles.secondary;
+        return light ? styles.lightSecondary : styles.secondary;
       case 'outline':
-        return styles.outline;
+        return light ? styles.lightOutline : styles.outline;
       case 'ghost':
         return styles.ghost;
       case 'primary':
       default:
-        return styles.primary;
+        return light ? styles.lightPrimary : styles.primary;
     }
   };
 
   const getTextStyle = () => {
     switch (variant) {
       case 'secondary':
-        return styles.textSecondary;
+        return light ? styles.lightTextSecondary : styles.textSecondary;
       case 'outline':
-        return styles.textOutline;
+        return light ? styles.lightTextOutline : styles.textOutline;
       case 'ghost':
-        return styles.textGhost;
+        return light ? styles.lightTextGhost : styles.textGhost;
       case 'primary':
       default:
-        return styles.textPrimary;
+        return light ? styles.lightTextPrimary : styles.textPrimary;
     }
   };
 
@@ -110,7 +113,7 @@ export const Button: React.FC<ButtonProps> = ({
           <Text style={[styles.textBase, getTextStyle(), textStyle]}>{loading ? restingTitle : title}</Text>
           {icon}
       </View>
-      {loading && <View pointerEvents="none" style={styles.spinner}><ActivityIndicator color={variant === 'primary' ? COLORS.onPrimary : COLORS.primary} /></View>}
+      {loading && <View pointerEvents="none" style={styles.spinner}><ActivityIndicator color={variant === 'primary' ? (light ? '#FFFFFF' : COLORS.onPrimary) : (light ? '#0F172A' : COLORS.primary)} /></View>}
     </ButtonSurface>
   );
 };
@@ -154,13 +157,24 @@ const styles = StyleSheet.create({
   primary: {
     backgroundColor: COLORS.primaryActive,
   },
+  lightPrimary: {
+    backgroundColor: '#0F172A',
+  },
   secondary: {
     backgroundColor: COLORS.bgSecondary,
+  },
+  lightSecondary: {
+    backgroundColor: '#F1F5F9',
   },
   outline: {
     backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: COLORS.borderControl,
+  },
+  lightOutline: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
   },
   ghost: {
     backgroundColor: 'transparent',
@@ -177,14 +191,26 @@ const styles = StyleSheet.create({
   textPrimary: {
     color: COLORS.onPrimary,
   },
+  lightTextPrimary: {
+    color: '#FFFFFF',
+  },
   textSecondary: {
     color: COLORS.dark,
+  },
+  lightTextSecondary: {
+    color: '#0F172A',
   },
   textOutline: {
     color: COLORS.dark,
   },
+  lightTextOutline: {
+    color: '#0F172A',
+  },
   textGhost: {
     color: COLORS.primary,
+  },
+  lightTextGhost: {
+    color: '#0F766E',
   },
   content: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   hidden: { opacity: 0 },

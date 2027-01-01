@@ -13,9 +13,22 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PartnerApplicationRepository extends JpaRepository<PartnerApplication, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from PartnerApplication a where a.id = :id")
+    Optional<PartnerApplication> lockIntake(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<PartnerApplication> findByLinkHash(String hash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<PartnerApplication> findFirstByEmailOrderByCreatedAtDesc(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<PartnerApplication> findFirstByMailDueBeforeOrderByMailDueAsc(java.time.Instant now);
+
     Optional<PartnerApplication> findByUserId(UUID userId);
 
-    @Query("select a.userId from PartnerApplication a where a.id = :id")
+    @Query("select a.userId from PartnerApplication a where a.id = :id and a.email is null")
     Optional<UUID> findUserIdById(@Param("id") UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

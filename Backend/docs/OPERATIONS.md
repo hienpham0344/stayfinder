@@ -21,9 +21,9 @@ bash scripts/test-database.sh
 1. Refuses non-local `PGHOST` values unless `STAYFINDER_ALLOW_REMOTE_TEST_DB=true` is explicitly exported.
 2. Unconditionally enforces database name `stayfinder_test` (rejecting any caller-supplied `STAYFINDER_TEST_DATABASE_URL` targeting `stayfinder_demo` or another database, and unsetting ambient `SPRING_DATASOURCE_URL` / `DATABASE_URL`).
 
-It applies all **12 SQL migrations (`000`–`011`)** via `scripts/migrate-database.py`, verifies `VERIFY_MIGRATIONS=true` on startup, and runs `verify -Dstayfinder.integration=true`. Current recorded verification artifacts live under `docs/evidence/` (`tests.json`, `migrations.json`, `frontend.json`, `sepay-sandbox-e2e.json`, `three-role-qa.md`, `operations-optimized-summary.json`, `performance-operations-optimized.json`).
+It applies all **15 SQL migrations (`000`–`014`)** via `scripts/migrate-database.py`, verifies `VERIFY_MIGRATIONS=true` on startup, and runs `verify -Dstayfinder.integration=true`. Current recorded verification artifacts live under `docs/evidence/` (`tests.json`, `migrations.json`, `frontend.json`, `sepay-sandbox-e2e.json`, `three-role-qa.md`, `operations-optimized-summary.json`, `performance-operations-optimized.json`).
 
-## Schema migration (`000`–`011`, 12 SQL migrations)
+## Schema migration (`000`–`014`, 15 SQL migrations)
 
 Shipped migration chain (`Backend/db/migrations/`):
 - `000_baseline.sql` — initial baseline schema for empty databases
@@ -38,17 +38,18 @@ Shipped migration chain (`Backend/db/migrations/`):
 - `009_partner_promotions.sql` — partner promo codes, percentage discounts, and usage quotas
 - `010_partner_review_replies.sql` — official partner review replies
 - `011_audit_remediation_and_perf_indexes.sql` — pre-check-in `BOOKING_CANCELLED_REFUND` anomaly constraints, nullable-transfer refund support, `booking_partner_owners` ownership mapping, 64-bucket statement-trigger ACID rollups (`operations_booking_rollup`, `operations_payment_rollup`), and covering management read indexes
+- `012_partner_intake.sql`, `013_password_reset.sql` and `014_email_verification.sql` add partner intake, password resets and pending signups. For a development database that already ran the old PR #17 migrations, see [account upgrade notes](account-flows.md) before running the migration tool.
 
 Operational rules:
-- **Runner:** `python3 Backend/scripts/migrate-database.py` (stdlib Python + `psql`). Acquires PostgreSQL advisory lock `7368279453`, ensures `stayfinder_meta.schema_migrations(version, filename, sha256, applied_at)`, aborts on any SHA-256 drift against `src/main/resources/db/migrations.sha256`, and applies pending files among `000`–`011` in order. After adding a new migration file, regenerate the manifest via:
+- **Runner:** `python3 Backend/scripts/migrate-database.py` (stdlib Python + `psql`). Acquires PostgreSQL advisory lock `7368279453`, ensures `stayfinder_meta.schema_migrations(version, filename, sha256, applied_at)`, aborts on any SHA-256 drift against `src/main/resources/db/migrations.sha256`, and applies pending files among `000`–`014` in order. After adding a new migration file, regenerate the manifest via:
   ```bash
   (cd Backend/db/migrations && sha256sum 0*.sql > ../../src/main/resources/db/migrations.sha256)
   ```
   Never edit an already-applied migration; always add a new numbered SQL file.
 - **Safe baseline recording (`--record-only --baseline-up-to <prefix>`):** For an existing database that already had an earlier prefix applied manually, `--record-only` **requires `--baseline-up-to <prefix>`** (for example, `python3 Backend/scripts/migrate-database.py --record-only --baseline-up-to 010`). It validates the prefix unambiguously and records **only** migrations up to that prefix so unexecuted newer migrations (`011`, etc.) are never falsely marked applied. Follow immediately with a normal `python3 Backend/scripts/migrate-database.py` run to execute remaining pending SQL migrations.
-- **Startup verifier:** `SchemaMigrationVerifier` (`VERIFY_MIGRATIONS`, default `true`) refuses application startup if any migration in `000`–`011` is missing from `stayfinder_meta.schema_migrations` or has a mismatched SHA-256 digest. Unit-only tests default `${VERIFY_MIGRATIONS:false}`, whereas `scripts/test-database.sh` exports `VERIFY_MIGRATIONS=true`.
+- **Startup verifier:** `SchemaMigrationVerifier` (`VERIFY_MIGRATIONS`, default `true`) refuses application startup if any migration in `000`–`014` is missing from `stayfinder_meta.schema_migrations` or has a mismatched SHA-256 digest. Unit-only tests default `${VERIFY_MIGRATIONS:false}`, whereas `scripts/test-database.sh` exports `VERIFY_MIGRATIONS=true`.
 - **Pre-migration audit:** Run `psql -v ON_ERROR_STOP=1 -f Backend/db/audits/booking_hardening.sql` (read-only; case-insensitive `LOWER(p.status) = 'success'` check) before applying `004`–`011` on legacy data; every summary row must report `offending_rows = 0`.
-- **Migration test suite:** `python3 Backend/scripts/test-migrations.py` (`11/11` tests) exercises legacy balance preservation, replay safety, rollback on corrupt balances, the full `000`–`011` chain, idempotent re-runs (`DROP SCHEMA IF EXISTS stayfinder_meta CASCADE` isolation on `stayfinder_migration_test`), `--record-only --baseline-up-to` safety, SHA-256 tamper detection, and the read-only hardening audit.
+- **Migration test suite:** `python3 Backend/scripts/test-migrations.py` (`11/11` tests) exercises legacy balance preservation, replay safety, rollback on corrupt balances, the full `000`–`014` chain, idempotent re-runs (`DROP SCHEMA IF EXISTS stayfinder_meta CASCADE` isolation on `stayfinder_migration_test`), `--record-only --baseline-up-to` safety, SHA-256 tamper detection, and the read-only hardening audit.
 
 ## Datasource, Supabase pooler (`:6543`), proxies, and environment configuration
 
@@ -68,7 +69,7 @@ For local development (`docker compose up -d` on `:5432` or `bash dev.sh` on `:4
 
 | Property / env | Default | Purpose |
 | --- | --- | --- |
-| `VERIFY_MIGRATIONS` | `true` | Startup `000`–`011` migration ledger and SHA-256 check |
+| `VERIFY_MIGRATIONS` | `true` | Startup `000`–`014` migration ledger and SHA-256 check |
 | `AUTH_FORWARD_HEADERS_STRATEGY`, `AUTH_TRUSTED_PROXY_REGEX`, `AUTH_REMOTE_IP_HEADER`, `AUTH_PROTOCOL_HEADER` | `none`, empty | Trusted reverse-proxy client IP extraction (`X-Forwarded-For` ignored by default to prevent rate-limit spoofing) |
 | `AUTH_LOGIN_IP_ATTEMPTS` / `AUTH_REGISTRATION_ATTEMPTS` / `AUTH_LOGIN_ATTEMPTS` / `AUTH_RATE_LIMIT_WINDOW` / `AUTH_RATE_LIMIT_CAPACITY` | `50` / `10` / `10` / `PT15M` / `10000` | Per-instance Caffeine auth rate limits |
 | `CACHE_DETAIL_TTL_SECONDS`, `CACHE_METADATA_TTL_SECONDS` | `30`, `60` | Per-instance Caffeine TTLs (`30s` accommodation detail, `60s` catalog metadata) |
@@ -128,7 +129,7 @@ python3 -B scripts/generate-openapi.py --check
 
 ### Synthetic benchmark reproduction (`< 300ms` p95 across all 6 operations read workloads)
 
-Create an **empty disposable local database `stayfinder_benchmark_test`**, apply all **12 migrations (`000`–`011`)** via `python3 scripts/migrate-database.py`, and load `db/fixtures/benchmark.sql` (`1,000` properties, `10,000` rooms, `100,000` bookings/payments/ledger rows, `10,000` reviews). Run the application with `src/test/resources/application-benchmark.yaml` (`stayfinder.scheduling.enabled=false`, synthetic test JWT key — never use in real deployments):
+Create an **empty disposable local database `stayfinder_benchmark_test`**, apply all **12 migrations (`000`–`014`)** via `python3 scripts/migrate-database.py`, and load `db/fixtures/benchmark.sql` (`1,000` properties, `10,000` rooms, `100,000` bookings/payments/ledger rows, `10,000` reviews). Run the application with `src/test/resources/application-benchmark.yaml` (`stayfinder.scheduling.enabled=false`, synthetic test JWT key — never use in real deployments):
 
 ```bash
 # Public catalog / detail / availability / personal booking / wishlist benchmark

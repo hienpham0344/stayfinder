@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 @Getter
 public enum ErrorCode {
     SUCCESS("SUCCESS", "Success", HttpStatus.OK),
+    MAIL_UNAVAILABLE("MAIL_UNAVAILABLE", "Email service unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+    RESET_LINK_INVALID("RESET_LINK_INVALID", "Invalid or expired link", HttpStatus.BAD_REQUEST),
     VALIDATION_ERROR("VALIDATION_ERROR", "Invalid request", HttpStatus.BAD_REQUEST),
     UNAUTHORIZED("UNAUTHORIZED", "Authentication is required", HttpStatus.UNAUTHORIZED),
     FORBIDDEN("FORBIDDEN", "Access denied", HttpStatus.FORBIDDEN),

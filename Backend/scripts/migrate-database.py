@@ -40,6 +40,9 @@ def load_manifest():
 
 def discover():
     files = sorted(p for p in MIGRATIONS.glob("*.sql") if NAME.match(p.name))
+    for previous, current in zip(files, files[1:]):
+        if previous.name[:3] == current.name[:3]:
+            raise SystemExit(f"Duplicate migration version: {previous.name} and {current.name}")
     manifest = load_manifest()
     for p in files:
         expected = manifest.get(p.name)

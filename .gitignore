@@ -24,6 +24,8 @@ docs/
 !Backend/docs/
 Backend/docs/*
 !Backend/docs/OPERATIONS.md
+!Backend/docs/account-flows.md
+!Backend/docs/partner-intake.md
 !Backend/docs/openapi.yaml
 !Backend/docs/evidence/
 Backend/docs/evidence/*
