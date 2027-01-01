@@ -74,6 +74,8 @@ export default function PartnerOverviewScreen() {
       action={
         <>
           <PartnerActionButton title="Làm mới" variant="secondary" onPress={refreshAll} />
+          {!!token && <PartnerActionButton title="Thông báo" variant="secondary" onPress={() => router.push('/notifications')} />}
+          {!!token && <PartnerActionButton title="Yêu cầu hỗ trợ" variant="secondary" onPress={() => router.push('/support')} />}
           <PartnerActionButton title="Đối soát tháng" variant="secondary" onPress={() => router.push('/partner/settlements')} />
           <PartnerActionButton
             title="Thêm chỗ nghỉ"

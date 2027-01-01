@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { PartnerStayActions } from '../../components/booking/PartnerStayActions';
 import { AppText as Text } from '../../components/ui/AppText';
 import { AppTextInput as TextInput } from '../../components/ui/AppTextInput';
@@ -226,6 +227,7 @@ export default function PartnerBookingsScreen() {
                       <PartnerPageControls page={paymentPage} totalPages={payments.data?.totalPages ?? 0} onPage={setPaymentPage} />
                     </View>}
                     {actionError && <PartnerNotice text={actionError} tone="danger" />}
+                    {apiEnabled && token && <Link style={{color:'#196760',paddingVertical:14}} href={{pathname:'/support',params:{bookingId:booking.id}}}>Hỗ trợ về đơn này</Link>}
                     {apiEnabled && token && detail.data?.booking.status === 'CONFIRMED' &&
                       <PartnerStayActions bookingId={booking.id} token={token}
                         changed={() => { detail.refresh(); bookings.refresh(); payments.refresh(); }} />}

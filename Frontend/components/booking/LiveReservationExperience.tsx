@@ -8,6 +8,7 @@ import { COLORS, RADII, TYPOGRAPHY } from '../../constants/tokens';
 import { apiBaseUrl, stayApi, type ApiBooking } from '../../services/api';
 import { useLiveState } from '../../state/LiveState';
 import { ReceiptButton } from './ReceiptButton';
+import { BookingHelp } from './BookingHelp';
 import { StayActions } from './StayActions';
 import { holdCountdown, bookingPath, isSimulatorLoopbackOnNative, reservationStatus, resolveSepaySimulatorUrl, shouldShowSepaySandboxHelper, transferForBooking } from '../../utils/liveCheckout';
 import { SepayQrCard } from './SepayQrCard';
@@ -64,6 +65,7 @@ function BookingReceipt({ booking, now, refresh, token }: { token: string; booki
         </View>
       </View>
       {(success || status === 'CANCELLED') && <ReceiptButton bookingId={booking.id} token={token} />}
+      <BookingHelp bookingId={booking.id} token={token} contacts={status === 'CONFIRMED'} />
       {status === 'CONFIRMED' && <StayActions bookingId={booking.id} token={token} onChanged={refresh} />}
       {status === 'PENDING' && booking.expiresAt && <Text style={receipt.detailMeta}>Còn {holdCountdown(booking.expiresAt, now)} để thanh toán</Text>}
       {status === 'PENDING' && <Pressable style={receipt.primaryButton} accessibilityRole="button" onPress={() => router.replace(bookingPath('checkout', booking.id) as never)}>

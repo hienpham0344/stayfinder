@@ -5,6 +5,7 @@ import { AppText as Text } from '../ui/AppText';
 import { useScreenLayout } from '../ui/useScreenLayout';
 import { BedDouble, CalendarDays } from '../../constants/icons';
 import { COLORS } from '../../constants/tokens';
+import { BookingHelp } from '../booking/BookingHelp';
 import { StayActions, stayLabels } from '../booking/StayActions';
 import { StayEvents } from '../booking/StayEvents';
 import type { ApiBooking } from '../../services/api';
@@ -61,6 +62,7 @@ function ReservationCard({ booking, now, coverUrl, openAction }: { booking: ApiB
         </View>;
       })}
       <View style={styles.reservationSummary}><Text style={styles.roomName}>Tổng tiền</Text><Text style={styles.bookingTotal}>{formatVnd(booking.totalPrice)}</Text></View>
+      {!!token && <BookingHelp bookingId={booking.id} token={token} contacts={booking.status === 'CONFIRMED'} />}
       {booking.status === 'CONFIRMED' && token && <StayActions bookingId={booking.id} token={token} />}
       <View style={[styles.cardFooter, local.actions]}>
         <Pressable accessibilityRole="button" style={styles.reviewAction} onPress={() => router.push(`/booking/confirmation?${query}` as never)}>
