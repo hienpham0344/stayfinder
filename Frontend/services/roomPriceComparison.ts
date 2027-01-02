@@ -106,7 +106,7 @@ export function canOpenExternalOfferUrl(url: string | null | undefined, dataMode
 
 const deluxeRoomId = '7bc99018-65e4-4b22-aad6-ca067f209749';
 const seededDeluxeRoomId = 'de000000-0000-4000-8000-000000000204';
-export type MockComparisonRoom = { id: string; price: number; capacity: number };
+export type MockComparisonRoom = { id: string; price: number; capacity: number; stayTotal?: number | null };
 const demoDeluxe: MockComparisonRoom = { id: deluxeRoomId, price: 1_000_000, capacity: 3 };
 export const demoComparisonRoomIds: Readonly<Partial<Record<string, string>>> = {
   'azure-deluxe': deluxeRoomId,
@@ -201,13 +201,13 @@ export async function fetchMockRoomComparison(
   }
 
   const normalizedPrice = parseVndAmount(room.price);
-  const stayfinderTotal = normalizedPrice === null ? NaN : normalizedPrice * nights;
+  const stayfinderTotal = room.stayTotal ?? (normalizedPrice === null ? NaN : normalizedPrice * nights);
   const seedPrefix = `${search.accommodationId ?? 'demo'}:${search.roomId.toLowerCase()}:${search.checkIn}:${search.checkOut}`;
   const bookingQuote = normalizedPrice === null ? { total: NaN, refundable: false } : deterministicMockRate(normalizedPrice, nights, `${seedPrefix}:BOOKING`);
   const agodaQuote = normalizedPrice === null ? { total: NaN, refundable: false } : deterministicMockRate(normalizedPrice, nights, `${seedPrefix}:AGODA`);
   const bookingTotal = bookingQuote.total;
   const agodaTotal = agodaQuote.total;
-  if (normalizedPrice === null || !Number.isSafeInteger(stayfinderTotal) || !Number.isSafeInteger(bookingTotal)
+  if (normalizedPrice === null || !Number.isSafeInteger(stayfinderTotal) || stayfinderTotal <= 0 || !Number.isSafeInteger(bookingTotal)
       || !Number.isSafeInteger(agodaTotal) || !Number.isInteger(room.capacity) || room.capacity < 1) {
     throw new Error('Thông tin phòng không hợp lệ để mô phỏng giá.');
   }

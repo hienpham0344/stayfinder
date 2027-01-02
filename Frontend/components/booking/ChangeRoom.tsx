@@ -2,11 +2,12 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Image, View, Pressable, StyleSheet } from 'react-native';
 import { AppText as Text } from '../ui/AppText';
 import { LiveButton, LiveField, LiveMessage, formatVnd } from '../live/LiveUi';
-import { ApiBookingDetail, ApiRoom, stayApi } from '../../services/api';
+import { ApiBookingDetail, ApiError, ApiRoom, stayApi } from '../../services/api';
 import { bookingChanges, ChangeResult } from '../../services/bookingChanges';
 import { COLORS as c, TYPOGRAPHY } from '../../constants/tokens';
-import { validTravelDates } from '../../utils/frontendState';
+import { travelNights, validTravelDates } from '../../utils/frontendState';
 import { useLiveState } from '../../state/LiveState';
+import { isBookableRoom, stayPriceChanged } from '../room/liveRoomChoice';
 
 export function ChangeRoom({
   bookingId,
@@ -53,6 +54,11 @@ export function ChangeRoom({
     try {
       await fn();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && !pending) {
+        resetQuote();
+        fail('Giá hoặc tình trạng phòng đã thay đổi. Vui lòng chọn lại phòng và xem chênh lệch mới.');
+        return;
+      }
       fail(e instanceof Error ? e.message : 'Không thể xử lý thay đổi. Vui lòng thử lại.');
     } finally {
       setBusy(false);
@@ -171,9 +177,13 @@ export function ChangeRoom({
                           end,
                           detail.guests ?? 1,
                         );
-                        options(page.content.filter((r) => r.id !== detail.roomId));
+                        const alternatives = page.content.filter((r) => r.id !== detail.roomId &&
+                          isBookableRoom(r, detail.accommodationId!, detail.guests ?? 1));
+                        options(alternatives);
+                        choose(detail.roomId ?? '');
+                        notify('');
                         setResult(null);
-                        if (!page.content.some((r) => r.id !== detail.roomId))
+                        if (!alternatives.length)
                           notify('Không có phòng khác phù hợp.');
                       })
                     }
@@ -184,7 +194,8 @@ export function ChangeRoom({
                   })}
                   {rooms.map((r, i) =>
                     action(
-                      i + 1 + '. ' + r.name + ' · ' + formatVnd(r.price ?? 0) + '/đêm',
+                      i + 1 + '. ' + r.name + ' · TB ' + formatVnd(r.price) + '/đêm'
+                        + (r.stayTotal == null ? '' : ' · Tổng ' + formatVnd(r.stayTotal)),
                       r.id === roomId,
                       () => {
                         choose(r.id);
@@ -202,7 +213,10 @@ export function ChangeRoom({
                         start === detail.checkInDate &&
                         end === detail.checkOutDate)
                     }
-                    onPress={() => void perform(async () => setResult(await api.quote(selection)))}
+                    onPress={() => void perform(async () => {
+                      setResult(null);
+                      setResult(await api.quote(selection));
+                    })}
                   />
                 </>
               )}
@@ -213,7 +227,9 @@ export function ChangeRoom({
               <Text style={s.title}>
                 {result.roomName} · {result.checkIn} → {result.checkOut}
               </Text>
-              <Text style={s.body}>Giá phòng mới {formatVnd(result.subtotal)} · Giữ mức giảm ban đầu</Text>
+              {result.status === 'QUOTE' && stayPriceChanged(rooms.find((r) => r.id === roomId)?.stayTotal, result) &&
+                <Text accessibilityRole="alert" style={s.body}>Giá đã thay đổi. Vui lòng kiểm tra báo giá mới trước khi xác nhận.</Text>}
+              <Text style={s.body}>Tổng tiền phòng mới cho {travelNights(result.checkIn, result.checkOut)} đêm · {formatVnd(result.subtotal)} · Giữ mức giảm ban đầu</Text>
               <Text style={s.title}>
                 {result.delta < 0 ? 'Hoàn lại ' : result.delta > 0 ? 'Trả thêm ' : 'Chênh lệch '}
                 {formatVnd(Math.abs(result.delta))}

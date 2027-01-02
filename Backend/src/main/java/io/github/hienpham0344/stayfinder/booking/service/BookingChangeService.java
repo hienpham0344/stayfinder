@@ -69,7 +69,9 @@ public class BookingChangeService {
                 || stays.findBookingView(target.accommodationId()).isEmpty()
                 || changes.occupied(s.roomId(),d.getId(),s.checkIn(),s.checkOut(),policy.now()))
             throw new BusinessException(ErrorCode.ROOM_NOT_AVAILABLE);
-        BigDecimal subtotal=target.price().multiply(BigDecimal.valueOf(nights));
+        BigDecimal subtotal=details.customTotals(List.of(target.id()),s.checkIn(),s.checkOut()).stream()
+                .map(BookingDetailRepository.RoomTotal::getTotal).findFirst()
+                .orElseGet(() -> target.price().multiply(BigDecimal.valueOf(nights)));
         BigDecimal delta=subtotal.subtract(d.getSubtotal());
         // Preserve the original discount allocated to this unit only.
         if ((d.getNetAmount()==null?booking.getTotalPrice():d.getNetAmount()).add(delta).signum()<=0
@@ -79,7 +81,8 @@ public class BookingChangeService {
         if (!old.getId().equals(s.expectedSnapshotId()) || s.expectedDelta()==null || delta.compareTo(s.expectedDelta())!=0)
             throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
         RoomSnapshot snapshot=new RoomSnapshot();
-        snapshot.setRoomId(target.id()); snapshot.setName(target.name()); snapshot.setPrice(target.price());
+        snapshot.setRoomId(target.id()); snapshot.setName(target.name());
+        snapshot.setPrice(subtotal.divide(BigDecimal.valueOf(nights),0,java.math.RoundingMode.HALF_UP));
         snapshot.setDescription(target.description()); snapshot=snapshots.saveAndFlush(snapshot);
         boolean cheaper=delta.signum()<0;
         Instant deadline=cheaper?Instant.parse("9999-12-31T00:00:00Z"):policy.newExpiry();

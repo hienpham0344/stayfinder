@@ -36,8 +36,8 @@ export function useAvailableRooms(id: string, party: TravelParty, preferredId?: 
 
 export function useRoomCheckout(party: TravelParty) {
   const { token, setTrip } = useLiveState();
-  return (room: PricedRoom, roomIds?: string[]) => {
-    setTrip({ ...party, accommodationId: room.accommodationId, roomId: room.id, roomIds });
+  return (room: PricedRoom, roomIds?: string[], stayTotal = room.stayTotal ?? room.price * travelNights(party.checkIn, party.checkOut)) => {
+    setTrip({ ...party, accommodationId: room.accommodationId, roomId: room.id, roomIds, stayTotal });
     router.push(token ? '/booking/checkout' : '/auth/demo?mode=login&returnTo=%2Fbooking%2Fcheckout');
   };
 }

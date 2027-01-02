@@ -63,7 +63,8 @@ public class PriceComparisonService {
 
         CompletableFuture<PriceQuoteResponse> booking = fetchAsync(PriceProvider.BOOKING, request, nights);
         CompletableFuture<PriceQuoteResponse> agoda = fetchAsync(PriceProvider.AGODA, request, nights);
-        BigDecimal stayfinderTotal = room.price().multiply(BigDecimal.valueOf(nights));
+        BigDecimal stayfinderTotal = room.stayTotal() != null ? room.stayTotal()
+                : room.price().multiply(BigDecimal.valueOf(nights));
         boolean stayfinderRefundable = checkIn.isAfter(bookingPolicy.today());
         PriceQuoteResponse stayfinder = new PriceQuoteResponse(PriceProvider.STAYFINDER, AVAILABLE,
                 room.price(), BigDecimal.ZERO, stayfinderTotal, "VND", rooms, stayfinderRefundable, false, null,

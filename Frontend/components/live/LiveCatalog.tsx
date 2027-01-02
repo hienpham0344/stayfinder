@@ -168,7 +168,7 @@ function StayDetail({ id, party, preferredId }: StayProps) {
         <View style={detailUi.aboutSection}>
           <Text style={detailUi.sectionTitle}>Phòng cho chuyến đi của bạn</Text>
           <View style={detailUi.locationLine}><CalendarDays size={16} color={COLORS.primary} /><Text style={detailUi.locationText}>{partyLabel(party)}</Text></View>
-          {room ? <Text style={detailUi.description}>{room.name} · {formatVnd(room.price)} / đêm</Text> : <LiveMessage loading={rooms.loading} text={unavailable} />}
+          {room ? <Text style={detailUi.description}>{room.name} · Trung bình {formatVnd(room.price)} / đêm</Text> : <LiveMessage loading={rooms.loading} text={unavailable} />}
           {room && rooms.loading && <RefreshStatus label="Đang cập nhật phòng trống…" />}
           {!!rooms.error && <>{room && <LiveMessage text={rooms.error} />}<LiveButton secondary title="Kiểm tra lại phòng" onPress={rooms.loadMore} /></>}
           <Pressable accessibilityRole="button" onPress={selectRooms} style={detailUi.compareCard}>
@@ -179,8 +179,8 @@ function StayDetail({ id, party, preferredId }: StayProps) {
         <StayReviews id={id} />
       </View>
     </ScrollView>
-    <PriceFooter pricePerNight={room?.price ?? 0} eyebrowLabel="Giá phòng" unitLabel={room ? '/ đêm' : ''}
-      priceLabel={room ? formatVnd(room.price) : rooms.loading ? 'Đang kiểm tra…' : 'Chưa có giá'} onCompare={() => setComparing(true)} />
+    <PriceFooter pricePerNight={room?.price ?? 0} eyebrowLabel={room?.stayTotal != null ? `Tổng cho ${travelNights(party.checkIn, party.checkOut)} đêm` : 'Giá phòng'} unitLabel={room && room.stayTotal == null ? '/ đêm' : ''}
+      priceLabel={room ? formatVnd(room.stayTotal ?? room.price) : rooms.loading ? 'Đang kiểm tra…' : 'Chưa có giá'} onCompare={() => setComparing(true)} />
     <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} party={party} room={rooms.verified ? room : undefined} onBook={book} reason={rooms.verified && room ? undefined : unavailable} />
     <Modal visible={gallery} animationType={reduced ? 'none' : 'fade'} onRequestClose={() => setGallery(false)}>
       <View style={[detailUi.gallery, { paddingTop: insets.top }]}><View style={detailUi.galleryHeader}>
@@ -199,18 +199,18 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
   const insets = useSafeAreaInsets();
   const { gutter } = useScreenLayout();
   const { width, fontScale } = useUserWindowDimensions();
-  const stackedFooter = width <= 340 || fontScale > 1.2;
+  const stackedFooter = width < 400 || fontScale > 1.2;
   const [party, setParty] = useState(initialParty);
   const [editing, setEditing] = useState(false);
   const [ids, setIds] = useState<string[]>(preferredId ? [preferredId] : []);
   const [comparing, setComparing] = useState(false);
   const matchingTrip = initialParty.checkIn === party.checkIn && initialParty.checkOut === party.checkOut && initialParty.guests === party.guests;
   const rooms = useAvailableRooms(id, party, matchingTrip ? preferredId : undefined, true);
-  const selected = selectedRooms(rooms.items, id, ids, party.guests);
+  const nights = travelNights(party.checkIn, party.checkOut);
+  const selected = selectedRooms(rooms.items, id, ids, party.guests, nights);
   const ready = rooms.verified && selected.ready;
   const single = ids.length === 1 && ready ? selected.rooms[0] : undefined;
   const book = useRoomCheckout(party);
-  const nights = travelNights(party.checkIn, party.checkOut);
   function updateParty(next: Partial<TravelParty>) {
     setParty((old) => ({ ...old, ...next }));
     setIds([]);
@@ -243,12 +243,13 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
         const canBook = isBookableRoom(room, id, 1) && (checked || party.guests === 1 || ids.length < party.guests);
         return <React.Fragment key={room.id}><Pressable style={[selectUi.card, sectionStyles.roomCard, checked && selectUi.selectedCard]}
           disabled={!canBook} accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked, disabled: !canBook }}
-          accessibilityLabel={`${room.name}, ${formatVnd(room.price)} mỗi đêm`} onPress={() => setIds((current) => current.includes(room.id)
+          accessibilityLabel={`${room.name}, trung bình ${formatVnd(room.price)} mỗi đêm${room.stayTotal != null ? ', tổng ' + formatVnd(room.stayTotal) : ''}`} onPress={() => setIds((current) => current.includes(room.id)
             ? current.filter((value) => value !== room.id) : party.guests === 1 ? [room.id] : [...current, room.id])}>
           <View style={sectionStyles.roomCardBody}>
             <View style={selectUi.titleRow}><Text style={selectUi.roomTitle}>{room.name}</Text>
-              <View style={selectUi.priceColumn}><Text style={selectUi.cardPrice}>{formatVnd(room.price)}</Text><Text style={selectUi.night}>/ đêm</Text></View>
+              <View style={selectUi.priceColumn}><Text style={selectUi.cardPrice}>{formatVnd(room.price)}</Text><Text style={selectUi.night}>TB / đêm</Text></View>
             </View>
+            {room.stayTotal != null && <Text style={selectUi.specText}>Tổng cho {nights} đêm · {formatVnd(room.stayTotal)}</Text>}
             {room.capacity != null && <View style={selectUi.spec}><Users size={16} color={COLORS.inkSoft} /><Text style={selectUi.specText}>Tối đa {room.capacity} khách</Text></View>}
             {!!room.description && <Text style={selectUi.specText}>{room.description}</Text>}
             <View style={selectUi.cardFooter}><View style={selectUi.availability}><BedDouble size={16} color={COLORS.primary} />
@@ -264,11 +265,11 @@ function RoomSelection({ id, party: initialParty, preferredId }: StayProps) {
     </ScrollView>
     <View style={[selectUi.footer, stackedFooter && selectUi.stackedFooter, { paddingBottom: Math.max(16, insets.bottom), paddingHorizontal: gutter }]}>
       <View style={[selectUi.footerPriceWrap, stackedFooter && selectUi.stackedFooterPrice]}><Text style={selectUi.footerLabel}>Tổng cho {nights > 0 ? nights : '—'} đêm · {ids.length} phòng</Text>
-        <Text style={selectUi.footerPrice}>{selected.rooms.length ? formatVnd(selected.nightly * nights) : 'Chưa chọn'}</Text>
+        <Text style={selectUi.footerPrice}>{!ids.length ? 'Chưa chọn' : rooms.verified && selected.rooms.length === ids.length ? formatVnd(selected.stayTotal) : '—'}</Text>
         {ids.length > 0 && selected.capacity < party.guests && <Text style={selectUi.footerLabel}>Còn thiếu {party.guests - selected.capacity} chỗ</Text>}
       </View>
       <Pressable style={[selectUi.continueButton, stackedFooter && selectUi.stackedContinue, !ready && sectionStyles.disabled]} accessibilityRole="button" disabled={!ready}
-        accessibilityState={{ disabled: !ready }} onPress={() => ready && book(selected.rooms[0], ids)}>
+        accessibilityState={{ disabled: !ready }} onPress={() => ready && book(selected.rooms[0], ids, selected.stayTotal)}>
         <Text style={selectUi.continueText}>Tiếp tục</Text><ArrowRight size={16} color={COLORS.onPrimary} /></Pressable>
     </View>
     <LiveRoomComparison visible={comparing} onClose={() => setComparing(false)} room={single} party={party} onBook={book} />

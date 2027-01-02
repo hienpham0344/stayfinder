@@ -90,8 +90,9 @@ function SearchResultCardView({ stay, accommodation, presentation, figmaProperty
         </View>}
         <View style={styles.footer}>
           {!ratingAtTop && rating}
-          <View style={[styles.price, compact && styles.compactPrice]}><Text style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? formatMoney(figmaCard.price) : stay ? formatMoney(stay.pricePerNight) : apiCard?.price}</Text>{(stay || apiCard?.hasPrice || !!figmaCard) && <Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{"/ đêm"}</Text>}</View>
+          <View style={[styles.price, compact && styles.compactPrice]}><Text style={[styles.priceText, compact && styles.compactPriceText]}>{figmaCard ? formatMoney(figmaCard.price) : stay ? formatMoney(stay.pricePerNight) : apiCard?.price}</Text>{(stay || apiCard?.hasPrice || !!figmaCard) && <Text numberOfLines={1} style={[styles.night, compact && styles.compactNight]}>{accommodation?.stayTotal != null ? "TB / đêm" : "/ đêm"}</Text>}</View>
         </View>
+        {!!apiCard?.stayTotal && <Text style={styles.night}>Tổng kỳ nghỉ · {apiCard.stayTotal}</Text>}
       </View>
       </View>
     </Pressable>

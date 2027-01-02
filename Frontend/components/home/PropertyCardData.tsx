@@ -11,11 +11,12 @@ import { HeartButton } from '../ui/HeartButton';
 
 export type PropertyCardData = {
   id: string; title: string; location: string; price: string; hasPrice: boolean;
-  image?: ImageSourcePropType; rating?: number; reviewCount?: number;
+  image?: ImageSourcePropType; rating?: number; reviewCount?: number; stayTotal?: string;
 };
 export function liveCardData(stay: ApiAccommodation): PropertyCardData {
   const price = stay.matchedPrice ?? stay.basePrice;
   return { id: stay.id, title: stay.name, location: stay.address || '', price: price == null || stay.matchedPrice != null ? formatVnd(price) : `Từ ${formatVnd(price)}`,
+    stayTotal: stay.stayTotal == null ? undefined : formatVnd(stay.stayTotal),
     hasPrice: price != null, image: stay.thumbnailUrl ? { uri: stay.thumbnailUrl } : undefined };
 }
 export function demoCardData(stay: Stay, horizontal: boolean): PropertyCardData {

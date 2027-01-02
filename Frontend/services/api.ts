@@ -166,6 +166,7 @@ export type ApiAccommodation = {
   basePrice: number | null; latitude: number | null; longitude: number | null;
   status: string; typeId: string | null;
   matchedRoomId?: string | null; matchedPrice?: number | null; thumbnailUrl?: string | null;
+  stayTotal?: number | null;
 };
 export type ApiAccommodationDetail = {
   accommodation: ApiAccommodation; images: { id: string; url: string }[];
@@ -174,6 +175,7 @@ export type ApiAccommodationDetail = {
 export type ApiRoom = {
   id: string; accommodationId: string; name: string; description: string | null;
   price: number | null; status: string; roomTypeId: string | null;
+  stayTotal?: number | null;
   capacity?: number;
 };
 export type ApiBookingDetail = {
@@ -256,6 +258,13 @@ export type ManagementAccommodation = {
   basePrice: number; status: 'PENDING' | 'ACTIVE' | 'INACTIVE';
   createdAt: string; version: number;
 };
+export type RoomCalendarRange = { from: string; until: string };
+export type RoomAvailability = 'OPEN' | 'BLOCKED' | 'EXTERNAL';
+export type RoomCalendarDay = {
+  date: string; state: RoomAvailability | 'RESERVED';
+  basePrice: number; price: number; customPrice: number | null;
+};
+export type RoomCalendarPrices = RoomCalendarRange & { price: number | null; weekendsOnly: boolean };
 export type ManagementRoom = {
   id: string; accommodationId: string; roomTypeId: string | null; name: string;
   description: string | null; price: number; capacity: number; status: 'AVAILABLE' | 'UNAVAILABLE' | 'MAINTENANCE';
@@ -430,6 +439,12 @@ export const stayApi = {
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerRooms(accommodationId, page)
       : apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms?page=${page}&size=20`, { token }),
+  partnerRoomCalendar: (roomId: string, { from, until }: RoomCalendarRange, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`, { token }),
+  partnerUpdateRoomCalendar: (roomId: string, request: RoomCalendarRange & { state: RoomAvailability }, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar`, { method: 'PUT', token, body: request }),
+  partnerUpdateRoomCalendarPrices: (roomId: string, request: RoomCalendarPrices, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar/prices`, { method: 'PUT', token, body: request }),
   partnerCreateRoom: (accommodationId: string, data: unknown, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerCreateRoom(accommodationId, data)
