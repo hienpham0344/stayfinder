@@ -72,7 +72,7 @@ function fallbackDirectSource(search: RoomOfferSearch, mockRoom?: MockComparison
   return {
     status: 'AVAILABLE',
     offers: [{
-      totalStayPrice: unitPrice * nights,
+      totalStayPrice: mockRoom.stayTotal ?? unitPrice * nights,
       mealPlan: 'ROOM_ONLY',
       cancellationPolicy: 'Đặt trực tiếp trên StayFinder',
       quotedAt: new Date().toISOString(),
@@ -145,7 +145,9 @@ function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
   }
 
   const directSource = result.sources.STAYFINDER ?? fallbackDirectSource(search, mockRoom);
+  const datedTotal = mockRoom?.stayTotal;
   const directOffers = directSource?.status === 'AVAILABLE' ? directSource.offers : [];
+  const priceMismatch = datedTotal != null && directOffers.some((offer) => offer.totalStayPrice !== datedTotal);
   const bookingOffers = result.sources.BOOKING_COM.status === 'AVAILABLE' ? result.sources.BOOKING_COM.offers : [];
   const agodaOffers = result.sources.AGODA.status === 'AVAILABLE' ? result.sources.AGODA.offers : [];
   const otaOffers = [...bookingOffers, ...agodaOffers];
@@ -171,7 +173,8 @@ function QuoteResults({ search, scenario, mockRoom, checkoutNote }: {
           <View style={styles.directTag}><Text style={styles.directTagText}>Giá trực tiếp</Text></View>
         </View>
       </View>
-      {directSource.status === 'AVAILABLE' ? directSource.offers.map((offer, index) => {
+      {priceMismatch && <Text accessibilityRole="alert" style={styles.detail}>Giá đã thay đổi từ {formatVnd(datedTotal)}. Vui lòng kiểm tra lại khi thanh toán.</Text>}
+      {directSource.status === 'AVAILABLE' ? directOffers.map((offer, index) => {
         const isBestValue = lowestTotal !== null && offer.totalStayPrice <= lowestTotal;
         const directSavings = lowestOtaTotal !== null ? lowestOtaTotal - offer.totalStayPrice : 0;
         return <View key={index} style={styles.offer}>

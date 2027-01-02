@@ -20,7 +20,7 @@ export const PriceFooter: React.FC<PriceFooterProps> = ({ pricePerNight, priceLa
   const { gutter } = useScreenLayout();
   const { width, fontScale } = useUserWindowDimensions();
   const compact = width <= 340;
-  const stacked = compact || fontScale > 1.2;
+  const stacked = compact || (width < 400 && !!priceLabel) || fontScale > 1.2;
 
   return (
     <View style={[styles.container, stacked && styles.stackedContainer, { paddingBottom: Math.max(12, insets.bottom), paddingHorizontal: gutter }]}>

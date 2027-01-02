@@ -173,9 +173,23 @@ class PriceComparisonServiceTest {
                 Arguments.of(3, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.valueOf(29), 1));
     }
 
+    @Test
+    void usesExactStayTotalEvenWhenNightlyAverageIsRounded() {
+        BigDecimal total = DIRECT_TOTAL.add(BigDecimal.ONE);
+        when(gateway.fetch(any(), any())).thenReturn(Result.success(
+                quote(3, new BigDecimal("1000000"), BigDecimal.ZERO, DIRECT_TOTAL, true, 3)));
+        var result = compare(total);
+        assertEquals(total, result.quotes().getFirst().totalPrice());
+        assertEquals(false, result.quotes().getFirst().bestValue());
+    }
+
     private PriceComparisonResponse compare() {
+        return compare(null);
+    }
+
+    private PriceComparisonResponse compare(BigDecimal exact) {
         RoomResponse room = new RoomResponse(ROOM_ID, ACCOMMODATION_ID, null, "Deluxe Ocean View",
-                new BigDecimal("1000000"), null, RoomStatus.AVAILABLE, 2);
+                new BigDecimal("1000000"), null, RoomStatus.AVAILABLE, 2, exact);
         when(rooms.getAvailableRoom(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, 2))
                 .thenReturn(new RoomService.AvailableRoom(room, "Villa Azure"));
         return service.compare(ACCOMMODATION_ID, ROOM_ID, CHECK_IN, CHECK_OUT, 1, 2);

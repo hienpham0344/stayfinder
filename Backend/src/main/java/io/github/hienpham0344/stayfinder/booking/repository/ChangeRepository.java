@@ -40,7 +40,8 @@ public class ChangeRepository {
             and d.check_in_date<? and d.check_out_date>? and (b.status='confirmed' or (b.status='pending' and b.expires_at>?)))
             or exists(select 1 from booking_change_holds where room_id=? and detail_id<>?
             and check_in<? and check_out>? and status in ('PENDING','REFUND_PENDING') and expires_at>?)
-            """,Boolean.class,room,detail,end,start,Timestamp.from(now),room,detail,end,start,Timestamp.from(now)));
+            or exists(select 1 from room_calendar where room_id=? and night>=? and night<?)
+            """,Boolean.class,room,detail,end,start,Timestamp.from(now),room,detail,end,start,Timestamp.from(now),room,start,end));
     }
 
     public void save(Hold h, UUID oldSnapshot, LocalDate from, LocalDate to, Instant now) {

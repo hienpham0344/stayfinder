@@ -347,6 +347,17 @@ export default function PartnerRoomsScreen() {
                     onPress={() => startEdit(room)}
                   />
                 </View>
+                {apiEnabled && (
+                  <PartnerActionButton
+                    title="Lịch phòng"
+                    variant="secondary"
+                    disabled={submitting || staleRooms}
+                    onPress={() => router.push({
+                      pathname: '/partner/room-calendar',
+                      params: { roomId: room.id, roomName: room.name, accommodationId: room.accommodationId },
+                    })}
+                  />
+                )}
                 {apiEnabled && room.status !== 'UNAVAILABLE' && <PartnerActionButton title="Tạm đóng phòng" variant="secondary"
                   disabled={submitting || staleRooms} onPress={() => setConfirmDeactivate(room.id)} />}
                 {confirmDeactivate === room.id && <View style={styles.formActions}>

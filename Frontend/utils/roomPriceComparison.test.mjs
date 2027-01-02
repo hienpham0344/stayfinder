@@ -12,6 +12,12 @@ const search = {
   adults: 2, rooms: 1, currency: 'VND',
 };
 
+test('StayFinder comparison keeps the exact total despite rounded nightly prices', async () => {
+  const room = { id: search.roomId, price: 500001, stayTotal: 1000001, capacity: 2 };
+  const response = await fetchMockRoomComparison(search, 'bothAvailable', undefined, room);
+  assert.equal(response.result.sources.STAYFINDER.offers[0].totalStayPrice, room.stayTotal);
+});
+
 test('both providers quote deterministic market variance where StayFinder and OTAs each win across dates, and numerical bestValue is honest', async () => {
   assert.equal(search.roomId, '7bc99018-65e4-4b22-aad6-ca067f209749');
   const response = await fetchMockRoomComparison(search, 'bothAvailable');

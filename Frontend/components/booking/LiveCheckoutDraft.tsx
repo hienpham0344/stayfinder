@@ -12,7 +12,7 @@ import { travelNights, validTravelDates } from '../../utils/frontendState';
 import { bookingPath } from '../../utils/liveCheckout';
 import { reconcileSelectedVoucher, toggleVoucherSelection, visibleCheckoutVouchers } from '../../utils/voucherSelection';
 import { formatVnd } from '../live/LiveUi';
-import { selectedRooms, type PricedRoom } from '../room/liveRoomChoice';
+import { selectedRooms, stayPriceChanged, type PricedRoom } from '../room/liveRoomChoice';
 import { MotionScreen } from '../ui/MotionScreen';
 import { RefreshStatus } from '../ui/AsyncFeedback';
 import { useAppNotice } from '../ui/AppNotice';
@@ -53,7 +53,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   const request = useMemo<BookingRequest>(() => ({ accommodationId, ...(ids.length > 1 ? { roomIds: ids } : { roomId }), checkIn, checkOut, guests,
     quantity: 1, voucherId: voucherId || undefined, promotionCode: promotionCode.trim().toUpperCase() || undefined,
   }), [accommodationId, roomId, ids, checkIn, checkOut, guests, voucherId, promotionCode]);
-  const requestKey = JSON.stringify(request);
+  const requestKey = JSON.stringify([request, revision]);
   const quote = quoteState?.key === requestKey ? quoteState.value : null;
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -74,7 +74,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
     setError('');
     void Promise.all(ids.map((id) => stayApi.getRoom(accommodationId, id))).then((found) => {
       if (!active) return;
-      const selection = selectedRooms(found, accommodationId, ids, guests);
+      const selection = selectedRooms(found, accommodationId, ids, guests, nights);
       if (found.some((item, index) => item.id !== ids[index]) || !selection.ready) {
         throw new Error('Phòng đã chọn không còn phù hợp với chuyến đi.');
       }
@@ -83,9 +83,9 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
       if (active) setError(failure instanceof Error ? failure.message : 'Không thể kiểm tra phòng.');
     });
     return () => { active = false; };
-  }, [accommodationId, ids, guests, valid, revision]);
+  }, [accommodationId, ids, guests, nights, valid, revision]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     setQuoteState(null);
     setQuoteError('');
     if (!valid) return;
@@ -105,8 +105,8 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
           ? messages[failure.code] : 'Chưa lấy được báo giá. Kiểm tra kết nối và thử lại.');
       });
     }, 300);
-    return () => { clearTimeout(timer); abort.abort(); };
-  }, [request, requestKey, token, valid, revision]);
+    return () => { clearTimeout(timer); abort.abort(); setQuoteState(null); };
+  }, [request, requestKey, token, valid]));
 
   async function hold() {
     if (!focused.current || locked.current || !rooms || !quote || !valid || uncertain) return;
@@ -143,6 +143,9 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
   }
 
   const amount = quote ? formatVnd(quote.totalPrice) : '—';
+  const priceNotice = quote && stayPriceChanged(trip.stayTotal, quote)
+    ? `Tiền phòng đã thay đổi từ ${formatVnd(trip.stayTotal)} thành ${formatVnd(quote.subtotal)}. Vui lòng kiểm tra lại trước khi giữ phòng.`
+    : priceChangedNotice;
   return <MotionScreen style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} enabled={Platform.OS !== 'web'}>
     <CheckoutHeader />
@@ -155,12 +158,12 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
               : <View style={[styles.stayImageWrap, { alignItems: 'center', justifyContent: 'center' }]}><BedDouble size={32} color={COLORS.textMuted} /></View>}
             <View style={styles.stayInfo}>
               <Text style={styles.stayName}>{property?.name || 'Phòng đã chọn'}</Text>
-              {rooms?.map((room) => <Text key={room.id} style={styles.stayMeta}>{room.name} · {formatVnd(room.price)} / đêm</Text>)}
+              {rooms?.map((room) => <Text key={room.id} style={styles.stayMeta}>{room.name}</Text>)}
               <Text style={styles.stayMeta}>{guests} khách · {ids.length} phòng · {nights} đêm</Text>
               <Text style={styles.stayDateText}>{checkIn} → {checkOut}</Text>
             </View>
           </View>
-          {rooms ? <View style={styles.line}><Text style={styles.lineLabel}>Giá mỗi đêm</Text><Text style={styles.lineValue}>{quote ? formatVnd(quote.subtotal / nights) : '—'}</Text></View>
+          {rooms ? <View style={styles.line}><Text style={styles.lineLabel}>Trung bình mỗi đêm</Text><Text style={styles.lineValue}>{quote ? formatVnd(Math.round(quote.subtotal / nights)) : '—'}</Text></View>
             : !error && <ActivityIndicator accessibilityLabel="Đang kiểm tra phòng" color={COLORS.primary} />}
           {quote && <>
             <View style={styles.line}><Text style={styles.lineLabel}>Tiền phòng</Text><Text style={styles.lineValue}>{formatVnd(quote.subtotal)}</Text></View>
@@ -170,7 +173,7 @@ export function LiveCheckoutDraft({ token }: { token: string }) {
           <View style={styles.totalLine}><Text style={styles.totalLabel}>Tổng thanh toán</Text><Text style={styles.totalValue}>{amount}</Text></View>
           {!quote && !quoteError && <ActivityIndicator accessibilityLabel="Đang lấy báo giá" color={COLORS.primary} />}
         </> : <Text style={styles.methodSubtitle}>Chọn phòng và ngày ở trước khi thanh toán.</Text>}
-        {!!priceChangedNotice && <Text accessibilityRole="alert" style={[styles.failedText, { color: COLORS.accentOrange }]}>{priceChangedNotice}</Text>}
+        {!!priceNotice && <Text accessibilityRole="alert" style={[styles.failedText, { color: COLORS.accentOrange }]}>{priceNotice}</Text>}
         {!!error && <Text accessibilityRole="alert" style={styles.failedText}>{error}</Text>}
         {!!error && !rooms && !uncertain && <Pressable accessibilityRole="button" style={styles.chooseMethodButton} onPress={() => setRevision((v) => v + 1)}>
           <Text style={styles.chooseMethodText}>Kiểm tra lại phòng</Text></Pressable>}

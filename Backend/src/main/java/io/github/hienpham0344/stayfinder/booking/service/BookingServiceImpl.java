@@ -151,11 +151,11 @@ public class BookingServiceImpl implements BookingService {
             RoomSnapshot snapshot = new RoomSnapshot();
             snapshot.setRoomId(room.id());
             snapshot.setName(room.name());
-            snapshot.setPrice(room.price());
+            BigDecimal unitPrice = context.totals().get(room.id());
+            snapshot.setPrice(unitPrice.divide(context.nights(), 0, RoundingMode.HALF_UP));
             snapshot.setDescription(room.description());
             snapshot = roomSnapshotRepository.save(snapshot);
 
-            BigDecimal unitPrice = room.price().multiply(context.nights());
             gross = gross.add(unitPrice);
             BigDecimal cumulative = gross.multiply(price.totalPrice()).divide(subtotal, 0, RoundingMode.HALF_UP);
             remainingRooms--;
@@ -255,7 +255,7 @@ public class BookingServiceImpl implements BookingService {
     }
 
     private record BookingContext(AccommodationBookingView accommodation, List<RoomBookingView> rooms,
-                                  BigDecimal nights, BigDecimal subtotal) {}
+                                  BigDecimal nights, BigDecimal subtotal, Map<UUID,BigDecimal> totals) {}
     private BookingContext context(CreateBookingRequest request, boolean lock) {
         validateDates(request.checkIn(), request.checkOut(), request.quantity(), request.guests());
         if ((request.roomIds() == null) == (request.roomId() == null)) {
@@ -285,7 +285,13 @@ public class BookingServiceImpl implements BookingService {
             }
             rooms.add(room);
             capacity += room.capacity();
-            subtotal = subtotal.add(room.price().multiply(nights));
+        }
+        // Read all overrides after acquiring every room lock. Keep each exact total for allocation.
+        Map<UUID,BigDecimal> totals = new java.util.HashMap<>();
+        bookingDetailRepository.customTotals(ids,request.checkIn(),request.checkOut())
+                .forEach(row -> totals.put(row.getId(),row.getTotal()));
+        for (var room : rooms) {
+            subtotal = subtotal.add(totals.computeIfAbsent(room.id(),id -> room.price().multiply(nights)));
         }
         boolean occupied = ids.size() == 1
                 ? roomBookingAvailability.hasOverlap(ids.getFirst(), request.checkIn(), request.checkOut())
@@ -300,7 +306,7 @@ public class BookingServiceImpl implements BookingService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
 
-        return new BookingContext(accommodation, rooms, nights, subtotal);
+        return new BookingContext(accommodation, rooms, nights, subtotal, totals);
     }
 
     private void validateDates(LocalDate checkIn, LocalDate checkOut, int quantity, int guests) {

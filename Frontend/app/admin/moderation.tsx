@@ -8,14 +8,16 @@ import { useSessionPage } from '../../components/dashboard/useSessionResource';
 import { LoadingSkeleton, RefreshStatus } from '../../components/ui/AsyncFeedback';
 import { formatVnd } from '../../components/live/LiveUi';
 import { intakeApi, Proof } from '../../services/intake';
-import { ApiError, stayApi } from '../../services/api';
+import { ApiError, stayApi, type ManagementAccommodation } from '../../services/api';
 import { useAppNotice } from '../../components/ui/AppNotice';
 import { useLiveState } from '../../state/LiveState';
 import { AdminPropertyInspection } from '../../components/admin/AdminPropertyInspection';
+import { AdminSuspensionReview } from '../../components/admin/AdminSuspensionReview';
 import { AdminPagination, clearReasonById, updateReasonsById } from '../../components/admin/adminSharedStyles';
 
 const tabs = [
   { id: 'PROPERTIES', label: 'Chỗ nghỉ chờ duyệt', icon: Building2 },
+  { id: 'ACTIVE', label: 'Chỗ nghỉ đang hoạt động', icon: Building2 },
   { id: 'APPLICATIONS', label: 'Hồ sơ đối tác', icon: Users },
   { id: 'REVIEWS', label: 'Đánh giá', icon: MessageSquare },
 ] as const;
@@ -30,6 +32,7 @@ type ModerationItem = {
   version: number;
   hidden?: boolean;
   intake?: boolean;
+  accommodation?: ManagementAccommodation;
 };
 
 export default function ModerationQueueScreen() {
@@ -44,11 +47,12 @@ export default function ModerationQueueScreen() {
   const [actionError, setActionError] = useState('');
   const notify = useAppNotice();
 
-  const loadQueue = useCallback((session: string, currentPage: number) => tab === 'PROPERTIES'
-      ? stayApi.adminAccommodations(session, currentPage, 'PENDING').then((result) => ({
+  const loadQueue = useCallback((session: string, currentPage: number) => tab === 'PROPERTIES' || tab === 'ACTIVE'
+      ? stayApi.adminAccommodations(session, currentPage, tab === 'ACTIVE' ? 'ACTIVE' : 'PENDING').then((result) => ({
         ...result, content: result.content.map((item): ModerationItem => ({
           id: item.id,
           title: item.name,
+          accommodation: item,
           detail: [item.address, `${formatVnd(item.basePrice)} / đêm`].join(' · '),
           description: item.description,
           createdAt: item.createdAt,
@@ -109,7 +113,7 @@ export default function ModerationQueueScreen() {
 
   const decide = async (item: ModerationItem, approve: boolean, changes = false) => {
     const decisionReason = (reasonsById[item.id] ?? '').trim();
-    if (!token || saving || loading || resource.error || !decisionReason) return;
+    if (tab === 'ACTIVE' || !token || saving || loading || resource.error || !decisionReason) return;
     setSaving(true);
     setActionError('');
     try {
@@ -169,9 +173,24 @@ export default function ModerationQueueScreen() {
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             {resource.loading && <LoadingSkeleton light label="Đang tải danh sách kiểm duyệt…" />}
             {resource.refreshing && <RefreshStatus light label="Đang cập nhật danh sách kiểm duyệt…" />}
-            {!loading && !error && items.length === 0 && <Text style={styles.detail}>Không có mục nào chờ xử lý ở tab này.</Text>}
+            {!loading && !error && items.length === 0 && <Text style={styles.detail}>{tab === 'ACTIVE' ? 'Không có chỗ nghỉ đang hoạt động.' : 'Không có mục nào chờ xử lý ở tab này.'}</Text>}
 
+            {tab === 'ACTIVE' && !loading && !error && items.length > 0 && (
+              <Text style={styles.detail}>Xem các đơn bị ảnh hưởng trước khi tạm ngưng nhận đặt phòng mới.</Text>
+            )}
             {items.map((item) => {
+              if (tab === 'ACTIVE') {
+                if (loading || error || item.accommodation?.status !== 'ACTIVE') return null;
+                return (
+                  <View key={item.id} style={styles.card}>
+                    <Text style={styles.itemTitle}>{item.title}</Text>
+                    <Text style={styles.detail}>{item.detail}</Text>
+                    <AdminSuspensionReview accommodation={item.accommodation} token={token}
+                      saving={saving} onSaving={setSaving}
+                      onCompleted={() => { notify('Đã tạm ngưng nhận đặt phòng mới.'); resource.refresh(); }} />
+                  </View>
+                );
+              }
               const rowReason = reasonsById[item.id] ?? '';
               const viewing = proof?.id === item.id && proof.version === item.version;
               const canDecide = (!item.intake || viewing) && !loading && !resource.error && !saving && rowReason.trim().length > 0;
@@ -193,6 +212,7 @@ export default function ModerationQueueScreen() {
                   </>}
                 </>}
                   {tab === 'PROPERTIES' && <AdminPropertyInspection propertyId={item.id} token={token} />}
+
 
                   <TextInput
                     accessibilityLabel={`Lý do kiểm duyệt cho ${item.title}`}
@@ -250,7 +270,7 @@ const styles = StyleSheet.create({
   refreshBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   tab: { flexDirection: 'row', maxWidth: '100%', minHeight: 48, alignItems: 'center', padding: 12, gap: 8, borderRadius: 8, backgroundColor: '#FFFFFF' },
-  tabSelected: { backgroundColor: '#EEF2FF' },
+  tabSelected: { backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#4648D4' },
   tabText: { color: '#4648D4', fontWeight: '600', fontSize: 14, flexShrink: 1 },
   link: { color: '#4648D4', fontWeight: '600', flexShrink: 1 },
   detail: { color: '#4B5563', flexShrink: 1 },

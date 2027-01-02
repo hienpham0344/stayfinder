@@ -60,8 +60,9 @@ export const PropertyCardVertical: React.FC<PropertyCardVerticalProps> = ({
 
         <View style={styles.priceRow}>
           <Text style={[styles.priceText, isCompact && styles.priceTextCompact]}>{stay.price}</Text>
-          {stay.hasPrice && <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>/ đêm</Text>}
+          {stay.hasPrice && <Text style={[styles.perNightText, isCompact && styles.perNightTextCompact]}>{stay.stayTotal ? 'TB / đêm' : '/ đêm'}</Text>}
         </View>
+        {!!stay.stayTotal && <Text style={styles.perNightText}>Tổng · {stay.stayTotal}</Text>}
       </View>
     </TouchableOpacity>
     <PropertyFavorite id={stay.id} style={styles.wishlistBtn} action={favorite} />

@@ -14,6 +14,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ManagementAccommodationRepository extends JpaRepository<Accommodation, UUID> {
+    @Query(value = """
+            select exists(select 1 from booking_details d join bookings b on b.id=d.booking_id
+            join accommodation_snapshot s on s.id=d.accommodation_snapshot_id where s.accommodation_id=:id
+            and d.stay_status='EXPECTED' and d.check_in_date>=:today
+            and (b.status='confirmed' or (b.status='pending' and b.expires_at>:now)))
+            """,nativeQuery=true)
+    boolean hasUpcoming(@Param("id") UUID id,@Param("today") java.time.LocalDate today,@Param("now") java.time.Instant now);
+
     @Query("select a from Accommodation a where a.partnerId = :partnerId "
             + "and (:status is null or a.status = :status)")
     Page<Accommodation> findOwned(@Param("partnerId") UUID partnerId,

@@ -103,6 +103,15 @@ public class BookingLifecycleService {
         finishCancellation(booking, "USER_CANCELLED", true);
     }
 
+    @Transactional
+    public void finishSuspension(Booking booking) {
+        if (booking.getStatus() == BookingStatus.PENDING) {
+            cancelLocked(booking,"ACCOMMODATION_SUSPENSION");
+        } else if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            finishCancellation(booking,"ACCOMMODATION_SUSPENSION",false);
+        } else throw new BusinessException(ErrorCode.BOOKING_INVALID_STATE);
+    }
+
     void finishCancellation(Booking booking, String reason, boolean refundBalance) {
         details.flush();
         booking.setStatus(BookingStatus.CANCELLED);

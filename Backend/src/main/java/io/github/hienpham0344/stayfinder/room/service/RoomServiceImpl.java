@@ -89,7 +89,8 @@ public class RoomServiceImpl implements RoomService, RoomLookup {
         validateStay(checkIn, checkOut, guests);
 
         AccommodationBookingView accommodation = requireAccommodation(accommodationId);
-        RoomResponse room = requireRoom(accommodationId, roomId);
+        RoomResponse room = searchRepository.findInAccommodation(accommodationId, roomId, checkIn, checkOut)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         if (room.status() != RoomStatus.AVAILABLE || room.capacity() < guests
                 || room.price() == null || room.price().signum() <= 0
                 || !searchRepository.isFreeOfActiveBookings(roomId, checkIn, checkOut, clock.instant())) {

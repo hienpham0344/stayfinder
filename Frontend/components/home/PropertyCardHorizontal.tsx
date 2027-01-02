@@ -60,9 +60,10 @@ export const PropertyCardHorizontal: React.FC<PropertyCardHorizontalProps> = ({
         <View style={styles.footerRow}>
           <View style={styles.priceContainer}>
             <Text style={styles.priceText}>{stay.price}</Text>
-            {stay.hasPrice && <Text style={styles.perNightText}>/ đêm</Text>}
+            {stay.hasPrice && <Text style={styles.perNightText}>{stay.stayTotal ? 'TB / đêm' : '/ đêm'}</Text>}
           </View>
         </View>
+        {!!stay.stayTotal && <Text style={styles.perNightText}>Tổng · {stay.stayTotal}</Text>}
       </View>
     </TouchableOpacity>
     <PropertyFavorite id={stay.id} style={styles.wishlistBtn} action={favorite} />

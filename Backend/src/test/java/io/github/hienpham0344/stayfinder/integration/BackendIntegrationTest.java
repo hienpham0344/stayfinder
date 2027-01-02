@@ -1053,6 +1053,36 @@ class BackendIntegrationTest {
     }
 
     @Test
+    void repricingDoesNotAlterExistingStayOrAcceptedChange() throws Exception {
+        var booking = result(post("/api/bookings").contentType("application/json")
+                .content(bookingBody(ROOM,2,null)),USER,200);
+        String path = "/api/bookings/"+booking.path("id").asText();
+        var initial = result(post(path+"/payments"),USER,200);
+        signedWebhook(webhook(initial.path("paymentCode").asText(),200000,84501));
+        var selection = json.createObjectNode().put("detailId",booking.at("/details/0/id").asText())
+                .put("roomId",ROOM.toString()).put("checkIn","2027-01-02").put("checkOut","2027-01-05");
+        var quote = result(post(path+"/changes/quote").contentType("application/json")
+                .content(selection.toString()),USER,200);
+        selection.put("expectedSnapshotId",quote.path("snapshotId").asText()).put("expectedDelta",100000);
+        String rates="/api/partner/rooms/"+ROOM+"/calendar/prices";
+        var update=json.createObjectNode().put("from","2027-01-03").put("until","2027-01-04")
+                .put("price",150001).put("weekendsOnly",false);
+        result(put(rates).contentType("application/json").content(update.toString()),PARTNER,200);
+        assertEquals(200000,result(get(path),USER,200).path("totalPrice").asInt());
+        result(post(path+"/changes").contentType("application/json").content(selection.toString()),USER,409);
+        var fresh=result(post(path+"/changes/quote").contentType("application/json")
+                .content(selection.toString()),USER,200);
+        assertEquals(150001,fresh.path("delta").asInt());
+        selection.put("expectedDelta",150001);
+        var change=result(post(path+"/changes").contentType("application/json")
+                .content(selection.toString()),USER,200);
+        update.put("price",180000);
+        result(put(rates).contentType("application/json").content(update.toString()),PARTNER,200);
+        signedWebhook(webhook(change.at("/payment/paymentCode").asText(),150001,84502));
+        assertEquals(350001,result(get(path),USER,200).path("totalPrice").asInt());
+    }
+
+    @Test
     void changeRequiresExactPaymentAndKeepsOriginalUntilConfirmed() throws Exception {
         JsonNode booking = result(post("/api/bookings").contentType("application/json").content(bookingBody(ROOM, 2, null)), USER, 200);
         String path = "/api/bookings/" + booking.path("id").asText();

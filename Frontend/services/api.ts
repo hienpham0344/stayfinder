@@ -42,6 +42,44 @@ export function registerDemoManagementApi(adapter: DemoManagementApi) {
 
 export const apiEnabled = configuredBaseUrl.length > 0;
 
+export type AdminSuspensionDecision = 'KEEP' | 'TRANSFER' | 'CANCEL';
+export type AdminSuspensionImpact = {
+  impactKey: string;
+  accommodation: { id: string; name: string; status: string; version: number };
+  futureBookings: Array<{
+    bookingId: string; userId: string; status: string;
+    affectedDetails: Array<{ detailId: string; checkIn: string; checkOut: string; subtotal: number; netAmount: number; guests: number }>;
+    affectedSubtotal: number; affectedNetAmount: number;
+  }>;
+  affectedDetailCount: number; affectedSubtotal: number; affectedNetAmount: number;
+};
+export type AdminSuspensionRequest = {
+  impactKey: string;
+  reason: string;
+  expectedVersion: number;
+} & (
+  | { decision: 'TRANSFER'; replacementAccommodationId: string }
+  | { decision: 'KEEP' | 'CANCEL'; replacementAccommodationId?: never }
+);
+export type AdminSuspensionResult = {
+  decision: AdminSuspensionDecision;
+  accommodationId: string;
+  affectedDetailCount: number;
+  affectedSubtotal: number;
+  affectedNetAmount: number;
+  status: string;
+};
+
+export function suspensionRequest(impact: AdminSuspensionImpact, decision: AdminSuspensionDecision,
+                                  reason: string, replacement?: ManagementAccommodation): AdminSuspensionRequest | null {
+  const { accommodation, impactKey } = impact;
+  if (accommodation.status !== 'ACTIVE' || !impactKey?.trim() || !reason.trim() || reason.length > 1000) return null;
+  const base = { reason: reason.trim(), expectedVersion: accommodation.version, impactKey };
+  if (decision !== 'TRANSFER') return { ...base, decision };
+  if (replacement?.status !== 'ACTIVE' || !replacement.id || replacement.id === accommodation.id) return null;
+  return { ...base, decision, replacementAccommodationId: replacement.id };
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -166,6 +204,7 @@ export type ApiAccommodation = {
   basePrice: number | null; latitude: number | null; longitude: number | null;
   status: string; typeId: string | null;
   matchedRoomId?: string | null; matchedPrice?: number | null; thumbnailUrl?: string | null;
+  stayTotal?: number | null;
 };
 export type ApiAccommodationDetail = {
   accommodation: ApiAccommodation; images: { id: string; url: string }[];
@@ -174,6 +213,7 @@ export type ApiAccommodationDetail = {
 export type ApiRoom = {
   id: string; accommodationId: string; name: string; description: string | null;
   price: number | null; status: string; roomTypeId: string | null;
+  stayTotal?: number | null;
   capacity?: number;
 };
 export type ApiBookingDetail = {
@@ -256,6 +296,13 @@ export type ManagementAccommodation = {
   basePrice: number; status: 'PENDING' | 'ACTIVE' | 'INACTIVE';
   createdAt: string; version: number;
 };
+export type RoomCalendarRange = { from: string; until: string };
+export type RoomAvailability = 'OPEN' | 'BLOCKED' | 'EXTERNAL';
+export type RoomCalendarDay = {
+  date: string; state: RoomAvailability | 'RESERVED';
+  basePrice: number; price: number; customPrice: number | null;
+};
+export type RoomCalendarPrices = RoomCalendarRange & { price: number | null; weekendsOnly: boolean };
 export type ManagementRoom = {
   id: string; accommodationId: string; roomTypeId: string | null; name: string;
   description: string | null; price: number; capacity: number; status: 'AVAILABLE' | 'UNAVAILABLE' | 'MAINTENANCE';
@@ -363,6 +410,17 @@ export const stayApi = {
     !apiEnabled && demoManagementApi?.adminAccommodationRooms
       ? demoManagementApi.adminAccommodationRooms(id, page)
       : apiRequest<ApiPage<ManagementRoom>>(`/api/admin/accommodations/${encodeURIComponent(id)}/rooms?${listQuery({ page })}`, { token }),
+  adminAccommodationSuspensionImpact: async (id: string, token: string) => {
+    const impact = await apiRequest<AdminSuspensionImpact>(`/api/admin/accommodations/${encodeURIComponent(id)}/suspension-impact`, { token });
+    if (impact?.accommodation?.id !== id || impact.accommodation.status !== 'ACTIVE'
+      || typeof impact.impactKey !== 'string' || !impact.impactKey.trim()
+      || !Number.isSafeInteger(impact.accommodation.version) || impact.accommodation.version < 0) {
+      throw new Error('Không thể xác minh tác động. Hãy tải lại danh sách chỗ nghỉ.');
+    }
+    return impact;
+  },
+  adminAccommodationSuspension: (id: string, request: AdminSuspensionRequest, token: string) =>
+    apiRequest<AdminSuspensionResult>(`/api/admin/accommodations/${encodeURIComponent(id)}/suspension`, { method: 'PUT', token, body: request }),
   adminModerateAccommodation: (id: string, request: { status: string; reason: string; version: number }, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.adminModerateAccommodation(id, request)
@@ -430,6 +488,12 @@ export const stayApi = {
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerRooms(accommodationId, page)
       : apiRequest<ApiPage<ManagementRoom>>(`/api/partner/accommodations/${encodeURIComponent(accommodationId)}/rooms?page=${page}&size=20`, { token }),
+  partnerRoomCalendar: (roomId: string, { from, until }: RoomCalendarRange, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`, { token }),
+  partnerUpdateRoomCalendar: (roomId: string, request: RoomCalendarRange & { state: RoomAvailability }, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar`, { method: 'PUT', token, body: request }),
+  partnerUpdateRoomCalendarPrices: (roomId: string, request: RoomCalendarPrices, token: string) =>
+    apiRequest<RoomCalendarDay[]>(`/api/partner/rooms/${encodeURIComponent(roomId)}/calendar/prices`, { method: 'PUT', token, body: request }),
   partnerCreateRoom: (accommodationId: string, data: unknown, token: string) =>
     !apiEnabled && demoManagementApi
       ? demoManagementApi.partnerCreateRoom(accommodationId, data)

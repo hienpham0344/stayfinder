@@ -92,6 +92,10 @@ public class AdminModerationService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCOMMODATION_NOT_FOUND));
         if (accommodation.getStatus() == request.status()) return mapper.toAccommodation(accommodation);
         ManagementValidation.version(request.version(), accommodation.getVersion());
+        if (accommodation.getStatus()==AccommodationStatus.ACTIVE && request.status()==AccommodationStatus.INACTIVE
+                && accommodations.hasUpcoming(id, java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))),clock.instant())) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+        }
         if (request.status() == AccommodationStatus.ACTIVE) {
             User partner = accommodation.getPartnerId() == null ? null
                     : users.findById(accommodation.getPartnerId()).orElse(null);

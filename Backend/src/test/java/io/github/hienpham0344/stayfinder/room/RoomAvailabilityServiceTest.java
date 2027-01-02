@@ -127,13 +127,13 @@ class RoomAvailabilityServiceTest {
         // 409 when room status != AVAILABLE, capacity < guests, or active booking overlaps
         RoomResponse maintenance = new RoomResponse(roomId, acc, null, "Deluxe",
                 java.math.BigDecimal.valueOf(1_000_000), null, RoomStatus.MAINTENANCE, 2);
-        when(search.findInAccommodation(acc, roomId)).thenReturn(Optional.of(maintenance));
+        when(search.findInAccommodation(acc, roomId, checkIn, checkOut)).thenReturn(Optional.of(maintenance));
         assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
                 acc, roomId, checkIn, checkOut, 2)).getErrorCode().getCode());
 
         RoomResponse validRoom = new RoomResponse(roomId, acc, null, "Deluxe",
-                java.math.BigDecimal.valueOf(1_000_000), null, RoomStatus.AVAILABLE, 2);
-        when(search.findInAccommodation(acc, roomId)).thenReturn(Optional.of(validRoom));
+                java.math.BigDecimal.valueOf(1_000_001), null, RoomStatus.AVAILABLE, 2, java.math.BigDecimal.valueOf(2_000_001));
+        when(search.findInAccommodation(acc, roomId, checkIn, checkOut)).thenReturn(Optional.of(validRoom));
         assertEquals("ROOM_NOT_AVAILABLE", assertThrows(BusinessException.class, () -> service.getAvailableRoom(
                 acc, roomId, checkIn, checkOut, 3)).getErrorCode().getCode());
 
