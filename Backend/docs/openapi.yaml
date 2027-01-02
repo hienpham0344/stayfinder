@@ -2736,6 +2736,25 @@
         "description": "Requires ADMIN. Monetary totals use VND. Versioned writes reject stale versions with 409."
       }
     },
+    "/api/admin/accommodations/{id}/suspension-impact": {
+      "get": {
+        "operationId": "adminAccommodationSuspensionImpact",
+        "tags": ["Admin"],
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Future bookings affected by suspension and an impactKey required when submitting the decision"}, "403": {"description": "Forbidden"}, "404": {"description": "Accommodation not found"}}
+      }
+    },
+    "/api/admin/accommodations/{id}/suspension": {
+      "put": {
+        "operationId": "adminSuspendAccommodation",
+        "tags": ["Admin"],
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["decision", "reason", "expectedVersion", "impactKey"], "properties": {"impactKey": {"type": "string", "minLength": 1}, "decision": {"type": "string", "enum": ["KEEP", "TRANSFER", "CANCEL"]}, "replacementAccommodationId": {"type": "string", "format": "uuid"}, "reason": {"type": "string"}, "expectedVersion": {"type": "integer", "format": "int64"}}}}}},
+        "responses": {"200": {"description": "Suspension decision applied"}, "403": {"description": "Forbidden"}, "404": {"description": "Accommodation not found"}, "409": {"description": "Stale version or unavailable replacement"}}
+      }
+    },
     "/api/admin/accommodations/{id}/rooms": {
       "get": {
         "operationId": "AdminController_rooms",

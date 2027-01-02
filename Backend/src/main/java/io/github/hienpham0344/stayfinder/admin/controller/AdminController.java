@@ -16,10 +16,13 @@ import io.github.hienpham0344.stayfinder.payment.service.PaymentExceptionService
 import io.github.hienpham0344.stayfinder.payment.service.PaymentReconciliationService;
 import io.github.hienpham0344.stayfinder.security.CurrentUser;
 import io.github.hienpham0344.stayfinder.admin.service.AdminJobService;
+import io.github.hienpham0344.stayfinder.admin.service.AccommodationSuspensionService;
+import io.github.hienpham0344.stayfinder.admin.dto.AccommodationSuspensionDtos;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.UUID;
 
@@ -34,11 +37,13 @@ public class AdminController {
     private final PaymentExceptionService paymentCases;
     private final PaymentReconciliationService reconciliation;
     private final AdminJobService jobs;
+    private final AccommodationSuspensionService suspension;
 
+    @Autowired
     public AdminController(AdminAccountService accounts, AdminModerationService moderation,
                             PartnerApplicationService applications, OperationsQueryService operations,
                             PaymentExceptionService paymentCases, PaymentReconciliationService reconciliation,
-                            AdminJobService jobs) {
+                            AdminJobService jobs, AccommodationSuspensionService suspension) {
         this.paymentCases = paymentCases;
         this.reconciliation = reconciliation;
         this.jobs = jobs;
@@ -46,6 +51,15 @@ public class AdminController {
         this.moderation = moderation;
         this.applications = applications;
         this.operations = operations;
+        this.suspension = suspension;
+    }
+
+    /** Kept for existing controller unit tests that exercise unrelated admin endpoints. */
+    public AdminController(AdminAccountService accounts, AdminModerationService moderation,
+                           PartnerApplicationService applications, OperationsQueryService operations,
+                           PaymentExceptionService paymentCases, PaymentReconciliationService reconciliation,
+                           AdminJobService jobs) {
+        this(accounts, moderation, applications, operations, paymentCases, reconciliation, jobs, null);
     }
 
     @GetMapping("/users")
@@ -89,6 +103,17 @@ public class AdminController {
     @GetMapping("/accommodations/{id}")
     public ApiResponse<ManagementViews.PropertyDetail> accommodation(@PathVariable UUID id) {
         return ApiResponse.success(moderation.accommodation(id));
+    }
+
+    @GetMapping("/accommodations/{id}/suspension-impact")
+    public ApiResponse<AccommodationSuspensionDtos.Impact> suspensionImpact(@PathVariable UUID id) {
+        return ApiResponse.success(suspension.impact(id));
+    }
+
+    @PutMapping("/accommodations/{id}/suspension")
+    public ApiResponse<AccommodationSuspensionDtos.DecisionResult> suspendAccommodation(@PathVariable UUID id,
+            @Valid @RequestBody AccommodationSuspensionDtos.DecisionRequest request) {
+        return ApiResponse.success(suspension.decide(id, request));
     }
 
     @GetMapping("/accommodations/{id}/rooms")
